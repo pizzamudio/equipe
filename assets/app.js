@@ -137,13 +137,14 @@ async function viewService(silent) {
   if (!st.timer) st.timer = setInterval(() => { if (st.view === 'service' && !busy && !document.hidden) viewService(true); }, 12000);
 }
 function renderService() {
-  const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, all = total > 0 && D.done === total;
+  const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, all = total > 0 && D.done === total && !(D.temps_missing || []).length;
   const s = st.sites[st.site];
   app.innerHTML = `<div>${head(s.name)}
     <div class="eyebrow">${IC.flame}<span>${esc(s.place)}</span></div>
     <h1>${lastWordOrange('Service du ' + D.svc)}</h1>
     <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
+    ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">Relevés de températures obligatoires</b><br>À faire avant de valider : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
     <div class="stack" style="margin-top:10px">${D.tasks.map((t, i) => `
       <div class="task ${t.done ? 'done' : ''}">
@@ -162,6 +163,7 @@ function renderService() {
   app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => tap(+b.dataset.p));
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
   const c = $('#close'); if (c) c.onclick = closeService;
+  const gt = $('#gt'); if (gt) gt.onclick = viewTemps;
 }
 function sheet(title, bodyHtml) {
   const el = document.createElement('div'); el.className = 'sheet';
@@ -221,7 +223,7 @@ async function viewTemps() {
     <h1>${'Relevés de<br>'}<em>températures</em></h1><div class="stack" style="margin-top:18px">
     ${j.equips.map((e) => `<div class="card temp stack" data-id="${e.id}" data-min="${e.tmin}" data-max="${e.tmax}">
       <div class="row"><b class="grow" style="font-size:17px">${esc(e.name)}</b><span class="mut" style="font-size:13px;font-weight:700">${e.tmin}° à ${e.tmax}°C</span></div>
-      ${e.last ? `<div class="row"><span class="val ${e.last.ok ? 'ok' : 'no'}">${e.last.val}°C</span><span class="tag ${e.last.ok ? 'g' : 'r'}">${e.last.ok ? 'OK' : 'HORS LIMITE'}</span><span class="mut" style="font-size:13px">à ${esc(e.last.at)}</span></div>` : '<span class="mut" style="font-size:14px">Pas encore relevé aujourd\'hui</span>'}
+      ${e.last ? `<div class="row"><span class="val ${e.last.ok ? 'ok' : 'no'}">${e.last.val}°C</span><span class="tag ${e.last.ok ? 'g' : 'r'}">${e.last.ok ? 'OK' : 'HORS LIMITE'}</span><span class="mut" style="font-size:13px">à ${esc(e.last.at)}</span></div>` : '<span class="mut" style="font-size:14px">Pas encore relevé pour ce service</span>'}
        <div class="row"><input class="v" inputmode="decimal" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"><button class="icon cam" aria-label="Photo (facultative)">${IC.cam}</button></div>
       <div class="hint"></div><select class="act" style="display:none"><option value="">Action corrective…</option>${st.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
       <div class="err"></div><button class="btn small save">Enregistrer</button></div>`).join('')}

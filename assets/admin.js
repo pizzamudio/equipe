@@ -48,7 +48,7 @@ function route() {
   else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['livraisons', 'Livraisons']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['livraisons', 'Livraisons'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['livraisons', 'Livraisons'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['livraisons', 'Livraisons'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -59,7 +59,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  ({ rapports, alertes, taches, temps, livraisons, equipe, reglages })[tab]();
+  ({ rapports, alertes, taches, temps, livraisons, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -189,9 +189,7 @@ async function reglages() {
   const j = await api('settings_get');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  V().innerHTML = `<h2>Notifications sur ce téléphone</h2><div class="card stack"><p style="margin:0" class="mut" id="pst">Reçois une notification à chaque fin de service et pour les alertes.</p>
-    ${ios && !standalone ? '<div class="banner"><b>iPhone :</b> ouvre ce site dans Safari, touche Partager puis « Sur l\'écran d\'accueil », ouvre l\'icône créée, puis reviens ici.</div>' : ''}
-    <div class="row"><button class="btn grow" id="pe">Activer les notifications</button><button class="btn ghost" id="pt">Tester</button></div></div>
+  V().innerHTML = `${pushHtml()}
     <h2>Heures d'accès des employés</h2><form id="rf" class="card stack"><p class="mut" style="margin:0;font-size:13px">Format : 10:30-14:00, 17:30-22:30. Laisser vide = fermé.</p>
     ${j.hours.map((d) => `<div class="row"><label style="margin:0;width:92px;flex:none">${d.name}</label><input data-d="${d.day}" value="${esc(d.text)}" placeholder="fermé"></div>`).join('')}
     <div class="row"><label style="margin:0;flex:1">Tolérance après la fin (minutes)</label><input id="gr" inputmode="numeric" value="${j.grace}" style="width:90px"></div>
@@ -207,6 +205,17 @@ async function reglages() {
     const r = await api('settings_set', { body: { hours, grace: $('#gr').value, deadline_midi: $('#dm').value, deadline_soir: $('#ds').value } });
     $('#er').style.color = r.ok ? 'var(--ok)' : ''; $('#er').textContent = r.ok ? 'Enregistré ✓' : r.error;
   };
+  bindPush();
+}
+
+function pushHtml() {
+  const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  return `<h2>Notifications sur ce téléphone</h2><div class="card stack"><p style="margin:0" class="mut" id="pst">${ROLE === 'manager' ? 'Reçois une notification à chaque fin de service.' : 'Reçois une notification à chaque fin de service et pour les alertes.'}</p>
+    ${ios && !standalone ? '<div class="banner"><b>iPhone :</b> ouvre ce site dans Safari, touche Partager puis « Sur l\'écran d\'accueil », ouvre l\'icône créée, puis reviens ici.</div>' : ''}
+    <div class="row"><button class="btn grow" id="pe">Activer les notifications</button><button class="btn ghost" id="pt">Tester</button></div></div>`;
+}
+function bindPush() {
+  const ios = /iphone|ipad/i.test(navigator.userAgent);
   $('#pe').onclick = async () => {
     const out = $('#pst');
     try {
@@ -222,4 +231,6 @@ async function reglages() {
   };
   $('#pt').onclick = async () => { const r = await api('test_push', { body: {} }); $('#pst').textContent = r.ok ? `Test envoyé à ${r.subs} appareil(s).` : r.error; };
 }
+
+async function notifs() { V().innerHTML = pushHtml(); bindPush(); }
 boot();

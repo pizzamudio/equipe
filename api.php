@@ -58,8 +58,8 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'latest': { // lu par le service worker après un push
-    need_admin();
-    jout(['ok' => true] + (json_decode(setting('latest_push', '{}'), true) ?: []));
+    need_mgr();
+    jout(['ok' => true] + (json_decode(setting($u['role'] === 'admin' ? 'latest_push' : 'latest_push_mgr', '{}'), true) ?: []));
   }
 
   // ---------- employés ----------
@@ -70,7 +70,7 @@ switch ($a) {
     $checks = [];
     foreach (rows('SELECT * FROM checks WHERE service_id=?', [$sv['id']]) as $c) $checks[$c['task_id']] = $c;
     $tasks = array_map(fn($t) => norm_task($t, $checks), tasks_for($site, $svc));
-    jout(['ok' => true, 'svc' => $svc, 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks,
+    jout(['ok' => true, 'svc' => $svc, 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done']))]);
   }
   case 'check': {
@@ -103,10 +103,12 @@ switch ($a) {
     $done = rows('SELECT user_name,task_id FROM checks WHERE service_id=?', [$sv['id']]);
     $ids = array_column($done, 'task_id');
     foreach ($tasks as $t) if (!in_array($t['id'], $ids)) fail('Il reste des tâches à cocher.', 422);
+    $mt = missing_temps($site, $svc);
+    if ($mt) fail('Relevés de températures obligatoires avant la fin de service : ' . implode(', ', $mt) . '.', 422, ['code' => 'temps_required', 'missing' => $mt]);
     $names = array_values(array_unique(array_column($done, 'user_name')));
     q('UPDATE services SET closed_at=?, closed_by=? WHERE id=? AND closed_at IS NULL', [now(), implode(', ', $names), $sv['id']]);
     global $SITES;
-    push_admins($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé',
+    push_closure($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé',
                 count($tasks) . ' tâches · ' . implode(', ', $names), '/admin.html#rapport-' . $sv['id']);
     jout(['ok' => true]);
   }
@@ -114,7 +116,8 @@ switch ($a) {
     need_staff(); need_site($site);
     $out = [];
     foreach (rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$site]) as $e) {
-      $last = row('SELECT val,ok,action,created_at FROM temps WHERE equip_id=? AND day=? ORDER BY id DESC', [$e['id'], today()]);
+      $sv = current_svc(); $from = today() . ($sv === 'midi' ? ' 00:00:00' : ' 16:00:00'); $to = today() . ($sv === 'midi' ? ' 15:59:59' : ' 23:59:59');
+      $last = row('SELECT val,ok,action,created_at FROM temps WHERE equip_id=? AND created_at>=? AND created_at<=? ORDER BY id DESC', [$e['id'], $from, $to]);
       $out[] = ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'],
                 'last' => $last ? ['val' => (float)$last['val'], 'ok' => (bool)$last['ok'], 'at' => substr($last['created_at'], 11, 5)] : null];
     }
@@ -288,16 +291,18 @@ switch ($a) {
   }
   case 'alerts': need_admin(); jout(['ok' => true, 'alerts' => rows('SELECT * FROM alerts ORDER BY id DESC LIMIT 60'), 'sites' => $SITES]);
   case 'alert_ack': need_admin(); q('UPDATE alerts SET acked_at=? WHERE id=? AND acked_at IS NULL', [now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
-  case 'push_key': need_admin(); jout(['ok' => true, 'key' => VAPID_PUBLIC]);
+  case 'push_key': need_mgr(); jout(['ok' => true, 'key' => VAPID_PUBLIC]);
   case 'push_sub': {
-    need_admin();
+    need_mgr();
     $ep = $in['endpoint'] ?? '';
     if (!preg_match('~^https://~', $ep)) fail('Abonnement invalide.');
     $h = sha1($ep);
     if (!row('SELECT id FROM push_subs WHERE h=?', [$h])) q('INSERT INTO push_subs(user_id,h,endpoint,created_at) VALUES(?,?,?,?)', [$u['id'], $h, $ep, now()]);
     jout(['ok' => true]);
   }
-  case 'test_push': need_admin(); push_admins('Pizza Mudio', 'Test : les notifications fonctionnent ✓', '/admin.html'); jout(['ok' => true, 'subs' => (int)row('SELECT COUNT(*) c FROM push_subs')['c']]);
+  case 'test_push': need_mgr();
+    if (is_admin($u)) push_admins('Pizza Mudio', 'Test : les notifications fonctionnent ✓', '/admin.html'); else push_roles(['manager'], 'Pizza Mudio', 'Test : les notifications fonctionnent ✓', '/admin.html', 'latest_push_mgr');
+    jout(['ok' => true, 'subs' => (int)row('SELECT COUNT(*) c FROM push_subs')['c']]);
   case 'smtp_set': need_admin();
     $su = trim((string)($in['user'] ?? '')); $sp = preg_replace('/\s+/', '', (string)($in['pass'] ?? ''));
     if (!filter_var($su, FILTER_VALIDATE_EMAIL) || $sp === '') fail('Adresse Gmail et mot de passe d\'application requis.');

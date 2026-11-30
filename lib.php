@@ -217,13 +217,29 @@ function push_one(string $endpoint): int {
   return $code;
 }
 // Le contenu de la notification est lu par le service worker (api.php?a=latest) : push sans charge utile.
-function push_admins(string $title, string $body, string $url): void {
-  set_setting('latest_push', json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
-  $subs = rows('SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.role=? AND u.active=1', ['admin']);
+function push_roles(array $roles, string $title, string $body, string $url, string $key): void {
+  set_setting($key, json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
+  $in = implode(',', array_fill(0, count($roles), '?'));
+  $subs = rows("SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.role IN ($in) AND u.active=1", $roles);
   foreach ($subs as $s) {
     $code = push_one($s['endpoint']);
     if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
   }
+}
+function push_admins(string $title, string $body, string $url): void { push_roles(['admin'], $title, $body, $url, 'latest_push'); }
+// fin de service : gérant ET responsables
+function push_closure(string $title, string $body, string $url): void {
+  set_setting('latest_push_mgr', json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
+  push_roles(['admin'], $title, $body, $url, 'latest_push');
+  push_roles(['manager'], $title, $body, $url, 'latest_push_mgr');
+}
+// relevés de températures obligatoires pour chaque service (midi : avant 16h, soir : à partir de 16h)
+function missing_temps(string $site, string $svc): array {
+  $from = today() . ($svc === 'midi' ? ' 00:00:00' : ' 16:00:00'); $to = today() . ($svc === 'midi' ? ' 15:59:59' : ' 23:59:59');
+  $m = [];
+  foreach (rows('SELECT id,name FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$site]) as $e)
+    if (!row('SELECT id FROM temps WHERE equip_id=? AND created_at>=? AND created_at<=?', [$e['id'], $from, $to])) $m[] = $e['name'];
+  return $m;
 }
 
 // ---------- schéma ----------
