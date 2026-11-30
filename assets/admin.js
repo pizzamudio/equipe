@@ -22,12 +22,14 @@ function lightbox(src) {
 }
 function bindThumbs(root) { root.querySelectorAll('.thumbs img').forEach((i) => i.onclick = () => lightbox(i.src)); }
 
+let ROLE = 'admin';
 async function boot() {
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
   SITES = s.sites;
   if (!s.user) return login();
-  if (s.user.role !== 'admin') { app.innerHTML = `<div class="top"><img class="logo" src="assets/logo.svg"></div><h1>Réservé au <em>gérant</em></h1><p class="mut">Cette page est protégée.</p><a class="btn" href="/">Retour</a>`; return; }
+  ROLE = s.user.role;
+  if (!['admin', 'manager'].includes(ROLE)) { app.innerHTML = `<div class="top"><img class="logo" src="assets/logo.svg"></div><h1>Réservé au <em>gérant</em></h1><p class="mut">Cette page est protégée.</p><a class="btn" href="/">Retour</a>`; return; }
   window.addEventListener('hashchange', route);
   setInterval(refreshPending, 30000);
   await refreshPending(); route();
@@ -43,16 +45,17 @@ async function refreshPending() { const p = await api('pending'); if (p.ok) { pe
 function route() {
   const h = location.hash;
   if (h.startsWith('#rapport-')) { tab = 'rapports'; shell(() => reportDetail(+h.slice(9))); }
-  else { if (h === '#alertes') tab = 'alertes'; shell(); }
+  else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; shell(); }
 }
 function renderTabs() {
-  const T = [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['livraisons', 'Livraisons'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['livraisons', 'Livraisons']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['livraisons', 'Livraisons'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
 }
 function shell(custom) {
   app.innerHTML = `<div><div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio"><div class="row"><a class="btn ghost small" href="/" style="white-space:nowrap">Mode service</a><button class="btn ghost small" id="lo">Quitter</button></div></div>
-    <div class="eyebrow">${FLAME}<span>Accès gérant</span></div><h1><em>Gestion</em></h1><div class="tabs" id="tabs" style="margin-top:14px"></div><div id="v"></div></div>`;
+    <div class="eyebrow">${FLAME}<span>${ROLE === 'manager' ? 'Accès responsable' : 'Accès gérant'}</span></div><h1><em>${ROLE === 'manager' ? 'Vérification' : 'Gestion'}</em></h1><div class="tabs" id="tabs" style="margin-top:14px"></div><div id="v"></div></div>`;
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
@@ -86,6 +89,7 @@ async function reportDetail(id) {
     ${Object.entries(by).map(([n, cs]) => `<div class="person">${esc(n)}</div><div class="stack">${cs.map((c) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow">${esc(c.task_title)}</b><span class="mut" style="font-size:13px">${hm(c.done_at)}</span></div>
       ${c.photo ? `<div class="thumbs"><img src="api.php?a=photo&f=${encodeURIComponent(c.photo)}" alt="Photo ${esc(c.task_title)}" loading="lazy"></div>` : ''}</div>`).join('')}</div>`).join('')}
     ${j.temps.length ? `<h2>Températures du jour</h2><div class="stack">${j.temps.map((t) => `<div class="card row" style="padding:12px 14px"><b class="grow">${esc(t.equip_name)}</b><span class="tag ${t.ok == 1 ? 'g' : 'o'}">${t.val}°C</span><span class="mut" style="font-size:12px">${hm(t.created_at)} · ${esc(t.user_name)}</span></div>${t.ok == 1 ? '' : `<div class="banner">Action : ${esc(t.action)}</div>`}`).join('')}</div>` : ''}
+    ${s.reviewed == 1 && s.reviewed_by ? `<div class="banner" style="margin-top:20px">Vérifié par <b>${esc(s.reviewed_by)}</b>${s.reviewed_at ? ' à ' + hm(s.reviewed_at) : ''}</div>` : ''}
     ${s.closed_at && s.reviewed != 1 ? '<button class="btn full ok" id="rv" style="margin-top:20px">Marquer comme vérifié</button>' : ''}`;
   $('#back').onclick = () => { history.replaceState(null, '', location.pathname); shell(); };
   bindThumbs(V());

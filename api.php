@@ -8,6 +8,7 @@ if ($isPost && !$in && str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) $in
 $u = me();
 $site = $in['site'] ?? ($_GET['site'] ?? '');
 function need_site(string $s): void { global $SITES; if (!isset($SITES[$s])) fail('Pizzeria inconnue'); }
+function need_mgr(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); if (!in_array($u['role'], ['admin', 'manager'])) fail('Réservé au gérant et aux responsables', 403); }
 function need_admin(): void { global $u; if (!is_admin($u)) fail('Réservé au gérant', 403); }
 function need_staff(): void {
   global $u;
@@ -163,25 +164,25 @@ switch ($a) {
     if (!$ok) new_alert('temp', $site, sprintf('Livraison %s (%s) : %s°C, limite %s°C. Action : %s. Reçu par %s.', $sup, RECEP_KINDS[$kind][0], rtrim(rtrim(number_format($temp, 1, '.', ''), '0'), '.'), $max, $action, $u['name']));
     jout(['ok' => true, 'in_range' => (bool)$ok]);
   }
-  case 'recep_hist': need_admin(); ensure_recep(); jout(['ok' => true, 'items' => rows('SELECT * FROM receptions ORDER BY id DESC LIMIT 80'), 'sites' => $SITES]);
+  case 'recep_hist': need_mgr(); ensure_recep(); jout(['ok' => true, 'items' => rows('SELECT * FROM receptions ORDER BY id DESC LIMIT 80'), 'sites' => $SITES]);
 
   // ---------- gérant ----------
   case 'reports': {
-    need_admin();
+    need_mgr(); ensure_review_cols();
     $list = rows('SELECT s.*, (SELECT COUNT(*) FROM checks c WHERE c.service_id=s.id) n, (SELECT COUNT(*) FROM checks c WHERE c.service_id=s.id AND c.photo IS NOT NULL) p FROM services s ORDER BY s.day DESC, s.id DESC LIMIT 60');
     jout(['ok' => true, 'reports' => $list, 'sites' => $SITES]);
   }
   case 'report': {
-    need_admin();
+    need_mgr(); ensure_review_cols();
     $s = row('SELECT * FROM services WHERE id=?', [(int)($_GET['id'] ?? 0)]);
     if (!$s) fail('Introuvable', 404);
     $checks = rows('SELECT * FROM checks WHERE service_id=? ORDER BY user_name, done_at', [$s['id']]);
     $temps = rows('SELECT * FROM temps WHERE site=? AND day=? ORDER BY id', [$s['site'], $s['day']]);
     jout(['ok' => true, 'service' => $s, 'checks' => $checks, 'temps' => $temps]);
   }
-  case 'review': need_admin(); q('UPDATE services SET reviewed=1 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'review': need_mgr(); ensure_review_cols(); q('UPDATE services SET reviewed=1, reviewed_by=?, reviewed_at=? WHERE id=?', [$u['name'], now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'photo': {
-    need_admin();
+    need_mgr();
     $f = $_GET['f'] ?? '';
     if (!preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $f) || !is_file(DATA_DIR . '/photos/' . $f)) { http_response_code(404); exit; }
     header('Content-Type: image/jpeg'); header('Cache-Control: private, max-age=86400');
@@ -306,8 +307,8 @@ switch ($a) {
     jout(['ok' => true]);
   case 'update_run': need_admin(); jout(run_update());
   case 'pending': { // pastille « à vérifier »
-    need_admin();
-    jout(['ok' => true, 'alerts' => (int)row('SELECT COUNT(*) c FROM alerts WHERE acked_at IS NULL')['c'],
+    need_mgr();
+    jout(['ok' => true, 'alerts' => is_admin($u) ? (int)row('SELECT COUNT(*) c FROM alerts WHERE acked_at IS NULL')['c'] : 0,
           'reports' => (int)row('SELECT COUNT(*) c FROM services WHERE closed_at IS NOT NULL AND reviewed=0')['c']]);
   }
   default: fail('Action inconnue', 404);

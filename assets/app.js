@@ -110,7 +110,7 @@ function viewSites() {
     <h1>Où es-tu ce <em>${hr < 16 ? 'midi' : 'soir'} ?</em></h1>
     <div class="stack" style="margin-top:22px">${Object.entries(st.sites).map(([k, s]) => `<button class="site" data-k="${esc(k)}"><b>${esc(s.name)}</b><span>${esc(s.place)}</span></button>`).join('')}</div>
     <p class="mut" style="font-size:13px">Tu pourras changer de pizzeria à tout moment.</p>
-    ${st.user.role === 'admin' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Ouvrir la gestion</a>' : ''}
+    ${st.user.role === 'admin' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Ouvrir la gestion</a>' : st.user.role === 'manager' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Vérifier les fins de service</a>' : ''}
     <div class="spacer"></div><button class="btn ghost small" id="lo">Me déconnecter</button></div>`;
   app.querySelectorAll('.site').forEach((b) => b.onclick = () => { st.site = b.dataset.k; localStorage.setItem('site', st.site); viewService(); });
   $('#lo').onclick = logout;
