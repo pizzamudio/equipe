@@ -91,7 +91,7 @@ function route() {
 // ---------- connexion ----------
 function viewLogin(msg = '') {
   stopPoll(); st.view = 'login';
-  app.innerHTML = `<div class="enter">
+  app.innerHTML = `<div class="floaty" aria-hidden="true">${['🍕', '🔥', '🍅', '🧀', '🍕', '🌿'].map((e, i) => `<span style="--x:${8 + i * 17}%;--d:${6 + (i % 3) * 2}s;--s:${0.7 + (i % 3) * 0.3};animation-delay:${-i * 1.7}s">${e}</span>`).join('')}</div><div class="enter">
     <img class="logo big" src="assets/logo.svg" alt="Pizza Mudio">
     <div class="eyebrow">${IC.flame}<span>Équipe · Clôture et hygiène</span></div>
     <h1>${lastWordOrange('Prêt pour le service ?').replace('<em>?</em>', '?')}</h1>
@@ -182,19 +182,20 @@ async function viewService(silent) {
   if (!st.timer) st.timer = setInterval(() => { if (st.view === 'service' && !busy && !document.hidden) viewService(true); }, 12000);
 }
 function renderService() {
+  const firstIn = st.svcShown !== st.site + D.svc; st.svcShown = st.site + D.svc; const fresh = st.fresh; st.fresh = 0;
   const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, tm = (D.temps_missing || []).length, rem = total - D.done, canFin = (D.mine || 0) > 0 && !tm;
   const s = st.sites[st.site];
   app.innerHTML = `<div>${head(s.name)}
     <div class="eyebrow">${IC.flame}<span>${esc(s.place)}</span></div>
     <h1>${lastWordOrange('Service du ' + D.svc)}</h1>
-    <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+    <div class="bar ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${firstIn ? 0 : (st.prevPct ?? pct)}%" data-w="${pct}"></i></div>
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
     ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">🌡️ Relevés de températures : à faire dès le début du service</b><br>Il manque : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
     ${motiv()}
     ${(D.notices || []).map((n) => `<div class="banner" style="border-color:var(--gold);margin-bottom:10px"><b style="color:var(--gold)">📣 Consigne</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span></div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
-    <div class="stack" style="margin-top:10px">${D.tasks.map((t, i) => `
-      <div class="task ${t.done ? 'done' : ''}">
+    <div class="stack ${firstIn ? 'cascade' : ''}" style="margin-top:10px">${D.tasks.map((t, i) => `
+      <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
         <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px" ${D.closed ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
           <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.photos_needed > 1 ? '2 photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
@@ -209,6 +210,7 @@ function renderService() {
     ${!D.closed && (D.finishers || []).length ? `<p class="mut" style="font-size:13px;margin:10px 2px 0">Ont validé leur part : ${D.finishers.map((f) => esc(f.name)).join(', ')}</p>` : ''}
     <div style="height:20px"></div>${nav('service')}</div>`;
   bindNav();
+  const bi = $('.bar i'); if (bi) requestAnimationFrame(() => requestAnimationFrame(() => { bi.style.width = bi.dataset.w + '%'; st.prevPct = pct; }));
   app.querySelectorAll('.main').forEach((b) => b.onclick = () => tap(+b.dataset.i));
   app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => tap(+b.dataset.p));
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
@@ -244,7 +246,7 @@ async function tap(i) {
   if (need > 1) ask(); else snap();
 }
 async function send(data, photo) {
-  busy = true;
+  busy = true; st.fresh = data.done == 1 ? +data.task_id : 0;
   const fd = new FormData(); fd.append('site', st.site);
   Object.entries(data).forEach(([k, v]) => fd.append(k, v));
   if (photo) (Array.isArray(photo) ? photo : [photo]).forEach((p) => fd.append('photos[]', p));
