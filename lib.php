@@ -347,7 +347,7 @@ function ensure_recep(): void {
   db()->exec("CREATE TABLE IF NOT EXISTS receptions(id $ai, site VARCHAR(10), day VARCHAR(10), supplier VARCHAR(100), kind VARCHAR(10), temp REAL NULL, ok TINYINT, action VARCHAR(200) NULL, user_id INT, user_name VARCHAR(100), photo VARCHAR(100) NULL, created_at VARCHAR(19))$tail");
 }
 
-const OIL_ACTIONS = ['change' => 'Huile changée', 'friteuse' => 'Friteuse nettoyée'];
+const OIL_ACTIONS = ['change' => 'Huile changée et friteuse nettoyée', 'friteuse' => 'Friteuse nettoyée'];
 function ensure_oil(): void {
   static $done = false; if ($done) return; $done = true;
   $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
