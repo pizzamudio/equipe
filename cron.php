@@ -78,7 +78,7 @@ try {
         || row('SELECT 1 x FROM oil_log WHERE user_id=? AND created_at>=?', [$uid, $since]);
     if ($act) continue;
     set_setting($ki, '1');
-    new_alert('inactif', (string)$sh['site'], $sh['name'] . ' était au planning (' . $sh['t_from'] . '-' . $sh['t_to'] . ') et n\'a rien fait dans l\'appli pendant son service (aucune tâche, relevé, livraison ni huile). Absent ou oubli ?');
+    new_alert('inactif', (string)$sh['site'], $sh['name'] . ' était au planning (' . $sh['t_from'] . '-' . $sh['t_to'] . ') et n\'a rien fait dans l\'appli pendant son service (aucune tâche, relevé, livraison ni huile). Absent ou oubli ?', false);
     $out[] = 'inactif ' . $sh['name'];
   }
 } catch (Throwable $e) {}

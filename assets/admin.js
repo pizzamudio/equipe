@@ -376,12 +376,13 @@ async function suivi() {
   SM = j.month;
   const [y, m] = j.month.split('-'), lab = new Date(+y, +m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
   const shift = (n) => { const d = new Date(+y, +m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
-  const us = [...j.users].sort((a, b) => b.tasks - a.tasks || a.name.localeCompare(b.name, 'fr'));
+  const sc = (u) => u.tasks + u.temps + u.deliveries + u.oil;
+  const us = [...j.users].sort((a, b) => sc(b) - sc(a) || a.name.localeCompare(b.name, 'fr'));
   const tot = (k) => us.reduce((a, u) => a + u[k], 0);
   V().innerHTML = `<div class="row"><button class="btn ghost small" id="mp" aria-label="Mois précédent">‹</button><b class="grow" style="text-align:center;text-transform:capitalize">${esc(lab)}</b><button class="btn ghost small" id="mn" aria-label="Mois suivant">›</button></div>
-    <p class="mut" style="font-size:13px;margin:8px 0">Ce que chacun a fait dans l'appli ce mois-ci. Un employé qui ne coche rien sur un service où il travaillait apparaît avec peu d'activité.</p>
+    <p class="mut" style="font-size:13px;margin:8px 0">Classement du mois : celui qui fait le plus d'actions (tâches, relevés, livraisons, huile) est en haut.</p>
     <div class="banner"><b>Total équipe :</b> ${tot('tasks')} tâches · ${tot('finished')} parts validées · ${tot('temps')} relevés · ${tot('deliveries')} livraisons · ${tot('oil')} huile</div>
-    <div class="stack" style="margin-top:12px">${us.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="font-size:17px">${esc(u.name)}</b>${u.role === 'manager' ? '<span class="tag o">RESPONSABLE</span>' : ''}</div>
+    <div class="stack" style="margin-top:12px">${us.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="font-size:17px">${sc(u) && us.indexOf(u) < 3 ? ['🥇', '🥈', '🥉'][us.indexOf(u)] + ' ' : ''}${esc(u.name)}</b><span class="tag y">${sc(u)} ACTIONS</span>${u.role === 'manager' ? '<span class="tag o">RESPONSABLE</span>' : ''}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:15px">
         <span><b>${u.days}</b> <span class="mut">jour${u.days > 1 ? 's' : ''} d'activité</span></span><span><b>${u.tasks}</b> <span class="mut">tâche${u.tasks > 1 ? 's' : ''}</span></span>
         <span><b>${u.finished}</b> <span class="mut">part${u.finished > 1 ? 's' : ''} validée${u.finished > 1 ? 's' : ''}</span></span><span><b>${u.temps}</b> <span class="mut">relevé${u.temps > 1 ? 's' : ''} °C</span></span>

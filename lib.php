@@ -267,11 +267,11 @@ function send_mail(string $to, string $subject, string $body, string &$err = '')
   return $ok;
 }
 function mail_owner(string $subject, string $body): void { send_mail(OWNER_MAIL, $subject, $body); }
-function new_alert(string $kind, string $site, string $msg): void {
+function new_alert(string $kind, string $site, string $msg, bool $mail = true): void {
   global $SITES;
   q('INSERT INTO alerts(kind,site,msg,created_at) VALUES(?,?,?,?)', [$kind, $site, $msg, now()]);
   $label = $SITES[$site]['name'] ?? ($site ?: 'Pizza Mudio');
-  mail_owner("⚠ $label : alerte", "$msg\n\nÀ confirmer avec « OK » dans le panneau : " . BASE_URL . "/admin.html");
+  if ($mail) mail_owner("⚠ $label : alerte", "$msg\n\nÀ confirmer avec « OK » dans le panneau : " . BASE_URL . "/admin.html");
   push_admins("⚠ $label", $msg, '/admin.html#alertes');
 }
 function ensure_user_cols(): void {
