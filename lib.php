@@ -134,6 +134,7 @@ function ensure_interviews(): void {
   $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS interviews(id $ai, user_id INT NULL, name VARCHAR(100), day VARCHAR(10), kind VARCHAR(20), note TEXT, next_day VARCHAR(10) NULL, created_at VARCHAR(19))$tail");
+  try { db()->query('SELECT shared FROM interviews LIMIT 1'); } catch (Throwable $e) { db()->exec('ALTER TABLE interviews ADD COLUMN shared TINYINT DEFAULT 0'); }
 }
 function ensure_finish(): void {
   static $done = false; if ($done) return; $done = true;

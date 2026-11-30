@@ -268,8 +268,9 @@ switch ($a) {
   case 'notice_del': need_mgr(); ensure_notices(); q('UPDATE notices SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
 
   // ---------- suivi par employé (gérant) ----------
-  case 'stats': {
-    need_admin(); ensure_oil(); ensure_recep(); ensure_finish(); ensure_planning();
+  case 'stats': case 'my_follow': {
+    if ($a === 'my_follow') need_user(); else need_admin();
+    ensure_interviews(); ensure_oil(); ensure_recep(); ensure_finish(); ensure_planning();
     $m = (string)($_GET['month'] ?? date('Y-m')); if (!preg_match('~^\d{4}-\d{2}$~', $m)) $m = date('Y-m');
     $from = $m . '-01 00:00:00'; $to = date('Y-m-d', strtotime($m . '-01 12:00:00 +1 month')) . ' 00:00:00';
     $cnt = function (string $sql) use ($from, $to) { $o = []; foreach (rows($sql, [$from, $to]) as $r) $o[(int)$r['user_id']] = (int)$r['c']; return $o; };
@@ -290,6 +291,11 @@ switch ($a) {
       $i = (int)$r['id'];
       $out[] = ['id' => $i, 'name' => $r['name'], 'role' => $r['role'], 'tasks' => $tasks[$i] ?? 0, 'finished' => $fin[$i] ?? 0, 'temps' => $tmp[$i] ?? 0, 'deliveries' => $rec[$i] ?? 0, 'oil' => $oil[$i] ?? 0, 'days' => count($days[$i] ?? []), 'plan_min' => $plan[$i] ?? 0];
     }
+    if ($a === 'my_follow') {
+      $me = array_values(array_filter($out, fn($r) => (int)$r['id'] === (int)$u['id']));
+      $iv = rows('SELECT day,kind,note,next_day FROM interviews WHERE user_id=? AND shared=1 ORDER BY day DESC, id DESC LIMIT 60', [$u['id']]);
+      jout(['ok' => true, 'month' => $m, 'me' => $me[0] ?? null, 'interviews' => $iv, 'today' => today()]);
+    }
     jout(['ok' => true, 'month' => $m, 'users' => $out]);
   }
 
@@ -305,11 +311,12 @@ switch ($a) {
     if ($name === '') fail('Choisis une personne.');
     $day = (string)($in['day'] ?? ''); if (!preg_match('~^\d{4}-\d{2}-\d{2}$~', $day)) fail('Date invalide.');
     $next = trim((string)($in['next_day'] ?? '')); if ($next !== '' && !preg_match('~^\d{4}-\d{2}-\d{2}$~', $next)) fail('Date du prochain entretien invalide.'); if ($next === '') $next = null;
+    $shared = !empty($in['shared']) && $in['shared'] !== 'false' && $in['shared'] !== '0' ? 1 : 0;
     $kind = in_array($in['kind'] ?? '', ['entretien', 'positif', 'amelioration', 'autre'], true) ? $in['kind'] : 'entretien';
     $note = trim((string)($in['note'] ?? '')); if ($note === '') fail('Écris une note.'); if (mb_strlen($note) > 4000) fail('Note trop longue.');
     $id = (int)($in['id'] ?? 0);
-    if ($id) q('UPDATE interviews SET user_id=?,name=?,day=?,kind=?,note=?,next_day=? WHERE id=?', [$uid, $name, $day, $kind, $note, $next, $id]);
-    else q('INSERT INTO interviews(user_id,name,day,kind,note,next_day,created_at) VALUES(?,?,?,?,?,?,?)', [$uid, $name, $day, $kind, $note, $next, now()]);
+    if ($id) q('UPDATE interviews SET user_id=?,name=?,day=?,kind=?,note=?,next_day=?,shared=? WHERE id=?', [$uid, $name, $day, $kind, $note, $next, $shared, $id]);
+    else q('INSERT INTO interviews(user_id,name,day,kind,note,next_day,shared,created_at) VALUES(?,?,?,?,?,?,?,?)', [$uid, $name, $day, $kind, $note, $next, $shared, now()]);
     jout(['ok' => true]);
   }
   case 'iv_del': need_admin(); ensure_interviews(); q('DELETE FROM interviews WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);

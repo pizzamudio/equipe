@@ -338,16 +338,17 @@ async function entretiens(edit) {
   const list = j.items.filter((x) => !IVP_ok(x));
   function IVP_ok(x) { return IVP && String(x.user_id || 'n' + x.name) !== IVP; }
   const upcoming = j.items.filter((x) => x.next_day && x.next_day >= j.today && !IVP_ok(x)).sort((a, b) => a.next_day.localeCompare(b.next_day));
-  V().innerHTML = `<div class="banner">🔒 <b>Privé :</b> visible uniquement par toi (gérant). Les employés et les responsables n'y ont pas accès.</div>
+  V().innerHTML = `<div class="banner">🔒 <b>Privé par défaut :</b> une note n'est vue que par toi. Coche « L'employé peut voir… » pour qu'elle apparaisse dans son « Mon suivi » (utile pour préparer l'entretien du mois).</div>
     <div style="margin-top:12px"><label>Voir les entretiens de</label><select id="ip"><option value="">Tout le monde</option>${j.people.map((p) => `<option value="${p.id}" ${IVP === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
     ${upcoming.length ? `<h2>À prévoir</h2><div class="stack">${upcoming.map((x) => `<div class="card row" style="padding:10px 14px"><b class="grow">${esc(x.name)}</b><span class="tag y">${esc(fdate(x.next_day))}</span></div>`).join('')}</div>` : ''}
-    <h2>Historique</h2><div class="stack">${list.map((x) => `<div class="card stack" style="padding:12px 14px"><div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${esc(x.name)}</b><span class="tag ${x.kind === 'positif' ? 'g' : x.kind === 'amelioration' ? 'r' : 'm'}">${IVK[x.kind] || 'NOTE'}</span></div>
+    <h2>Historique</h2><div class="stack">${list.map((x) => `<div class="card stack" style="padding:12px 14px"><div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${esc(x.name)}</b>${x.shared == 1 ? '<span class="tag y">VUE PAR L\'EMPLOYÉ</span>' : ''}<span class="tag ${x.kind === 'positif' ? 'g' : x.kind === 'amelioration' ? 'r' : 'm'}">${IVK[x.kind] || 'NOTE'}</span></div>
       <small class="mut">${esc(fdate(x.day))}${x.next_day ? ' · prochain : ' + esc(fdate(x.next_day)) : ''}</small>
       <div style="white-space:pre-wrap">${esc(x.note)}</div><div class="row"><button class="btn ghost small" data-ed="${x.id}">Modifier</button><button class="btn ghost small" data-del="${x.id}" style="color:var(--or)">Supprimer</button></div></div>`).join('') || '<div class="banner">Aucune note pour le moment.</div>'}</div>
     <h2>${e.id ? 'Modifier la note' : 'Nouvelle note'}</h2><form id="ivf" class="card stack">
       <div><label>Personne</label><select id="iu"><option value="">Choisir…</option>${j.people.map((p) => `<option value="${p.id}" ${String(e.user_id) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div class="row"><div class="grow"><label>Date</label><input id="id" type="date" value="${esc(e.day)}" required></div><div class="grow"><label>Type</label><select id="ik">${Object.entries(IVK).map(([k, v]) => `<option value="${k}" ${e.kind === k ? 'selected' : ''}>${v[0] + v.slice(1).toLowerCase()}</option>`).join('')}</select></div></div>
       <div><label>Notes</label><textarea id="in" required placeholder="Ce qui a été dit, objectifs, points à suivre…">${esc(e.note)}</textarea></div>
+      <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="is" type="checkbox" ${e.shared == 1 ? 'checked' : ''} style="width:24px;min-height:24px"> L'employé peut voir cette note dans « Mon suivi »</label>
       <div><label>Prochain entretien (facultatif)</label><input id="ix" type="date" value="${esc(e.next_day || '')}"></div>
       <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter la note'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>`;
   $('#ip').onchange = () => { IVP = $('#ip').value; entretiens(); };
@@ -356,7 +357,7 @@ async function entretiens(edit) {
   V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer cette note ?')) { await api('iv_del', { body: { id: +b.dataset.del } }); entretiens(); } });
   $('#ivf').onsubmit = async (ev) => {
     ev.preventDefault();
-    const r = await api('iv_save', { body: { id: e.id, user_id: +$('#iu').value || 0, day: $('#id').value, kind: $('#ik').value, note: $('#in').value, next_day: $('#ix').value } });
+    const r = await api('iv_save', { body: { id: e.id, user_id: +$('#iu').value || 0, day: $('#id').value, kind: $('#ik').value, note: $('#in').value, next_day: $('#ix').value, shared: $('#is').checked } });
     if (!r.ok) { $('#er').textContent = r.error; return; } entretiens();
   };
 }

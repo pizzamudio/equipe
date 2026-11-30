@@ -160,12 +160,12 @@ function viewSites() {
 
 // ---------- service ----------
 function nav(on) {
-  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button><button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Températures</button><button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
+  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button><button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button><button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
 }
 function bindNav() {
   app.querySelectorAll('.nav button').forEach((b) => b.onclick = () => {
     const n = b.dataset.n;
-    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'sites') viewSites(); else logout();
+    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'suivi') viewSuivi(); else if (n === 'sites') viewSites(); else logout();
   });
 }
 async function viewService(silent) {
@@ -433,6 +433,29 @@ async function viewPlanning(mine) {
     <div style="height:20px"></div>${nv}</div>`;
   if (st.access) bindNav(); else $('#bk').onclick = init;
   app.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => viewPlanning(b.dataset.m === '1'));
+}
+// ---------- mon suivi ----------
+const IVL = { entretien: ['Entretien', 'var(--gold)'], positif: ['Point positif', 'var(--ok)'], amelioration: ['À améliorer', 'var(--or)'], autre: ['Note', '#aaa'] };
+async function viewSuivi(month) {
+  stopPoll(); st.view = 'suivi'; if (month) st.fm = month;
+  app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
+  const j = await api('my_follow', { q: st.fm ? { month: st.fm } : {} });
+  if (j && j.code === 'login') { st.user = null; return viewLogin(); }
+  const nv = st.access ? nav('suivi') : '<button class="btn ghost" id="bk" style="margin-top:14px">Retour</button>';
+  if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nv}`; if (st.access) bindNav(); else $('#bk').onclick = init; return; }
+  st.fm = j.month; const [y, m] = j.month.split('-'), lab = new Date(+y, +m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const sh = (n) => { const d = new Date(+y, +m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const me = j.me || { days: 0, tasks: 0, finished: 0, temps: 0, deliveries: 0, oil: 0, plan_min: 0 };
+  const nxt = j.interviews.map((x) => x.next_day).filter((d) => d && d >= j.today).sort()[0];
+  const box = (n, l) => `<div class="card" style="padding:12px;text-align:center"><div style="font-size:28px;font-weight:800;color:var(--gold)">${n}</div><small class="mut">${l}</small></div>`;
+  app.innerHTML = `<div>${head()}<div class="eyebrow">${IC.flame}<span>Mon suivi</span></div><h1>Mon <em>mois</em></h1>
+    <div class="row" style="margin:12px 0"><button class="btn ghost small" id="fp" aria-label="Mois précédent">‹</button><b class="grow" style="text-align:center;text-transform:capitalize">${esc(lab)}</b><button class="btn ghost small" id="fn" aria-label="Mois suivant">›</button></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${box(me.days, 'jours d\'activité')}${box(me.tasks, 'tâches faites')}${box(me.finished, 'parts validées')}${box(me.temps, 'relevés °C')}${box(me.deliveries, 'livraisons')}${box(me.oil, 'huile / friteuse')}</div>
+    ${nxt ? `<div class="banner" style="margin-top:12px">📅 <b>Prochain entretien :</b> ${esc(new Date(nxt + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</div>` : ''}
+    <h2 style="margin-top:18px">Mes entretiens</h2><div class="stack">${j.interviews.map((x) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="color:${(IVL[x.kind] || IVL.autre)[1]}">${(IVL[x.kind] || IVL.autre)[0]}</b><small class="mut">${esc(new Date(x.day + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}</small></div><div style="white-space:pre-wrap">${esc(x.note)}</div></div>`).join('') || '<div class="banner">Pas encore de note d\'entretien. Elles apparaîtront ici après ton point avec ton responsable.</div>'}</div>
+    <div style="height:20px"></div>${nv}</div>`;
+  if (st.access) bindNav(); else $('#bk').onclick = init;
+  $('#fp').onclick = () => viewSuivi(sh(-1)); $('#fn').onclick = () => viewSuivi(sh(1));
 }
 // ---------- tutoriel de première ouverture ----------
 function tourSlides(role) {
