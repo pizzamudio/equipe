@@ -337,6 +337,63 @@ switch ($a) {
   }
   case 'iv_del': need_admin(); ensure_interviews(); q('DELETE FROM interviews WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
 
+  // ---------- export mensuel imprimable / PDF (gérant) ----------
+  case 'export': {
+    need_admin(); ensure_oil(); ensure_recep(); ensure_finish(); ensure_check_photos();
+    $m = (string)($_GET['month'] ?? date('Y-m')); if (!preg_match('~^\d{4}-\d{2}$~', $m)) $m = date('Y-m');
+    $sites = ($site !== '' && isset($SITES[$site])) ? [$site => $SITES[$site]] : $SITES; $ph = !empty($_GET['photos']);
+    $h = fn($x) => htmlspecialchars((string)$x, ENT_QUOTES, 'UTF-8');
+    $fd = fn($d) => $d ? date('d/m/Y', strtotime($d . ' 12:00:00')) : '';
+    $hm = fn($t) => substr((string)$t, 11, 5);
+    $mois = ['01'=>'janvier','02'=>'février','03'=>'mars','04'=>'avril','05'=>'mai','06'=>'juin','07'=>'juillet','08'=>'août','09'=>'septembre','10'=>'octobre','11'=>'novembre','12'=>'décembre'];
+    $imgs = function ($names) use ($ph, $h) { if (!$ph || !$names) return ''; $o = ''; foreach (explode(',', $names) as $n) if ($n !== '') $o .= '<img src="api.php?a=photo&f=' . $h(urlencode($n)) . '" loading="lazy">'; return $o ? '<div class="ph">' . $o . '</div>' : ''; };
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Registre hygiène ' . $h($mois[substr($m, 5, 2)] . ' ' . substr($m, 0, 4)) . ' · Pizza Mudio</title><style>
+      body{font:13px/1.45 -apple-system,Helvetica,Arial,sans-serif;color:#111;margin:0;padding:20px;max-width:1000px;margin:auto}h1{font-size:22px;margin:0 0 2px}h2{font-size:17px;margin:26px 0 6px;border-bottom:2px solid #c4491b;padding-bottom:3px}h3{font-size:14px;margin:16px 0 4px}
+      table{width:100%;border-collapse:collapse;margin:4px 0 10px}th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}th{background:#f1ece8}.bad{color:#b00020;font-weight:700}.ok{color:#146c2e}.mut{color:#666}.ph img{height:70px;margin:2px 3px 0 0;border:1px solid #ccc}
+      .bar{position:sticky;top:0;background:#fff;padding:8px 0;margin-bottom:8px;display:flex;gap:8px}.bar button{padding:10px 16px;font-size:15px;font-weight:700;background:#c4491b;color:#fff;border:0;border-radius:8px}
+      .pb{page-break-before:always}@media print{.bar{display:none}body{padding:0}tr{page-break-inside:avoid}}</style></head><body>';
+    echo '<div class="bar"><button onclick="window.print()">Enregistrer en PDF / Imprimer</button></div>';
+    echo '<h1>Registre hygiène et sécurité alimentaire</h1><div class="mut">' . $h(ucfirst($mois[substr($m, 5, 2)]) . ' ' . substr($m, 0, 4)) . ' · établi le ' . date('d/m/Y') . ' · export de l\'application Pizza Mudio</div>';
+    $first = true;
+    foreach ($sites as $code => $sinfo) {
+      $like = $m . '-%';
+      echo '<div class="' . ($first ? '' : 'pb') . '"><h2>' . $h($sinfo['name']) . ' · ' . $h($sinfo['place']) . '</h2>'; $first = false;
+      $sv = rows('SELECT * FROM services WHERE site=? AND day LIKE ? ORDER BY day,svc', [$code, $like]);
+      $nc = rows('SELECT * FROM temps WHERE site=? AND day LIKE ? AND ok=0 ORDER BY day,id', [$code, $like]);
+      $tp = rows('SELECT * FROM temps WHERE site=? AND day LIKE ? ORDER BY day,id', [$code, $like]);
+      $rc = rows('SELECT * FROM receptions WHERE site=? AND day LIKE ? ORDER BY day,id', [$code, $like]);
+      $ol = rows('SELECT * FROM oil_log WHERE site=? AND day LIKE ? ORDER BY day,id', [$code, $like]);
+      $closed = count(array_filter($sv, fn($x) => $x['closed_at']));
+      echo '<p><b>' . count($sv) . '</b> service(s) enregistré(s), dont <b>' . $closed . '</b> clôturé(s) · <b>' . count($tp) . '</b> relevé(s) de température dont <b class="' . ($nc ? 'bad' : 'ok') . '">' . count($nc) . ' hors limites</b> · <b>' . count($rc) . '</b> livraison(s) · <b>' . count($ol) . '</b> opération(s) friteuse/huile.</p>';
+      echo '<h3>Non-conformités de température</h3>';
+      if ($nc) { echo '<table><tr><th>Date</th><th>Heure</th><th>Appareil</th><th>Relevé</th><th>Limites</th><th>Action corrective</th><th>Par</th></tr>'; foreach ($nc as $r) echo '<tr><td>' . $fd($r['day']) . '</td><td>' . $hm($r['created_at']) . '</td><td>' . $h($r['equip_name']) . '</td><td class="bad">' . $h($r['val']) . ' °C</td><td>' . $h($r['tmin']) . ' à ' . $h($r['tmax']) . ' °C</td><td>' . $h($r['action']) . '</td><td>' . $h($r['user_name']) . '</td></tr>'; echo '</table>'; }
+      else echo '<p class="mut">Aucune température hors limites ce mois-ci.</p>';
+      echo '<h3>Relevés de températures</h3>';
+      if ($tp) { echo '<table><tr><th>Date</th><th>Heure</th><th>Appareil</th><th>Relevé</th><th>Limites</th><th>Conforme</th><th>Par</th></tr>'; foreach ($tp as $r) echo '<tr><td>' . $fd($r['day']) . '</td><td>' . $hm($r['created_at']) . '</td><td>' . $h($r['equip_name']) . '</td><td>' . $h($r['val']) . ' °C</td><td>' . $h($r['tmin']) . ' à ' . $h($r['tmax']) . '</td><td class="' . ($r['ok'] ? 'ok' : 'bad') . '">' . ($r['ok'] ? 'Oui' : 'NON') . '</td><td>' . $h($r['user_name']) . '</td></tr>'; echo '</table>'; }
+      else echo '<p class="mut">Aucun relevé.</p>';
+      echo '<h3>Services et nettoyage</h3>';
+      if ($sv) {
+        echo '<table><tr><th>Date</th><th>Service</th><th>Tâches faites</th><th>Clôture</th><th>Équipe</th></tr>';
+        foreach ($sv as $x) {
+          $cs = rows('SELECT task_title,user_name,done_at,photo FROM checks WHERE service_id=? ORDER BY done_at', [$x['id']]);
+          $ft = array_column(rows('SELECT user_name FROM service_done WHERE service_id=?', [$x['id']]), 'user_name');
+          $lst = ''; foreach ($cs as $c) $lst .= '• ' . $h($c['task_title']) . ' <span class="mut">(' . $h($c['user_name']) . ', ' . $hm($c['done_at']) . ')</span><br>' . $imgs($c['photo']);
+          echo '<tr><td>' . $fd($x['day']) . '</td><td>' . ($x['svc'] === 'midi' ? 'Midi' : 'Soir') . '</td><td>' . ($lst ?: '<span class="mut">aucune</span>') . '</td><td>' . ($x['closed_at'] ? 'Clôturé à ' . $hm($x['closed_at']) : '<span class="bad">Non clôturé</span>') . '</td><td>' . $h($x['closed_by'] ?: implode(', ', $ft)) . '</td></tr>';
+        }
+        echo '</table>';
+      } else echo '<p class="mut">Aucun service enregistré.</p>';
+      echo '<h3>Livraisons (réception des marchandises)</h3>';
+      if ($rc) { $kl = ['frais' => 'Frais', 'surgele' => 'Surgelé', 'sec' => 'Sec']; echo '<table><tr><th>Date</th><th>Fournisseur</th><th>Type</th><th>Température</th><th>Conforme</th><th>Action</th><th>Par</th></tr>'; foreach ($rc as $r) echo '<tr><td>' . $fd($r['day']) . '</td><td>' . $h($r['supplier']) . '</td><td>' . $h($kl[$r['kind']] ?? $r['kind']) . '</td><td>' . ($r['temp'] === null ? '—' : $h($r['temp']) . ' °C') . '</td><td class="' . ($r['ok'] ? 'ok' : 'bad') . '">' . ($r['ok'] ? 'Oui' : 'NON') . '</td><td>' . $h($r['action']) . $imgs($r['photo']) . '</td><td>' . $h($r['user_name']) . '</td></tr>'; echo '</table>'; }
+      else echo '<p class="mut">Aucune livraison enregistrée.</p>';
+      echo '<h3>Huile de friture et friteuse</h3>';
+      if ($ol) { echo '<table><tr><th>Date</th><th>Heure</th><th>Opération</th><th>Par</th></tr>'; foreach ($ol as $r) echo '<tr><td>' . $fd($r['day']) . '</td><td>' . $hm($r['created_at']) . '</td><td>' . $h(OIL_ACTIONS[$r['kind']] ?? $r['kind']) . $imgs($r['photo']) . '</td><td>' . $h($r['user_name']) . '</td></tr>'; echo '</table>'; }
+      else echo '<p class="mut">Aucune opération enregistrée.</p>';
+      echo '</div>';
+    }
+    echo '<p class="mut" style="margin-top:20px">Les photos sont conservées 40 jours dans l\'application ; les données (températures, services, livraisons, huile) restent consultables.</p></body></html>';
+    exit;
+  }
   // ---------- corvées toutes les X semaines (gérant) ----------
   case 'chores_list': need_admin(); ensure_chores(); jout(['ok' => true, 'items' => rows('SELECT * FROM chores WHERE active=1 ORDER BY site,id'), 'sites' => $SITES, 'today' => today()]);
   case 'chore_save': {

@@ -85,7 +85,7 @@ function route() {
   else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -96,7 +96,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  ({ rapports, alertes, taches, temps, planning, livraisons, messages, corvees, suivi, entretiens, equipe, reglages, notifs })[tab]();
+  ({ rapports, alertes, taches, temps, planning, livraisons, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -336,6 +336,17 @@ async function corvees(edit) {
     const r = await api('chore_save', { body: { id: e.id, site: $('#cs').value, title: $('#ct').value, info: $('#ci').value, service: $('#cv').value, every_days: +$('#ce').value, photo_req: +$('#cp').value } });
     if (!r.ok) { $('#er').textContent = r.error; return; } corvees();
   };
+}
+
+// ---------- export mensuel ----------
+function exportPdf() {
+  const d = new Date(), pm = new Date(d.getFullYear(), d.getMonth() - 1, 1), ym = (x) => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
+  V().innerHTML = `<div class="banner">📄 Registre mensuel prêt à imprimer ou à enregistrer en PDF : températures, non-conformités, services et nettoyage, livraisons, huile. Pratique pour un contrôle sanitaire. <b>Visible uniquement par toi.</b></div>
+    <form id="xf" class="card stack" style="margin-top:12px"><div><label>Mois</label><input id="xm" type="month" value="${ym(pm)}" required></div>
+    <div><label>Pizzeria</label><select id="xs"><option value="">Les deux pizzerias</option>${Object.entries(SITES).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join('')}</select></div>
+    <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="xp" type="checkbox" style="width:24px;min-height:24px"> Inclure les photos (rapport plus long)</label>
+    <button class="btn">Ouvrir le registre</button><p class="mut" style="margin:0;font-size:13px">Dans la page qui s'ouvre, appuie sur « Enregistrer en PDF / Imprimer », puis choisis « Enregistrer au format PDF ».</p></form>`;
+  $('#xf').onsubmit = (e) => { e.preventDefault(); window.open('api.php?a=export&month=' + encodeURIComponent($('#xm').value) + '&site=' + encodeURIComponent($('#xs').value) + ($('#xp').checked ? '&photos=1' : ''), '_blank'); };
 }
 
 // ---------- suivi par employé ----------
