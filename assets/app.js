@@ -276,7 +276,7 @@ async function viewTemps() {
       return `<h2>Huile de friture</h2><div class="card stack" id="oil">
       ${locked ? `<div class="banner"><b>✓ Huile propre, parfait !</b><br><small>Changée et friteuse nettoyée le ${esc(fr(lc))} par ${esc(oil.items[0] ? oil.items[0].user_name : '')}.</small></div>` : (lc ? `<div class="mut" style="font-size:14px">Dernier changement : ${esc(fr(lc))}</div>` : '')}
       <div>${msg}</div>
-      ${locked ? '' : `<div class="row" style="flex-wrap:wrap"><button class="btn small" data-o="change">Huile changée + friteuse nettoyée</button></div><div class="hint">Photo obligatoire : le nom de la personne est enregistré.</div>`}
+      <div class="row" style="flex-wrap:wrap"><button class="btn ${lc && rem > 0 ? 'ghost ' : ''}small" data-o="change">${lc && rem > 0 ? 'Changer l\'huile avant les 7 jours' : 'Huile changée + friteuse nettoyée'}</button></div><div class="hint">Photo obligatoire : le nom de la personne est enregistré. On peut changer l'huile avant les 7 jours si besoin.</div>
       <div class="err" id="oe"></div>
       ${oil.items.map((i) => `<small class="mut">${esc(oil.labels[i.kind] || '')} · ${esc(i.created_at.slice(8, 10) + '/' + i.created_at.slice(5, 7))} ${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small>`).join('')}</div>`;
     })() : ''}<div style="height:20px"></div>${nav('temps')}</div>`;
