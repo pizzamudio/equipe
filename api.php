@@ -175,7 +175,8 @@ switch ($a) {
     need_staff(); need_site($site); ensure_oil();
     $items = rows('SELECT kind,user_name,created_at FROM oil_log WHERE site=? ORDER BY id DESC LIMIT 5', [$site]);
     $ch = row("SELECT created_at FROM oil_log WHERE site=? AND kind='change' ORDER BY id DESC LIMIT 1", [$site]);
-    jout(['ok' => true, 'items' => $items, 'last_change' => $ch['created_at'] ?? null, 'labels' => OIL_ACTIONS]);
+    $fr = row("SELECT created_at FROM oil_log WHERE site=? AND kind='friteuse' ORDER BY id DESC LIMIT 1", [$site]);
+    jout(['ok' => true, 'items' => $items, 'last_change' => $ch['created_at'] ?? null, 'last_clean' => $fr['created_at'] ?? null, 'labels' => OIL_ACTIONS]);
   }
   case 'oil_save': {
     need_staff(); need_site($site); ensure_oil();
