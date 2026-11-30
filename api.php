@@ -312,18 +312,18 @@ switch ($a) {
   // ---------- suivi par employé (gérant) ----------
   case 'stats': case 'my_follow': {
     if ($a === 'my_follow') need_user(); else need_admin();
-    ensure_interviews(); ensure_oil(); ensure_recep(); ensure_finish(); ensure_planning();
+    ensure_user_cols(); ensure_interviews(); ensure_oil(); ensure_recep(); ensure_finish(); ensure_planning();
     $m = (string)($_GET['month'] ?? date('Y-m')); if (!preg_match('~^\d{4}-\d{2}$~', $m)) $m = date('Y-m');
     $from = $m . '-01 00:00:00'; $to = date('Y-m-d', strtotime($m . '-01 12:00:00 +1 month')) . ' 00:00:00';
     $cnt = function (string $sql) use ($from, $to) { $o = []; foreach (rows($sql, [$from, $to]) as $r) $o[(int)$r['user_id']] = (int)$r['c']; return $o; };
-    $tasks = $cnt('SELECT user_id, COUNT(*) c FROM checks WHERE done_at>=? AND done_at<? GROUP BY user_id');
-    $fin = $cnt('SELECT user_id, COUNT(*) c FROM service_done WHERE done_at>=? AND done_at<? GROUP BY user_id');
-    $tmp = $cnt('SELECT user_id, COUNT(*) c FROM temps WHERE created_at>=? AND created_at<? GROUP BY user_id');
-    $rec = $cnt('SELECT user_id, COUNT(*) c FROM receptions WHERE created_at>=? AND created_at<? GROUP BY user_id');
-    $oil = $cnt('SELECT user_id, COUNT(*) c FROM oil_log WHERE created_at>=? AND created_at<? GROUP BY user_id');
+    $tasks = $cnt('SELECT user_id, COUNT(*) c FROM checks WHERE done_at>=? AND done_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=checks.user_id AND uz.stats_from IS NOT NULL AND checks.done_at<uz.stats_from) GROUP BY user_id');
+    $fin = $cnt('SELECT user_id, COUNT(*) c FROM service_done WHERE done_at>=? AND done_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=service_done.user_id AND uz.stats_from IS NOT NULL AND service_done.done_at<uz.stats_from) GROUP BY user_id');
+    $tmp = $cnt('SELECT user_id, COUNT(*) c FROM temps WHERE created_at>=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=temps.user_id AND uz.stats_from IS NOT NULL AND temps.created_at<uz.stats_from) GROUP BY user_id');
+    $rec = $cnt('SELECT user_id, COUNT(*) c FROM receptions WHERE created_at>=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=receptions.user_id AND uz.stats_from IS NOT NULL AND receptions.created_at<uz.stats_from) GROUP BY user_id');
+    $oil = $cnt('SELECT user_id, COUNT(*) c FROM oil_log WHERE created_at>=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=oil_log.user_id AND uz.stats_from IS NOT NULL AND oil_log.created_at<uz.stats_from) GROUP BY user_id');
     $days = [];
-    foreach (['SELECT user_id, substr(done_at,1,10) d FROM checks WHERE done_at>=? AND done_at<? GROUP BY user_id, d', 'SELECT user_id, substr(done_at,1,10) d FROM service_done WHERE done_at>=? AND done_at<? GROUP BY user_id, d',
-              'SELECT user_id, substr(created_at,1,10) d FROM temps WHERE created_at>=? AND created_at<? GROUP BY user_id, d', 'SELECT user_id, substr(created_at,1,10) d FROM receptions WHERE created_at>=? AND created_at<? GROUP BY user_id, d'] as $sql)
+    foreach (['SELECT user_id, substr(done_at,1,10) d FROM checks WHERE done_at>=? AND done_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=checks.user_id AND uz.stats_from IS NOT NULL AND checks.done_at<uz.stats_from) GROUP BY user_id, d', 'SELECT user_id, substr(done_at,1,10) d FROM service_done WHERE done_at>=? AND done_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=service_done.user_id AND uz.stats_from IS NOT NULL AND service_done.done_at<uz.stats_from) GROUP BY user_id, d',
+              'SELECT user_id, substr(created_at,1,10) d FROM temps WHERE created_at>=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=temps.user_id AND uz.stats_from IS NOT NULL AND temps.created_at<uz.stats_from) GROUP BY user_id, d', 'SELECT user_id, substr(created_at,1,10) d FROM receptions WHERE created_at>=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM users uz WHERE uz.id=receptions.user_id AND uz.stats_from IS NOT NULL AND receptions.created_at<uz.stats_from) GROUP BY user_id, d'] as $sql)
       foreach (rows($sql, [$from, $to]) as $r) $days[(int)$r['user_id']][$r['d']] = 1;
     $plan = [];
     foreach (rows('SELECT user_id,t_from,t_to FROM shifts WHERE user_id IS NOT NULL') as $r)
@@ -575,6 +575,12 @@ switch ($a) {
   }
   case 'user_tempnotify': need_admin(); ensure_user_cols();
     q('UPDATE users SET temp_notify=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); jout(['ok' => true]);
+  case 'user_stats_reset': { // remet à zéro les compteurs du Suivi d'une personne (l'historique et les rapports restent)
+    need_admin(); ensure_user_cols();
+    $uid = (int)($in['id'] ?? 0); if (!row('SELECT id FROM users WHERE id=? AND role<>?', [$uid, 'admin'])) fail('Personne introuvable.');
+    q('UPDATE users SET stats_from=? WHERE id=?', [!empty($in['undo']) ? null : now(), $uid]);
+    jout(['ok' => true]);
+  }
   case 'user_rename': {
     need_admin(); ensure_planning();
     $uid = (int)($in['id'] ?? 0); $nm = trim((string)($in['name'] ?? ''));
