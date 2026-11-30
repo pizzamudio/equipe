@@ -422,7 +422,7 @@ async function viewPlanning(mine) {
   if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nv}`; if (st.access) bindNav(); else $('#bk').onclick = init; return; }
   app.innerHTML = `<div>${head()}<div class="eyebrow">${IC.flame}<span>Emploi du temps</span></div><h1>Planning de la <em>semaine</em></h1>
     ${j.can_edit ? `<div class="seg" style="margin:14px 0"><button data-m="0" class="${st.pm ? '' : 'on'}">Toute l'équipe</button><button data-m="1" class="${st.pm ? 'on' : ''}">Mes horaires</button></div>` : '<div style="height:14px"></div>'}
-    <div class="stack">${planCards(j, { mine: j.can_edit ? st.pm : false })}</div>
+    <div class="stack">${(j.can_edit && !st.pm) || j.shifts.some((x) => x.user_id === j.me) ? planCards(j, { mine: j.can_edit ? st.pm : false }) : '<div class="card stack" style="padding:18px;text-align:center"><div style="font-size:56px;line-height:1">⏳</div><b style="font-size:18px">Ton planning arrive bientôt !</b><p class="mut" style="margin:0;font-size:15px">Tu connais déjà ton planning ? Laisse un peu de temps à ton responsable pour l\'intégrer dans ton application interne Pizza Mudio. 🙏</p></div>'}</div>
     <p class="mut" style="font-size:13px">Tu es prévenu par notification quand ton planning change. Les horaires modifiés ces 2 derniers jours sont marqués « MODIFIÉ ».</p>
     <div style="height:20px"></div>${nv}</div>`;
   if (st.access) bindNav(); else $('#bk').onclick = init;
