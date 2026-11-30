@@ -461,12 +461,14 @@ async function equipe(link, mailed) {
 // ---------- réglages ----------
 const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
 async function reglages() {
-  const j = await api('settings_get'); const cu = await api('cron_url');
+  const j = await api('settings_get'); const cu = await api('cron_url'); const lg = await api('login_log');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   V().innerHTML = `${pushHtml()}
     <h2>Rappels toutes les 15 minutes</h2><div class="card stack"><p class="mut" style="margin:0;font-size:13px">Pour que les alertes partent à l'heure, un service gratuit doit ouvrir ce lien toutes les 15 minutes (par ex. cron-job.org : créer un compte, « Create cronjob », coller le lien, choisir « Every 15 minutes »). Ce lien est secret : ne le partage pas.</p>
       <input id="cu" readonly value="${esc(cu.url || '')}" style="font-size:12px"><button class="btn ghost small" id="cc" style="align-self:flex-start">Copier le lien</button><small class="mut">${cu.last ? 'Dernier passage : ' + esc(fdate(cu.last.slice(0, 10))) + ' à ' + hm(cu.last) : 'Aucun passage enregistré pour le moment.'}</small></div>
+    <h2>Connexions récentes</h2><div class="card stack" style="padding:10px 14px"><p class="mut" style="margin:0;font-size:13px">Les 60 dernières tentatives. Les échecs sont en rouge : si tu vois beaucoup d'essais ratés sur un compte, ce n'est peut-être pas la bonne personne. Après 8 essais ratés en 15 min, le compte est verrouillé et tu reçois une notification.</p>
+      ${(lg.items || []).map((x) => `<div class="row" style="gap:8px;font-size:13px;border-top:1px solid var(--bd);padding-top:6px"><span style="color:${x.ok == 1 ? 'var(--ok)' : 'var(--bad)'};font-weight:800">${x.ok == 1 ? '✓' : '✗'}</span><span class="grow"><b>${esc(x.name || x.email || '?')}</b>${x.ok == 1 ? '' : ' <span class="mut">(' + esc(x.note || 'échec') + ')</span>'}<br><span class="mut">${esc(x.at.slice(8, 10) + '/' + x.at.slice(5, 7) + ' ' + x.at.slice(11, 16))} · ${esc(x.ip)}</span></span></div>`).join('') || '<span class="mut">Aucune connexion enregistrée pour le moment.</span>'}</div>
     <h2>Heures d'accès des employés</h2><form id="rf" class="card stack"><p class="mut" style="margin:0;font-size:13px">Format : 10:30-14:00, 17:30-22:30. Laisser vide = fermé.</p>
     ${j.hours.map((d) => `<div class="row"><label style="margin:0;width:92px;flex:none">${d.name}</label><input data-d="${d.day}" value="${esc(d.text)}" placeholder="fermé"></div>`).join('')}
     <div class="row"><label style="margin:0;flex:1">Tolérance après la fin (minutes)</label><input id="gr" inputmode="numeric" value="${j.grace}" style="width:90px"></div>

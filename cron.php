@@ -96,5 +96,6 @@ try {
     }
   }
 } catch (Throwable $e) {}
+try { ensure_security(); q('DELETE FROM login_log WHERE at<?', [date('Y-m-d H:i:s', time() - 90 * 86400)]); } catch (Throwable $e) {}
 set_setting('cron_last', now());
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n]);

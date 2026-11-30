@@ -49,14 +49,23 @@ switch ($a) {
   case 'tour_done': need_user(); ensure_user_cols(); q('UPDATE users SET tour_seen=1 WHERE id=?', [$u['id']]); jout(['ok' => true]);
 
   case 'login': {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+    ensure_security();
+    $ip = $_SERVER['REMOTE_ADDR'] ?? ''; $em = strtolower(trim($in['email'] ?? ''));
     q('DELETE FROM attempts WHERE at_ts<?', [time() - 900]);
-    if ((int)row('SELECT COUNT(*) c FROM attempts WHERE ip=?', [$ip])['c'] >= 10) fail('Trop d\'essais. Réessayez dans 15 minutes.', 429);
-    $usr = row('SELECT * FROM users WHERE email=?', [strtolower(trim($in['email'] ?? ''))]);
+    if ((int)row('SELECT COUNT(*) c FROM attempts WHERE ip=?', [$ip])['c'] >= 10) { log_login($em, false, 'bloqué IP'); fail('Trop d\'essais. Réessayez dans 15 minutes.', 429); }
+    // verrou par compte (8 échecs en 15 min), sauf depuis une adresse déjà connectée avec succès ces 30 derniers jours
+    if ($em !== '' && (int)row('SELECT COUNT(*) c FROM attempts WHERE email=?', [$em])['c'] >= 8
+        && !row('SELECT 1 x FROM login_log WHERE email=? AND ip=? AND ok=1 AND at>?', [$em, $ip, date('Y-m-d H:i:s', time() - 30 * 86400)])) {
+      log_login($em, false, 'compte verrouillé'); fail('Compte temporairement verrouillé après trop d\'essais. Réessayez dans 15 minutes.', 429);
+    }
+    $usr = row('SELECT * FROM users WHERE email=?', [$em]);
     if (!$usr || !$usr['active'] || !$usr['pass_hash'] || !password_verify($in['password'] ?? '', $usr['pass_hash'])) {
-      q('INSERT INTO attempts(ip,at_ts) VALUES(?,?)', [$ip, time()]);
+      q('INSERT INTO attempts(ip,at_ts,email) VALUES(?,?,?)', [$ip, time(), $em]);
+      log_login($em, false, 'mot de passe');
+      if ($usr && (int)row('SELECT COUNT(*) c FROM attempts WHERE email=?', [$em])['c'] === 8) push_admins('🔒 Compte verrouillé', ($usr['name'] ?? $em) . ' : 8 essais ratés en 15 minutes. Si ce n\'est pas lui, quelqu\'un essaie peut-être de deviner son mot de passe.', '/admin.html');
       fail('E-mail ou mot de passe incorrect.', 401);
     }
+    log_login($em, true);
     start_session(); session_regenerate_id(true);
     $_SESSION['uid'] = (int)$usr['id']; $_SESSION['login_ts'] = time();
     if (!empty($in['remember']) && $in['remember'] !== '0' && $in['remember'] !== 'false') { // « rester connecté » : cookie valable 30 jours
@@ -543,6 +552,7 @@ switch ($a) {
   case 'equip_del': need_admin(); q('UPDATE equips SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'temps_hist': need_admin(); jout(['ok' => true, 'temps' => rows('SELECT * FROM temps ORDER BY id DESC LIMIT 120')]);
 
+  case 'login_log': need_admin(); ensure_security(); jout(['ok' => true, 'items' => rows('SELECT l.email,l.ip,l.ok,l.note,l.at,l.ua,(SELECT name FROM users u WHERE u.email=l.email) name FROM login_log l ORDER BY l.id DESC LIMIT 60')]);
   case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
   case 'invite': {
     need_admin();

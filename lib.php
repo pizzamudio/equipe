@@ -490,3 +490,21 @@ function ensure_review_cols(): void {
   static $done = false; if ($done) return; $done = true;
   foreach (['reviewed_by VARCHAR(100) NULL', 'reviewed_at VARCHAR(19) NULL'] as $c) { try { db()->exec("ALTER TABLE services ADD COLUMN $c"); } catch (Throwable $e) {} }
 }
+
+// ---------- sécurité : en-têtes + journal de connexions ----------
+if (PHP_SAPI !== 'cli' && !headers_sent()) {
+  header('X-Content-Type-Options: nosniff'); header('X-Frame-Options: DENY'); header('Referrer-Policy: strict-origin-when-cross-origin');
+  header("Content-Security-Policy: frame-ancestors 'none'"); header('Permissions-Policy: geolocation=(), microphone=(), payment=()');
+  if (!empty($_SERVER['HTTPS'])) header('Strict-Transport-Security: max-age=31536000');
+}
+function ensure_security(): void {
+  static $d = false; if ($d) return; $d = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS login_log(id $ai, email VARCHAR(190), ip VARCHAR(45), ok TINYINT, note VARCHAR(40) NULL, ua VARCHAR(160) NULL, at VARCHAR(19))$tail");
+  if (!setting('attempts_email_col')) { try { db()->exec('ALTER TABLE attempts ADD COLUMN email VARCHAR(190) NULL'); } catch (Throwable $e) {} set_setting('attempts_email_col', '1'); }
+}
+function log_login(string $email, bool $ok, string $note = ''): void {
+  try { ensure_security(); q('INSERT INTO login_log(email,ip,ok,note,ua,at) VALUES(?,?,?,?,?,?)', [mb_substr($email, 0, 190), $_SERVER['REMOTE_ADDR'] ?? '', $ok ? 1 : 0, $note ?: null, mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 160), now()]); } catch (Throwable $e) {}
+}
