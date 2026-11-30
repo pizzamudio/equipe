@@ -139,8 +139,10 @@ async function alertes() {
   const j = await api('alerts');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   if (!j.alerts.length) { V().innerHTML = '<div class="banner">Aucune alerte. Tout va bien ✓</div>'; return; }
-  V().innerHTML = `<div class="stack">${j.alerts.map((a) => `<div class="card stack ${a.acked_at ? '' : 'temp bad'}"><div class="row"><span class="tag ${a.kind === 'temp' ? 'o' : 'y'}">${a.kind === 'temp' ? 'TEMPÉRATURE' : a.kind === 'inactif' ? 'INACTIVITÉ' : 'SERVICE'}</span><span class="mut grow" style="font-size:13px">${esc(SITES[a.site]?.name || a.site)} · ${esc(fdate(a.created_at.slice(0, 10)))} ${hm(a.created_at)}</span></div>
+  const seen = j.alerts.filter((a) => a.acked_at).length;
+  V().innerHTML = `${seen ? `<button class="btn ghost small" id="clr" style="margin-bottom:12px">🧹 Effacer les ${seen} alerte${seen > 1 ? 's' : ''} déjà vue${seen > 1 ? 's' : ''}</button>` : ''}<div class="stack">${j.alerts.map((a) => `<div class="card stack ${a.acked_at ? '' : 'temp bad'}"><div class="row"><span class="tag ${a.kind === 'temp' ? 'o' : 'y'}">${a.kind === 'temp' ? 'TEMPÉRATURE' : a.kind === 'inactif' ? 'INACTIVITÉ' : 'SERVICE'}</span><span class="mut grow" style="font-size:13px">${esc(SITES[a.site]?.name || a.site)} · ${esc(fdate(a.created_at.slice(0, 10)))} ${hm(a.created_at)}</span></div>
     <div>${esc(a.msg)}</div>${a.acked_at ? `<span class="mut" style="font-size:13px">Confirmée à ${hm(a.acked_at)}</span>` : `<button class="btn small" data-id="${a.id}">OK, pris en compte</button>`}</div>`).join('')}</div>`;
+  const clr = $('#clr'); if (clr) clr.onclick = async () => { if (confirm('Effacer toutes les alertes déjà confirmées ? Les alertes non confirmées restent.')) { await api('alerts_clear', { body: {} }); await refreshPending(); alertes(); } };
   V().querySelectorAll('button[data-id]').forEach((b) => b.onclick = async () => { await api('alert_ack', { body: { id: +b.dataset.id } }); await refreshPending(); alertes(); });
 }
 

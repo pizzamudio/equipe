@@ -626,6 +626,7 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'alerts': need_admin(); jout(['ok' => true, 'alerts' => rows('SELECT * FROM alerts ORDER BY id DESC LIMIT 60'), 'sites' => $SITES]);
+  case 'alerts_clear': need_admin(); q('DELETE FROM alerts WHERE acked_at IS NOT NULL'); jout(['ok' => true]);
   case 'alert_ack': need_admin(); q('UPDATE alerts SET acked_at=? WHERE id=? AND acked_at IS NULL', [now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'push_key': need_user(); jout(['ok' => true, 'key' => VAPID_PUBLIC]);
   case 'push_sub': {
