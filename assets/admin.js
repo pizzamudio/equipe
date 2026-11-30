@@ -139,7 +139,7 @@ async function alertes() {
   const j = await api('alerts');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   if (!j.alerts.length) { V().innerHTML = '<div class="banner">Aucune alerte. Tout va bien ✓</div>'; return; }
-  V().innerHTML = `<div class="stack">${j.alerts.map((a) => `<div class="card stack ${a.acked_at ? '' : 'temp bad'}"><div class="row"><span class="tag ${a.kind === 'temp' ? 'o' : 'y'}">${a.kind === 'temp' ? 'TEMPÉRATURE' : 'SERVICE'}</span><span class="mut grow" style="font-size:13px">${esc(SITES[a.site]?.name || a.site)} · ${esc(fdate(a.created_at.slice(0, 10)))} ${hm(a.created_at)}</span></div>
+  V().innerHTML = `<div class="stack">${j.alerts.map((a) => `<div class="card stack ${a.acked_at ? '' : 'temp bad'}"><div class="row"><span class="tag ${a.kind === 'temp' ? 'o' : 'y'}">${a.kind === 'temp' ? 'TEMPÉRATURE' : a.kind === 'inactif' ? 'INACTIVITÉ' : 'SERVICE'}</span><span class="mut grow" style="font-size:13px">${esc(SITES[a.site]?.name || a.site)} · ${esc(fdate(a.created_at.slice(0, 10)))} ${hm(a.created_at)}</span></div>
     <div>${esc(a.msg)}</div>${a.acked_at ? `<span class="mut" style="font-size:13px">Confirmée à ${hm(a.acked_at)}</span>` : `<button class="btn small" data-id="${a.id}">OK, pris en compte</button>`}</div>`).join('')}</div>`;
   V().querySelectorAll('button[data-id]').forEach((b) => b.onclick = async () => { await api('alert_ack', { body: { id: +b.dataset.id } }); await refreshPending(); alertes(); });
 }

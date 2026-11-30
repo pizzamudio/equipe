@@ -262,7 +262,7 @@ function mail_owner(string $subject, string $body): void { send_mail(OWNER_MAIL,
 function new_alert(string $kind, string $site, string $msg): void {
   global $SITES;
   q('INSERT INTO alerts(kind,site,msg,created_at) VALUES(?,?,?,?)', [$kind, $site, $msg, now()]);
-  $label = $SITES[$site]['name'] ?? $site;
+  $label = $SITES[$site]['name'] ?? ($site ?: 'Pizza Mudio');
   mail_owner("⚠ $label : alerte", "$msg\n\nÀ confirmer avec « OK » dans le panneau : " . BASE_URL . "/admin.html");
   push_admins("⚠ $label", $msg, '/admin.html#alertes');
 }
