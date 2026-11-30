@@ -485,7 +485,7 @@ function viewDetente(tab) {
   const T = st.dtTab;
   app.innerHTML = `<div>${head()}<div class="eyebrow">${IC.flame}<span>Détente</span></div><h1>On se <em>détend</em> 🎮</h1>
     <p class="mut">Le service est fini ? Prends 2 minutes pour souffler. Que du fun, zéro hygiène !</p>
-    <div class="seg" style="margin:14px 0"><button data-dt="mem" class="${T === 'mem' ? 'on' : ''}">Mémoire</button><button data-dt="quiz" class="${T === 'quiz' ? 'on' : ''}">Quiz</button><button data-dt="joke" class="${T === 'joke' ? 'on' : ''}">Blague</button><button data-dt="noir" class="${T === 'noir' ? 'on' : ''}">Humour noir 🖤</button><button data-dt="ref" class="${T === 'ref' ? 'on' : ''}">Réflexe</button><button data-dt="de" class="${T === 'de' ? 'on' : ''}">Dés</button></div>
+    <div class="seg" style="margin:14px 0"><button data-dt="mem" class="${T === 'mem' ? 'on' : ''}">Mémoire</button><button data-dt="quiz" class="${T === 'quiz' ? 'on' : ''}">Quiz</button><button data-dt="joke" class="${T === 'joke' ? 'on' : ''}">Blague</button><button data-dt="ref" class="${T === 'ref' ? 'on' : ''}">Réflexe</button><button data-dt="de" class="${T === 'de' ? 'on' : ''}">Dés</button></div>
     <div id="dt" class="stack"></div>${nav('detente')}</div>`;
   bindNav();
   app.querySelectorAll('[data-dt]').forEach((b) => b.onclick = () => viewDetente(b.dataset.dt));
@@ -509,14 +509,8 @@ function viewDetente(tab) {
     $('#d100').onclick = () => sh('', () => { $('#dd').textContent = '🎯'; $('#dr').textContent = 'Nombre : ' + (1 + Math.floor(Math.random() * 100)); });
     return;
   }
-  if (T === 'noir') {
-    if (!st.ndeck || !st.ndeck.length) st.ndeck = NOIR.map((x, k) => k).sort(() => Math.random() - 0.5);
-    box.innerHTML = `<div class="card stack" style="padding:20px;text-align:center"><div style="font-size:44px">💀</div><p style="font-size:17px;line-height:1.5">${esc(NOIR[st.ndeck.pop()])}</p><button class="btn" id="nn">Une autre…</button><small class="mut">Humour noir : à ne pas montrer aux clients 😉</small></div>`;
-    $('#nn').onclick = () => viewDetente('noir');
-    return;
-  }
   if (T === 'joke') {
-    if (!st.jdeck || !st.jdeck.length) st.jdeck = JOKES.map((x, k) => k).sort(() => Math.random() - 0.5); const j = JOKES[st.jdeck.pop()];
+    const ALL = JOKES.concat(NOIR); if (!st.jdeck || !st.jdeck.length) st.jdeck = ALL.map((x, k) => k).sort(() => Math.random() - 0.5); const j = ALL[st.jdeck.pop()];
     box.innerHTML = `<div class="card stack" style="padding:20px;text-align:center"><div style="font-size:44px">😄</div><p style="font-size:17px;line-height:1.5">${esc(j)}</p><button class="btn" id="nj">Une autre !</button></div>`;
     $('#nj').onclick = () => viewDetente('joke');
   } else if (T === 'quiz') {
