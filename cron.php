@@ -96,6 +96,21 @@ try {
     }
   }
 } catch (Throwable $e) {}
+// Récap du dimanche soir (gérant uniquement, notification)
+try {
+  if (date('N') === '7' && (int)date('G') >= 18 && !setting('recap_' . today())) {
+    set_setting('recap_' . today(), '1'); ensure_reports(); ensure_user_cols();
+    $d0 = date('Y-m-d', strtotime(today() . ' 12:00:00 -6 days')); $t0 = $d0 . ' 00:00:00';
+    $sv = (int)(row('SELECT COUNT(*) c FROM services WHERE day>=? AND day<=? AND closed_at IS NOT NULL', [$d0, today()])['c'] ?? 0);
+    $sx = (int)(row('SELECT COUNT(*) c FROM services WHERE day>=? AND day<=? AND closed_at IS NULL AND alerted=1', [$d0, today()])['c'] ?? 0);
+    $al = (int)(row('SELECT COUNT(*) c FROM alerts WHERE created_at>=?', [$t0])['c'] ?? 0);
+    $rp = (int)(row("SELECT COUNT(*) c FROM reports WHERE status='open'")['c'] ?? 0);
+    $top = row("SELECT user_name n, COUNT(*) c FROM checks WHERE done_at>=? GROUP BY user_name ORDER BY c DESC LIMIT 1", [$t0]);
+    $msg = $sv . ' services clôturés' . ($sx ? ', ' . $sx . ' non clôturé(s)' : '') . ' · ' . $al . ' alerte(s) · ' . $rp . ' signalement(s) en attente' . ($top ? ' · 🏆 ' . $top['n'] . ' (' . $top['c'] . ' tâches)' : '');
+    push_admins('📊 Récap de la semaine', $msg, '/admin.html');
+    $out[] = 'recap';
+  }
+} catch (Throwable $e) {}
 try { ensure_security(); q('DELETE FROM login_log WHERE at<?', [date('Y-m-d H:i:s', time() - 90 * 86400)]); } catch (Throwable $e) {}
 set_setting('cron_last', now());
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n]);

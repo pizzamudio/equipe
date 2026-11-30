@@ -562,7 +562,7 @@ switch ($a) {
   case 'temps_hist': need_admin(); jout(['ok' => true, 'temps' => rows('SELECT * FROM temps ORDER BY id DESC LIMIT 120')]);
 
   case 'login_log': need_admin(); ensure_security(); jout(['ok' => true, 'items' => rows('SELECT l.email,l.ip,l.ok,l.note,l.at,l.ua,(SELECT name FROM users u WHERE u.email=l.email) name FROM login_log l ORDER BY l.id DESC LIMIT 60')]);
-  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
+  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,phone,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
   case 'invite': {
     need_admin();
     $email = strtolower(trim($in['email'] ?? '')); $name = trim($in['name'] ?? '');
@@ -585,6 +585,18 @@ switch ($a) {
     $uid = (int)($in['id'] ?? 0); if (!row('SELECT id FROM users WHERE id=? AND role<>?', [$uid, 'admin'])) fail('Personne introuvable.');
     q('UPDATE users SET stats_from=? WHERE id=?', [!empty($in['undo']) ? null : now(), $uid]);
     jout(['ok' => true]);
+  }
+  case 'user_phone': {
+    need_admin(); ensure_user_cols();
+    $uid = (int)($in['id'] ?? 0); $ph = preg_replace('~[^0-9+]~', '', (string)($in['phone'] ?? ''));
+    if ($ph !== '' && !preg_match('~^\+?[0-9]{6,15}$~', $ph)) fail('Numéro invalide.');
+    if (!row('SELECT id FROM users WHERE id=?', [$uid])) fail('Personne introuvable.');
+    q('UPDATE users SET phone=? WHERE id=?', [$ph === '' ? null : $ph, $uid]);
+    jout(['ok' => true]);
+  }
+  case 'contacts': {
+    need_staff(); ensure_user_cols();
+    jout(['ok' => true, 'items' => rows("SELECT name,role,phone FROM users WHERE active=1 AND role IN ('manager','admin') AND phone IS NOT NULL AND phone<>'' ORDER BY role DESC,name")]);
   }
   case 'user_rename': {
     need_admin(); ensure_planning();

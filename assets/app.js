@@ -164,12 +164,12 @@ function viewSites() {
 
 // ---------- service ----------
 function nav(on) {
-  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button><button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button><button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
+  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button><button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button><button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
 }
 function bindNav() {
   app.querySelectorAll('.nav button').forEach((b) => b.onclick = () => {
     const n = b.dataset.n;
-    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'suivi') viewSuivi(); else if (n === 'sites') viewSites(); else logout();
+    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'suivi') viewSuivi(); else if (n === 'detente') viewDetente(); else if (n === 'sites') viewSites(); else logout();
   });
 }
 async function viewService(silent) {
@@ -461,16 +461,75 @@ const MOTIV = ["Un service nickel, c'est une équipe qui se serre les coudes �
 const motiv = () => { const n = (st.user && st.user.name || '').split(' ')[0]; if (!st.mt) st.mt = MOTIV[Math.floor(Math.random() * MOTIV.length)]; return `<div class="banner" style="margin-bottom:10px;border-color:var(--or)">💬 <b>${n ? esc(n) + ', ' : ''}</b>${esc(st.mt.charAt(0).toLowerCase() === st.mt.charAt(0) ? st.mt : st.mt.charAt(0).toLowerCase() + st.mt.slice(1))}</div>`; };
 // ---------- signaler un problème / matériel à réparer ----------
 const SG_CATS = { panne: ['Four', 'Frigo ou congélateur', 'Friteuse', 'Plonge / lave-vaisselle', 'Caisse / informatique', 'Autre matériel'], incident: ['Produit abîmé ou périmé', 'Nuisible', 'Fuite / dégât', 'Blessure ou accident', 'Autre'] };
+
+// ---------- détente ----------
+const JOKES = ['Pourquoi les pizzas sont nulles aux cartes ? Parce qu\'elles ont toujours la tête dans le four 🍕', 'Quelle est la pizza préférée des fantômes ? La Margh-hurlante 👻', 'Une pizza ronde, dans une boîte carrée, qu\'on coupe en triangles : et on dit que les maths servent à rien !', 'Le pizzaiolo a démissionné : il avait besoin de plus de pâte… et de moins de sauce 😅', 'Qu\'est-ce qu\'une pizza dit à son four ? « Tu me fais fondre ! » 🔥', 'Pourquoi la tomate rougit ? Parce qu\'elle a vu la salade s\'habiller ! 🍅', 'Mozzarella un jour, mozzarella toujours 🧀', 'Ma pizza a un super sens de l\'humour… elle est toujours très gouda-te 😄'];
+const QUIZ = [
+  ['La pizza Margherita doit son nom à…', ['Une fleur', 'Une reine d\'Italie', 'Un pizzaiolo'], 1],
+  ['Quelle ville est le berceau de la pizza ?', ['Naples', 'Rome', 'Milan'], 0],
+  ['Quelle température environ pour un four à pizza napolitaine ?', ['180 °C', '250 °C', '450 °C et plus'], 2],
+  ['Quel fromage sur une vraie Margherita ?', ['Mozzarella', 'Emmental', 'Cheddar'], 0],
+  ['Combien de degrés maximum pour un frigo alimentaire ?', ['+4 °C', '+10 °C', '0 °C pile'], 0],
+  ['On se lave les mains pendant au moins…', ['5 secondes', '20 secondes', '2 minutes'], 1],
+  ['Le basilic, on l\'ajoute plutôt…', ['Avant le four, 10 min', 'À la sortie du four', 'Jamais'], 1],
+  ['Que veut dire HACCP ?', ['Un type de farine', 'Analyse des dangers et maîtrise des points critiques', 'Un four italien'], 1]
+];
+function viewDetente(tab) {
+  stopPoll(); st.view = 'detente'; st.dtTab = tab || st.dtTab || 'mem';
+  const T = st.dtTab;
+  app.innerHTML = `<div>${head()}<div class="eyebrow">${IC.flame}<span>Détente</span></div><h1>On se <em>détend</em> 🎮</h1>
+    <p class="mut">Le service est fini ? Prends 2 minutes pour souffler.</p>
+    <div class="seg" style="margin:14px 0"><button data-dt="mem" class="${T === 'mem' ? 'on' : ''}">Mémoire</button><button data-dt="quiz" class="${T === 'quiz' ? 'on' : ''}">Quiz</button><button data-dt="joke" class="${T === 'joke' ? 'on' : ''}">Blague</button></div>
+    <div id="dt" class="stack"></div>${nav('detente')}</div>`;
+  bindNav();
+  app.querySelectorAll('[data-dt]').forEach((b) => b.onclick = () => viewDetente(b.dataset.dt));
+  const box = $('#dt');
+  if (T === 'joke') {
+    const j = JOKES[Math.floor(Math.random() * JOKES.length)];
+    box.innerHTML = `<div class="card stack" style="padding:20px;text-align:center"><div style="font-size:44px">😄</div><p style="font-size:17px;line-height:1.5">${esc(j)}</p><button class="btn" id="nj">Une autre !</button></div>`;
+    $('#nj').onclick = () => viewDetente('joke');
+  } else if (T === 'quiz') {
+    let i = 0, sc = 0; const order = QUIZ.slice().sort(() => Math.random() - 0.5).slice(0, 5);
+    const show = () => {
+      if (i >= order.length) { box.innerHTML = `<div class="card stack" style="padding:20px;text-align:center"><div style="font-size:48px">${sc >= 4 ? '🏆' : sc >= 2 ? '👍' : '🍕'}</div><h2>${sc} / ${order.length}</h2><p class="mut">${sc >= 4 ? 'Bravo, vrai pro de la pizza !' : sc >= 2 ? 'Pas mal du tout !' : 'Allez, on retente ?'}</p><button class="btn" id="rq">Rejouer</button></div>`; $('#rq').onclick = () => viewDetente('quiz'); return; }
+      const q = order[i];
+      box.innerHTML = `<div class="card stack" style="padding:16px"><small class="mut">Question ${i + 1} / ${order.length}</small><b style="font-size:17px">${esc(q[0])}</b>${q[1].map((o, k) => `<button class="btn ghost full" data-k="${k}">${esc(o)}</button>`).join('')}<div id="qr"></div></div>`;
+      box.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
+        const ok = +b.dataset.k === q[2]; if (ok) sc++;
+        box.querySelectorAll('[data-k]').forEach((x) => { x.disabled = true; if (+x.dataset.k === q[2]) x.style.borderColor = '#3ecf8e'; });
+        if (!ok) b.style.borderColor = '#ff5b5b';
+        $('#qr').innerHTML = `<p>${ok ? '✅ Bien joué !' : '❌ Raté !'}</p><button class="btn" id="qn">Suivant</button>`; $('#qn').onclick = () => { i++; show(); };
+      });
+    };
+    show();
+  } else {
+    const E = ['🍕', '🍅', '🧀', '🌿', '🍄', '🌶️', '🥓', '🫒']; const deck = E.concat(E).sort(() => Math.random() - 0.5);
+    let open = [], found = 0, moves = 0, lock = false;
+    box.innerHTML = `<div class="row"><b class="grow">Retrouve les paires</b><small class="mut" id="mv">0 coup</small></div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${deck.map((e, k) => `<button class="card" data-c="${k}" style="aspect-ratio:1;font-size:30px;padding:0;cursor:pointer">❓</button>`).join('')}</div><div id="mr"></div>`;
+    box.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
+      const k = +b.dataset.c; if (lock || open.includes(k) || b.dataset.done) return;
+      b.textContent = deck[k]; open.push(k);
+      if (open.length === 2) {
+        moves++; $('#mv').textContent = moves + ' coups'; lock = true;
+        const [a, c] = open, A = box.querySelector(`[data-c="${a}"]`), C = box.querySelector(`[data-c="${c}"]`);
+        if (deck[a] === deck[c]) { A.dataset.done = C.dataset.done = '1'; A.style.opacity = C.style.opacity = '.5'; found++; open = []; lock = false; if (found === E.length) $('#mr').innerHTML = `<div class="card stack" style="padding:16px;text-align:center"><div style="font-size:40px">🎉</div><b>Gagné en ${moves} coups !</b><button class="btn" id="rm">Rejouer</button></div>`, $('#rm').onclick = () => viewDetente('mem'); }
+        else setTimeout(() => { A.textContent = C.textContent = '❓'; open = []; lock = false; }, 800);
+      }
+    });
+  }
+}
+
 async function viewSignal(tab) {
   stopPoll(); st.view = 'signal'; st.sgTab = tab || st.sgTab || 'new';
   app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
   const j = await api('report_list', { q: { site: st.site } });
   if (j && j.code === 'login') { st.user = null; return viewLogin(); }
+  const ct = ((await api('contacts')) || {}).items || []; st.contacts = ct;
   const items = (j.items || []).filter((r) => r.kind === undefined || r.kind === 'panne');
   const stl = { open: 'À réparer', doing: 'En cours' }, photos = [];
   app.innerHTML = `<div>${head(st.sites[st.site].name)}<div class="eyebrow">${IC.flame}<span>Signalement</span></div><h1>Un <em>problème</em> ?</h1>
     <div class="seg" style="margin:14px 0"><button data-sg="new" class="${st.sgTab === 'new' ? 'on' : ''}">Signaler</button><button data-sg="list" class="${st.sgTab === 'list' ? 'on' : ''}">À réparer (${items.length})</button></div>
-    ${st.sgTab === 'new' ? `<div class="banner" style="border-color:var(--gold)">📞 <b>Pense à appeler ton responsable</b> pour le prévenir directement, en plus du signalement.</div><form id="sgf" class="stack" style="margin-top:12px"><div><label>Type</label><select id="sk"><option value="panne">🛠 Matériel en panne / à réparer</option><option value="incident">⚠️ Incident (produit, nuisible, accident…)</option></select></div>
+    ${st.sgTab === 'new' ? `<div class="banner" style="border-color:var(--gold)">📞 <b>Pense à appeler ton responsable</b> pour le prévenir directement, en plus du signalement.${ct.length ? `<div class="row" style="flex-wrap:wrap;margin-top:8px">${ct.map((c) => `<a class="btn small" href="tel:${esc(c.phone)}" style="text-decoration:none">📞 Appeler ${esc(c.name.split(' ')[0])}</a>`).join('')}</div>` : ''}</div><form id="sgf" class="stack" style="margin-top:12px"><div><label>Type</label><select id="sk"><option value="panne">🛠 Matériel en panne / à réparer</option><option value="incident">⚠️ Incident (produit, nuisible, accident…)</option></select></div>
       <div><label>Catégorie</label><select id="sc"></select></div>
       <div><label>Que se passe-t-il ?</label><textarea id="sb" maxlength="1000" placeholder="Ex. Le four 2 ne chauffe plus depuis ce soir." required></textarea></div>
       <button type="button" class="btn ghost" id="sp">${IC.cam} Ajouter une photo (obligatoire)</button><div class="hint">1 à 3 photos.</div><div class="err" id="er"></div><button class="btn full">Envoyer le signalement</button></form>`
@@ -488,7 +547,7 @@ async function viewSignal(tab) {
     const fd = new FormData(); fd.append('site', st.site); fd.append('kind', $('#sk').value); fd.append('cat', $('#sc').value); fd.append('body', $('#sb').value); photos.forEach((x) => fd.append('photos[]', x));
     const r = await api('report_create', { body: fd });
     if (!r.ok) { er.textContent = r.error; return; }
-    app.innerHTML = `<div class="enter">${head()}<div style="text-align:center;padding:40px 10px"><div style="font-size:64px">✅</div><h1>Signalement <em>envoyé</em></h1><p class="mut">Ton gérant est prévenu. Merci d'avoir signalé !</p><div class="banner" style="border-color:var(--gold);text-align:left;margin-bottom:14px">📞 <b>Appelle aussi ton responsable maintenant</b> pour le prévenir directement : il pourra réagir plus vite.</div><button class="btn full" id="ok">Retour au service</button></div></div>`;
+    app.innerHTML = `<div class="enter">${head()}<div style="text-align:center;padding:40px 10px"><div style="font-size:64px">✅</div><h1>Signalement <em>envoyé</em></h1><p class="mut">Ton gérant est prévenu. Merci d'avoir signalé !</p><div class="banner" style="border-color:var(--gold);text-align:left;margin-bottom:14px">📞 <b>Appelle aussi ton responsable maintenant</b> pour le prévenir directement : il pourra réagir plus vite.${(st.contacts || []).length ? `<div class="row" style="flex-wrap:wrap;margin-top:8px">${st.contacts.map((c) => `<a class="btn small" href="tel:${esc(c.phone)}" style="text-decoration:none">📞 Appeler ${esc(c.name.split(' ')[0])}</a>`).join('')}</div>` : ''}</div><button class="btn full" id="ok">Retour au service</button></div></div>`;
     $('#ok').onclick = () => viewService();
   };
 }
