@@ -91,3 +91,4 @@ label{font-size:11px;font-weight:700;letter-spacing:1.3px;color:var(--mut);text-
 .seg{display:flex;gap:6px}.seg button{flex:1;min-height:48px;border:1px solid var(--bd);border-radius:999px;background:var(--s1);color:var(--mut);font-weight:800;font-size:14px}.seg button.on{background:var(--or);border-color:var(--or);color:var(--on)}
 .nav button{font-size:12px;padding:0 4px}
 .chk{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;color:var(--mut);text-transform:none;letter-spacing:0;margin:2px 0}.chk input{width:22px;min-height:22px;height:22px;accent-color:var(--or);padding:0}
+@media (max-width:420px){.nav button{font-size:11px;padding:0 2px;letter-spacing:0}}

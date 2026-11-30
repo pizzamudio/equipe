@@ -76,7 +76,7 @@ async function init() {
   if (inv) return viewInvite(inv);
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
-  Object.assign(st, { user: s.user, sites: s.sites, actions: s.actions, hours: s.hours });
+  Object.assign(st, { user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);
   if (!(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate();
@@ -136,8 +136,8 @@ function viewClosed(hours) {
     <h1>Reviens à l'heure du <em>service</em></h1>
     <p class="mut">L'application n'est ouverte que pendant les heures de service.</p>
     <div class="banner">${esc(hours || st.hours)}</div>
-    <div class="stack" style="margin-top:18px"><button class="btn" id="re">Réessayer</button><button class="btn ghost" id="lo">Me déconnecter</button></div></div>`;
-  $('#re').onclick = init; $('#lo').onclick = logout;
+    <div class="stack" style="margin-top:18px"><button class="btn" id="pl">Voir mon planning</button><button class="btn ghost" id="re">Réessayer</button><button class="btn ghost" id="lo">Me déconnecter</button></div></div>`;
+  $('#re').onclick = init; $('#lo').onclick = logout; $('#pl').onclick = () => viewPlanning();
 }
 async function logout() { stopPoll(); await api('logout', { body: {} }); st.user = null; viewLogin(); }
 
@@ -157,12 +157,12 @@ function viewSites() {
 
 // ---------- service ----------
 function nav(on) {
-  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button><button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Températures</button><button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
+  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button><button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Températures</button><button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
 }
 function bindNav() {
   app.querySelectorAll('.nav button').forEach((b) => b.onclick = () => {
     const n = b.dataset.n;
-    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'sites') viewSites(); else logout();
+    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'sites') viewSites(); else logout();
   });
 }
 async function viewService(silent) {
@@ -375,6 +375,36 @@ async function viewRecep() {
   window.addEventListener('appinstalled', () => { mark(); const d = document.getElementById('a2hs'); if (d) d.remove(); });
   if (ios) setTimeout(() => show('<b>Ajoute l\'appli à l\'écran d\'accueil :</b> touche le bouton <b>Partager</b> (le carré avec une flèche vers le haut), puis <b>« Sur l\'écran d\'accueil »</b>.', null), 2500);
 })();
+// ---------- planning ----------
+const DJ = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
+const dfr = (s) => { const d = new Date(s + 'T12:00:00'); return DJ[d.getDay()] + ' ' + d.getDate() + '/' + String(d.getMonth() + 1).padStart(2, '0'); };
+async function viewPlanning(from, mine) {
+  stopPoll(); st.view = 'plan';
+  if (from !== undefined) st.pf = from; if (mine !== undefined) st.pm = mine;
+  app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
+  const j = await api('planning', { q: { from: st.pf || '' } });
+  if (j && j.code === 'login') { st.user = null; return viewLogin(); }
+  const nv = st.access ? nav('plan') : '<button class="btn ghost" id="bk" style="margin-top:14px">Retour</button>';
+  if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nv}`; if (st.access) bindNav(); else $('#bk').onclick = init; return; }
+  st.pf = j.from;
+  const days = [...Array(7)].map((_, i) => addDays(j.from, i));
+  const lab = (a, b) => { const x = a.split('-'), y = b.split('-'); return `${x[2]}/${x[1]} au ${y[2]}/${y[1]}`; };
+  app.innerHTML = `<div>${head()}<div class="eyebrow">${IC.flame}<span>Emploi du temps</span></div><h1>Mon <em>planning</em></h1>
+    <div class="row" style="margin-top:14px"><button class="btn ghost small" id="pp" aria-label="Semaine précédente">‹</button><b class="grow" style="text-align:center">Semaine du ${esc(lab(j.from, j.to))}</b><button class="btn ghost small" id="pn" aria-label="Semaine suivante">›</button></div>
+    <div class="seg" style="margin:12px 0"><button data-m="0" class="${st.pm ? '' : 'on'}">Tout le monde</button><button data-m="1" class="${st.pm ? 'on' : ''}">Mes services</button></div>
+    <div class="stack">${days.map((d) => {
+      const l = j.shifts.filter((x) => x.day === d && (!st.pm || x.user_id === j.me));
+      return `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="text-transform:capitalize">${esc(dfr(d))}</b>${d === j.today ? '<span class="tag y">AUJOURD\'HUI</span>' : ''}</div>
+      ${l.map((x) => `<div class="row" style="gap:10px"><b style="min-width:92px">${esc(x.t_from)}–${esc(x.t_to)}</b><div class="grow"><span style="${x.user_id === j.me ? 'color:var(--or);font-weight:800' : ''}">${esc(x.name)}</span>${x.user_id === j.me ? ' <span class="tag o">MOI</span>' : ''}<br><small class="mut">${esc(j.sites[x.site] ? j.sites[x.site].name : '')}${x.note ? ' · ' + esc(x.note) : ''}</small></div></div>`).join('') || '<small class="mut">Rien de prévu</small>'}</div>`;
+    }).join('')}</div>
+    <p class="mut" style="font-size:13px">Le planning est mis à jour par le gérant ou les responsables.</p>
+    <div style="height:20px"></div>${nv}</div>`;
+  if (st.access) bindNav(); else $('#bk').onclick = init;
+  $('#pp').onclick = () => viewPlanning(addDays(j.from, -7)); $('#pn').onclick = () => viewPlanning(addDays(j.from, 7));
+  app.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => viewPlanning(j.from, b.dataset.m === '1'));
+}
 window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st.view === 'service' && !busy) viewService(true); });

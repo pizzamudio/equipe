@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const app = $('#app');
 const FLAME = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>';
 const SVCN = { midi: 'Service du midi', soir: 'Service du soir', both: 'Midi et soir' };
-let SITES = {}, tab = 'rapports', pend = { alerts: 0, reports: 0 }, tsite = '400';
+let PF = '', PE = null, SITES = {}, tab = 'rapports', pend = { alerts: 0, reports: 0 }, tsite = '400';
 
 async function api(a, o = {}) {
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
@@ -84,7 +84,7 @@ function route() {
   else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['livraisons', 'Livraisons'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['livraisons', 'Livraisons'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -95,7 +95,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  ({ rapports, alertes, taches, temps, livraisons, equipe, reglages, notifs })[tab]();
+  ({ rapports, alertes, taches, temps, planning, livraisons, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -188,6 +188,42 @@ async function temps(edit) {
   V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Retirer cet appareil ?')) { await api('equip_del', { body: { id: +b.dataset.del } }); temps(); } });
   const cx = $('#cx'); if (cx) cx.onclick = () => temps();
   $('#ef').onsubmit = async (ev) => { ev.preventDefault(); const r = await api('equip_save', { body: { id: e.id, site: tsite, name: $('#en').value, tmin: $('#e1').value, tmax: $('#e2').value } }); if (!r.ok) { $('#er').textContent = r.error; return; } temps(); };
+}
+
+// ---------- planning ----------
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+async function planning(edit) {
+  const j = await api('planning', { q: { from: PF } });
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  PF = j.from;
+  const days = [...Array(7)].map((_, i) => addDays(j.from, i));
+  const e = edit || { id: '', site: Object.keys(j.sites)[0], day: days.includes(j.today) ? j.today : days[0], t_from: '11:00', t_to: '14:30', user_id: '', name: '', note: '' };
+  const lab = (a, b) => { const x = a.split('-'), y = b.split('-'); return `${x[2]}/${x[1]} au ${y[2]}/${y[1]}`; };
+  const optDay = e.day && !days.includes(e.day) ? [e.day, ...days] : days;
+  V().innerHTML = `<div class="row"><button class="btn ghost small" id="pp" aria-label="Semaine précédente">‹</button><b class="grow" style="text-align:center">Semaine du ${esc(lab(j.from, j.to))}</b><button class="btn ghost small" id="pn" aria-label="Semaine suivante">›</button></div>
+    <div class="stack" style="margin-top:12px">${days.map((d) => { const l = j.shifts.filter((x) => x.day === d); return `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="text-transform:capitalize">${esc(fdate(d))}</b>${d === j.today ? '<span class="tag y">AUJOURD\'HUI</span>' : ''}</div>
+      ${l.map((x) => `<div class="row" style="gap:10px"><b style="min-width:92px">${esc(x.t_from)}–${esc(x.t_to)}</b><div class="grow">${esc(x.name)}<br><small class="mut">${esc(j.sites[x.site] ? j.sites[x.site].name : '')}${x.note ? ' · ' + esc(x.note) : ''}</small></div><button class="btn ghost small" data-ed="${x.id}">Modifier</button><button class="btn ghost small" data-del="${x.id}" style="color:var(--or)">✕</button></div>`).join('') || '<small class="mut">Rien de prévu</small>'}</div>`; }).join('')}</div>
+    <h2>${e.id ? 'Modifier le service' : 'Ajouter un service'}</h2>
+    <form id="sf2" class="card stack">
+      <div><label>Jour</label><select id="sd">${optDay.map((d) => `<option value="${d}" ${e.day === d ? 'selected' : ''}>${esc(fdate(d))}</option>`).join('')}</select></div>
+      <div><label>Pizzeria</label><select id="ss">${Object.entries(j.sites).map(([k, s]) => `<option value="${esc(k)}" ${e.site === k ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+      <div><label>Personne</label><select id="su"><option value="">Choisir…</option>${j.people.map((p) => `<option value="${p.id}" ${String(e.user_id) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="x" ${!e.user_id && e.name ? 'selected' : ''}>Autre personne (écrire le nom)</option></select></div>
+      <div id="snw" style="${!e.user_id && e.name ? '' : 'display:none'}"><label>Nom</label><input id="sn" value="${esc(!e.user_id ? e.name : '')}" placeholder="Ex. Extra, remplaçant…"></div>
+      <div class="row"><div class="grow"><label>De</label><input id="sa" type="time" value="${esc(e.t_from)}" required></div><div class="grow"><label>À</label><input id="sb" type="time" value="${esc(e.t_to)}" required></div></div>
+      <div><label>Note (facultatif)</label><input id="sno" value="${esc(e.note || '')}" placeholder="Ex. ouverture, livraison…"></div>
+      <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter au planning'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>
+    <button class="btn ghost" id="cp" style="margin-top:12px">Copier cette semaine vers la semaine suivante</button><div class="err" id="er2"></div>`;
+  $('#pp').onclick = () => { PF = addDays(j.from, -7); planning(); }; $('#pn').onclick = () => { PF = addDays(j.from, 7); planning(); };
+  V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { planning(j.shifts.find((x) => +x.id === +b.dataset.ed)); window.scrollTo(0, document.body.scrollHeight); });
+  V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer ce service du planning ?')) { await api('shift_del', { body: { id: +b.dataset.del } }); planning(); } });
+  const cx = $('#cx'); if (cx) cx.onclick = () => planning();
+  $('#su').onchange = () => { $('#snw').style.display = $('#su').value === 'x' ? '' : 'none'; };
+  $('#cp').onclick = async () => { if (!confirm('Copier tous les services de cette semaine vers la semaine suivante ?')) return; const r = await api('shift_copy', { body: { from: j.from } }); if (!r.ok) { $('#er2').textContent = r.error; return; } PF = addDays(j.from, 7); planning(); };
+  $('#sf2').onsubmit = async (ev) => {
+    ev.preventDefault(); const u = $('#su').value;
+    const r = await api('shift_save', { body: { id: e.id, site: $('#ss').value, day: $('#sd').value, from: $('#sa').value, to: $('#sb').value, user_id: u && u !== 'x' ? +u : 0, name: u === 'x' ? $('#sn').value : '', note: $('#sno').value } });
+    if (!r.ok) { $('#er').textContent = r.error; return; } PF = $('#sd').value; planning();
+  };
 }
 
 // ---------- livraisons ----------

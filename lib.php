@@ -348,6 +348,19 @@ function ensure_recep(): void {
   if (!$sqlite && !setting('recep_photo_text')) { try { db()->exec('ALTER TABLE receptions MODIFY photo TEXT NULL'); set_setting('recep_photo_text', '1'); } catch (Throwable $e) {} }
 }
 
+function ensure_planning(): void {
+  static $done = false; if ($done) return; $done = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS shifts(id $ai, site VARCHAR(10), day VARCHAR(10), t_from VARCHAR(5), t_to VARCHAR(5), user_id INT NULL, name VARCHAR(100), note VARCHAR(200) NULL, created_by VARCHAR(100), created_at VARCHAR(19))$tail");
+}
+function week_monday(?string $d): string {
+  $t = ($d && preg_match('~^\d{4}-\d{2}-\d{2}$~', $d)) ? strtotime($d . ' 12:00:00') : false;
+  if (!$t) $t = time();
+  return date('Y-m-d', $t - ((int)date('N', $t) - 1) * 86400);
+}
+
 const OIL_ACTIONS = ['change' => 'Huile changée et friteuse nettoyée', 'friteuse' => 'Friteuse nettoyée'];
 function ensure_oil(): void {
   static $done = false; if ($done) return; $done = true;

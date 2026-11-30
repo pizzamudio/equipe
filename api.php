@@ -37,8 +37,6 @@ switch ($a) {
       q('INSERT INTO attempts(ip,at_ts) VALUES(?,?)', [$ip, time()]);
       fail('E-mail ou mot de passe incorrect.', 401);
     }
-    if (!in_array($usr['role'], ['admin', 'manager']) && !in_window())
-      fail("L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => hours_text()]);
     start_session(); session_regenerate_id(true);
     $_SESSION['uid'] = (int)$usr['id']; $_SESSION['login_ts'] = time();
     if (!empty($in['remember']) && $in['remember'] !== '0' && $in['remember'] !== 'false') { // « rester connecté » : cookie valable 30 jours
@@ -176,6 +174,42 @@ switch ($a) {
       [$site, today(), $sup, $kind, $temp, $ok, $ok ? null : $action, $u['id'], $u['name'], $photo, now()]);
     if (!$ok) new_alert('temp', $site, sprintf('Livraison %s (%s) : %s°C, limite %s°C. Action : %s. Reçu par %s.', $sup, RECEP_KINDS[$kind][0], rtrim(rtrim(number_format($temp, 1, '.', ''), '0'), '.'), $max, $action, $u['name']));
     jout(['ok' => true, 'in_range' => (bool)$ok]);
+  }
+  // ---------- planning ----------
+  case 'planning': {
+    need_user(); ensure_planning();
+    $from = week_monday($_GET['from'] ?? ''); $to = date('Y-m-d', strtotime($from . ' 12:00:00') + 6 * 86400);
+    $sh = rows('SELECT s.id,s.site,s.day,s.t_from,s.t_to,s.user_id,s.name,s.note,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id WHERE s.day>=? AND s.day<=? ORDER BY s.day,s.t_from,s.id', [$from, $to]);
+    foreach ($sh as &$x) { if (!empty($x['uname'])) $x['name'] = $x['uname']; unset($x['uname']); } unset($x);
+    $out = ['ok' => true, 'from' => $from, 'to' => $to, 'me' => (int)$u['id'], 'shifts' => $sh, 'sites' => $SITES, 'can_edit' => in_array($u['role'], ['admin', 'manager']), 'today' => today()];
+    if ($out['can_edit']) $out['people'] = rows('SELECT id,name FROM users WHERE active=1 ORDER BY name');
+    jout($out);
+  }
+  case 'shift_save': {
+    need_mgr(); ensure_planning(); need_site($site);
+    $day = (string)($in['day'] ?? ''); if (!preg_match('~^\d{4}-\d{2}-\d{2}$~', $day) || !strtotime($day)) fail('Jour invalide.');
+    $f = (string)($in['from'] ?? ''); $t = (string)($in['to'] ?? '');
+    if (!preg_match('~^([01]\d|2[0-3]):[0-5]\d$~', $f) || !preg_match('~^([01]\d|2[0-3]):[0-5]\d$~', $t)) fail('Heures invalides.');
+    if ($t <= $f) fail("L'heure de fin doit être après l'heure de début.");
+    $uid = (int)($in['user_id'] ?? 0); $name = trim((string)($in['name'] ?? ''));
+    if ($uid) { $ur = row('SELECT name FROM users WHERE id=?', [$uid]); if (!$ur) fail('Employé inconnu.'); $name = $ur['name']; } else $uid = null;
+    if ($name === '' || mb_strlen($name) > 100) fail('Choisis une personne.');
+    $note = trim((string)($in['note'] ?? '')); if (mb_strlen($note) > 200) fail('Note trop longue.'); if ($note === '') $note = null;
+    $id = (int)($in['id'] ?? 0);
+    if ($id) q('UPDATE shifts SET site=?,day=?,t_from=?,t_to=?,user_id=?,name=?,note=? WHERE id=?', [$site, $day, $f, $t, $uid, $name, $note, $id]);
+    else q('INSERT INTO shifts(site,day,t_from,t_to,user_id,name,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [$site, $day, $f, $t, $uid, $name, $note, $u['name'], now()]);
+    jout(['ok' => true]);
+  }
+  case 'shift_del': need_mgr(); ensure_planning(); q('DELETE FROM shifts WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'shift_copy': { // copie la semaine « from » vers la semaine suivante
+    need_mgr(); ensure_planning();
+    $from = week_monday($in['from'] ?? ''); $next = date('Y-m-d', strtotime($from . ' 12:00:00') + 7 * 86400); $nend = date('Y-m-d', strtotime($next . ' 12:00:00') + 6 * 86400);
+    if (row('SELECT id FROM shifts WHERE day>=? AND day<=?', [$next, $nend])) fail('La semaine suivante contient déjà des services. Supprime-les d\'abord.');
+    $src = rows('SELECT * FROM shifts WHERE day>=? AND day<=?', [$from, date('Y-m-d', strtotime($from . ' 12:00:00') + 6 * 86400)]);
+    if (!$src) fail('Cette semaine est vide, rien à copier.');
+    foreach ($src as $r)
+      q('INSERT INTO shifts(site,day,t_from,t_to,user_id,name,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [$r['site'], date('Y-m-d', strtotime($r['day'] . ' 12:00:00') + 7 * 86400), $r['t_from'], $r['t_to'], $r['user_id'], $r['name'], $r['note'], $u['name'], now()]);
+    jout(['ok' => true, 'copied' => count($src)]);
   }
   case 'oil_info': {
     need_staff(); need_site($site); ensure_oil();
