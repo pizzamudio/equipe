@@ -189,7 +189,6 @@ function new_alert(string $kind, string $site, string $msg): void {
   $label = $SITES[$site]['name'] ?? $site;
   mail_owner("⚠ $label : alerte", "$msg\n\nÀ confirmer avec « OK » dans le panneau : " . BASE_URL . "/admin.html");
   push_admins("⚠ $label", $msg, '/admin.html#alertes');
-  if ($kind === 'temp') push_flagged("⚠ $label", $msg, '/');
 }
 function ensure_user_cols(): void {
   static $done = false; if ($done) return; $done = true;
