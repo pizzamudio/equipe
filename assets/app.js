@@ -327,7 +327,7 @@ async function viewRecep() {
   const td = await api('recep_today', { q: { site: st.site } });
   if (guard(td)) return;
   if (!td.ok) { app.innerHTML = `<p class="err">${esc(td.error)}</p>${nav('recep')}`; bindNav(); return; }
-  let photo = null;
+  const photos = [];
   app.innerHTML = `<div>${head(st.sites[st.site].name)}<div class="eyebrow">${IC.flame}<span>Réception</span></div>
     <h1>${'Livraison<br>'}<em>reçue</em></h1>
     <div class="card stack" id="rc" style="margin-top:18px">
@@ -337,13 +337,14 @@ async function viewRecep() {
     <h2>Aujourd'hui</h2><div class="stack">${td.items.map((i) => `<div class="card row" style="padding:10px 14px"><div class="grow"><b>${esc(i.supplier)}</b><br><small class="mut">${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small></div>${i.temp === null ? '<span class="tag g">REÇUE</span>' : `<span class="tag ${i.ok == 1 ? 'g' : 'r'}">${i.temp}°C</span>`}</div>`).join('') || '<p class="mut" style="font-size:14px">Aucune livraison enregistrée aujourd\'hui.</p>'}</div>
     <div style="height:20px"></div>${nav('recep')}</div>`;
   bindNav();
-  $('#ph').onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = () => { photo = f.files[0]; if (photo) $('#ph').innerHTML = `${IC.cam} Bon photographié ✓`; }; f.click(); };
+  const lab = () => { $('#ph').innerHTML = photos.length ? `${IC.cam} ${photos.length} bon${photos.length > 1 ? 's' : ''} photographié${photos.length > 1 ? 's' : ''} ✓ — ajouter un autre bon` : `${IC.cam} Photographier le bon de livraison`; };
+  $('#ph').onclick = () => { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = () => { if (f.files[0]) { photos.push(f.files[0]); lab(); } }; f.click(); };
   $('#sv').onclick = async () => {
     const er = $('#er'); er.textContent = '';
     if (!$('#sup').value.trim()) { er.textContent = 'Indique le fournisseur.'; return; }
-    if (!photo) { er.textContent = 'Photographie le bon de livraison.'; return; }
+    if (!photos.length) { er.textContent = 'Photographie le bon de livraison.'; return; }
     $('#sv').disabled = true;
-    const fd = new FormData(); fd.append('site', st.site); fd.append('supplier', $('#sup').value); fd.append('kind', 'sec'); fd.append('photo', photo);
+    const fd = new FormData(); fd.append('site', st.site); fd.append('supplier', $('#sup').value); fd.append('kind', 'sec'); photos.forEach((f) => fd.append('photos[]', f));
     const r = await api('recep_save', { body: fd }); $('#sv').disabled = false;
     if (guard(r)) return;
     if (!r.ok) { er.textContent = r.error; return; }

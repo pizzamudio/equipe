@@ -345,6 +345,7 @@ function ensure_recep(): void {
   $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS receptions(id $ai, site VARCHAR(10), day VARCHAR(10), supplier VARCHAR(100), kind VARCHAR(10), temp REAL NULL, ok TINYINT, action VARCHAR(200) NULL, user_id INT, user_name VARCHAR(100), photo VARCHAR(100) NULL, created_at VARCHAR(19))$tail");
+  if (!$sqlite && !setting('recep_photo_text')) { try { db()->exec('ALTER TABLE receptions MODIFY photo TEXT NULL'); set_setting('recep_photo_text', '1'); } catch (Throwable $e) {} }
 }
 
 const OIL_ACTIONS = ['change' => 'Huile changée et friteuse nettoyée', 'friteuse' => 'Friteuse nettoyée'];

@@ -163,9 +163,15 @@ switch ($a) {
     }
     $action = trim((string)($in['action'] ?? ''));
     if (!$ok && $action === '') fail('Choisis l\'action menée.', 422);
-    if (empty($_FILES['photo'])) fail('Photographie le bon de livraison.');
-    $photo = save_photo($_FILES['photo'], 'r');
-    if (!$photo) fail('Photo illisible, réessaie.');
+    $files = [];
+    if (!empty($_FILES['photos']['tmp_name']) && is_array($_FILES['photos']['tmp_name'])) {
+      foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) $files[] = ['tmp_name' => $tmp, 'error' => $_FILES['photos']['error'][$i], 'size' => $_FILES['photos']['size'][$i]];
+    } elseif (!empty($_FILES['photo'])) $files[] = $_FILES['photo'];
+    if (!$files) fail('Photographie le bon de livraison.');
+    if (count($files) > 8) fail('8 photos maximum par livraison.');
+    $names = [];
+    foreach ($files as $f) { $n = save_photo($f, 'r'); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
+    $photo = implode(',', $names);
     q('INSERT INTO receptions(site,day,supplier,kind,temp,ok,action,user_id,user_name,photo,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       [$site, today(), $sup, $kind, $temp, $ok, $ok ? null : $action, $u['id'], $u['name'], $photo, now()]);
     if (!$ok) new_alert('temp', $site, sprintf('Livraison %s (%s) : %s°C, limite %s°C. Action : %s. Reçu par %s.', $sup, RECEP_KINDS[$kind][0], rtrim(rtrim(number_format($temp, 1, '.', ''), '0'), '.'), $max, $action, $u['name']));
