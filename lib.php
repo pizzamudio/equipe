@@ -160,7 +160,33 @@ function try_close(string $site, string $svc, array $sv): bool {
   return true;
 }
 function tasks_for(string $site, string $svc): array {
-  return rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
+  $r = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
+  ensure_chores();
+  foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? AND (next_day=? OR last_done=?)', [$site, $svc, today(), today()]) as $c) $r[] = chore_task($c);
+  return $r;
+}
+const CHORE_BASE = 100000;
+function chore_task(array $c): array {
+  return ['id' => CHORE_BASE + (int)$c['id'], 'site' => $c['site'], 'service' => $c['service'], 'title' => '🔁 ' . $c['title'], 'info' => $c['info'], 'photo_req' => (int)$c['photo_req'], 'pos' => 999, 'active' => 1, 'chore_id' => (int)$c['id']];
+}
+function ensure_chores(): void {
+  static $d = false; if ($d) return; $d = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS chores(id $ai, site VARCHAR(10), title VARCHAR(200), info TEXT NULL, service VARCHAR(10) DEFAULT 'soir', photo_req TINYINT DEFAULT 0, every_days INT DEFAULT 14, next_day VARCHAR(10) NULL, last_done VARCHAR(10) NULL, notified_day VARCHAR(10) NULL, active TINYINT DEFAULT 1)$tail");
+}
+// Tire au hasard un jour du lundi au jeudi entre $from et $to jours à partir d'aujourd'hui
+function chore_pick(int $from, int $to): string {
+  $c = [];
+  for ($i = $from; $i <= $to; $i++) { $t = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $t) <= 4) $c[] = date('Y-m-d', $t); }
+  return $c[array_rand($c)];
+}
+function chore_next_after_done(array $c): string {
+  $e = max(7, (int)$c['every_days']);
+  $cand = [];
+  for ($i = $e; $i <= $e + 6; $i++) { $t = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $t) <= 4) $cand[] = date('Y-m-d', $t); }
+  return $cand[array_rand($cand)];
 }
 
 // ---------- photos ----------

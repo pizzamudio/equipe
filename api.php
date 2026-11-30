@@ -97,12 +97,17 @@ switch ($a) {
     need_staff(); need_site($site);
     $svc = current_svc(); $sv = service_row($site, $svc);
     if ($sv['closed_at']) fail('Service déjà clôturé.');
-    $t = row("SELECT * FROM tasks WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [(int)($in['task_id'] ?? 0), $site, $svc]);
+    ensure_chores(); $tid = (int)($in['task_id'] ?? 0); $chore = null;
+    if ($tid >= CHORE_BASE) {
+      $chore = row('SELECT * FROM chores WHERE id=? AND site=? AND active=1 AND service=?', [$tid - CHORE_BASE, $site, $svc]);
+      $t = $chore ? chore_task($chore) : null;
+    } else $t = row("SELECT * FROM tasks WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [$tid, $site, $svc]);
     if (!$t) fail('Tâche introuvable.', 404);
     $old = row('SELECT * FROM checks WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]);
     $done = !in_array($in['done'] ?? '1', ['0', 0, false, 'false'], true);
     if (!$done) {
       if ($old) { del_photos($old['photo']); q('DELETE FROM checks WHERE id=?', [$old['id']]); }
+      if ($chore && $chore['last_done'] === today()) q('UPDATE chores SET next_day=?, last_done=NULL WHERE id=?', [today(), $chore['id']]);
       jout(['ok' => true]);
     }
     ensure_check_photos();
@@ -123,6 +128,7 @@ switch ($a) {
       q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo) VALUES(?,?,?,?,?,?,?)',
         [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo]);
     }
+    if ($chore && $chore['last_done'] !== today()) q('UPDATE chores SET last_done=?, next_day=?, notified_day=NULL WHERE id=?', [today(), chore_next_after_done($chore), $chore['id']]);
     jout(['ok' => true, 'closed' => try_close($site, $svc, $sv)]);
   }
   case 'finish': { // « J'ai fini mes tâches » : chacun valide sa part sans attendre les autres
@@ -330,6 +336,20 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'iv_del': need_admin(); ensure_interviews(); q('DELETE FROM interviews WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+
+  // ---------- corvées toutes les X semaines (gérant) ----------
+  case 'chores_list': need_admin(); ensure_chores(); jout(['ok' => true, 'items' => rows('SELECT * FROM chores WHERE active=1 ORDER BY site,id'), 'sites' => $SITES, 'today' => today()]);
+  case 'chore_save': {
+    need_admin(); need_site($site); ensure_chores();
+    $title = trim((string)($in['title'] ?? '')); if ($title === '') fail('Donne un nom à la corvée.');
+    $info = trim((string)($in['info'] ?? '')); $svc = ($in['service'] ?? '') === 'midi' ? 'midi' : 'soir';
+    $pr = max(0, min(2, (int)($in['photo_req'] ?? 0))); $ev = max(7, min(90, (int)($in['every_days'] ?? 14)));
+    if (!empty($in['id'])) q('UPDATE chores SET site=?,title=?,info=?,service=?,photo_req=?,every_days=? WHERE id=?', [$site, $title, $info, $svc, $pr, $ev, (int)$in['id']]);
+    else q('INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,active) VALUES(?,?,?,?,?,?,?,1)', [$site, $title, $info, $svc, $pr, $ev, chore_pick(1, 7)]);
+    jout(['ok' => true]);
+  }
+  case 'chore_reroll': need_admin(); ensure_chores(); q('UPDATE chores SET next_day=?, notified_day=NULL WHERE id=?', [chore_pick(1, 7), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'chore_del': need_admin(); ensure_chores(); q('UPDATE chores SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
 
   case 'oil_info': {
     need_staff(); need_site($site); ensure_oil();

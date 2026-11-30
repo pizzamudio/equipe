@@ -62,5 +62,19 @@ if ($n) {
 }
 // Nettoyage des tentatives de connexion
 q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);
+// Corvées périodiques : report si ratée, prévenance la veille à partir de 17h
+try {
+  ensure_chores();
+  foreach (rows('SELECT * FROM chores WHERE active=1') as $c) {
+    if ($c['next_day'] && $c['next_day'] < today() && $c['last_done'] !== $c['next_day']) { $c['next_day'] = chore_pick(1, 7); q('UPDATE chores SET next_day=?, notified_day=NULL WHERE id=?', [$c['next_day'], $c['id']]); }
+    $tom = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day'));
+    if ($c['next_day'] === $tom && $c['notified_day'] !== $tom && (int)date('G') >= 17) {
+      q('UPDATE chores SET notified_day=? WHERE id=?', [$tom, $c['id']]);
+      $msg = 'Demain, ' . ($c['service'] === 'midi' ? 'au service du midi' : 'au service du soir') . ' à ' . ($SITES[$c['site']]['name'] ?? $c['site']) . ' : ' . $c['title'];
+      push_roles(['staff'], '🔁 À prévoir demain', $msg, '/', 'latest_push_staff'); push_roles(['manager'], '🔁 À prévoir demain', $msg, '/', 'latest_push_mgr');
+      $out[] = 'chore ' . $c['id'];
+    }
+  }
+} catch (Throwable $e) {}
 set_setting('cron_last', now());
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n]);
