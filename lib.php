@@ -153,10 +153,32 @@ function del_photo(?string $name): void {
 }
 
 // ---------- alertes, mail, push ----------
-function mail_owner(string $subject, string $body): void {
-  $h = "From: " . MAIL_FROM . "\r\nContent-Type: text/plain; charset=UTF-8\r\n";
-  @mail(OWNER_MAIL, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $h);
+function smtp_send(string $to, string $subject, string $body, string &$err): bool {
+  $user = setting('smtp_user', ''); $pass = setting('smtp_pass', '');
+  $f = @stream_socket_client('tcp://smtp.gmail.com:587', $en, $es, 15);
+  if (!$f) { $err = "Connexion impossible ($es)"; return false; }
+  stream_set_timeout($f, 15);
+  $rd = function () use ($f) { $r = ''; while (($l = fgets($f, 515)) !== false) { $r .= $l; if (strlen($l) < 4 || $l[3] === ' ') break; } return $r; };
+  $cmd = function (string $c, string $ok) use ($f, $rd, &$err) { fwrite($f, $c . "\r\n"); $r = $rd(); if (strpos($r, $ok) !== 0) { $err = trim($r); return false; } return true; };
+  $r = $rd(); if (strpos($r, '220') !== 0) { $err = trim($r); return false; }
+  if (!$cmd('EHLO pizzamudio.re', '250') || !$cmd('STARTTLS', '220')) return false;
+  if (!stream_socket_enable_crypto($f, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) { $err = 'TLS impossible'; return false; }
+  if (!$cmd('EHLO pizzamudio.re', '250') || !$cmd('AUTH LOGIN', '334') || !$cmd(base64_encode($user), '334') || !$cmd(base64_encode($pass), '235')) return false;
+  if (!$cmd("MAIL FROM:<$user>", '250') || !$cmd("RCPT TO:<$to>", '250') || !$cmd('DATA', '354')) return false;
+  $msg = "From: Pizza Mudio <$user>\r\nTo: <$to>\r\nSubject: =?UTF-8?B?" . base64_encode($subject) . "?=\r\nDate: " . date('r') . "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($body));
+  fwrite($f, $msg . "\r\n.\r\n");
+  $r = $rd(); $ok = strpos($r, '250') === 0; if (!$ok) $err = trim($r);
+  fwrite($f, "QUIT\r\n"); fclose($f);
+  return $ok;
 }
+function send_mail(string $to, string $subject, string $body, string &$err = ''): bool {
+  if (setting('smtp_user', '') !== '' && setting('smtp_pass', '') !== '') return smtp_send($to, $subject, $body, $err);
+  $h = "From: " . MAIL_FROM . "\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+  $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $h);
+  if (!$ok) $err = 'Envoi refusé par le serveur.';
+  return $ok;
+}
+function mail_owner(string $subject, string $body): void { send_mail(OWNER_MAIL, $subject, $body); }
 function new_alert(string $kind, string $site, string $msg): void {
   global $SITES;
   q('INSERT INTO alerts(kind,site,msg,created_at) VALUES(?,?,?,?)', [$kind, $site, $msg, now()]);

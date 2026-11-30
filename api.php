@@ -212,10 +212,9 @@ switch ($a) {
     if ($ex) q('UPDATE users SET name=?, invite_token=?, pass_hash=NULL, active=1, role=? WHERE id=?', [$name, $tok, $role, $ex['id']]);
     else q('INSERT INTO users(email,name,role,active,invite_token,created_at) VALUES(?,?,?,?,?,?)', [$email, $name, $role, 1, $tok, now()]);
     $link = BASE_URL . '/?invite=' . $tok;
-    @mail($email, '=?UTF-8?B?' . base64_encode('Ton accès équipe Pizza Mudio') . '?=',
-      "Salut $name,\n\nVoici ton lien pour créer ton compte (choisis ton mot de passe) :\n$link\n\nL'application est ouverte pendant les heures de service uniquement.\n",
-      'From: ' . MAIL_FROM . "\r\nContent-Type: text/plain; charset=UTF-8\r\n");
-    jout(['ok' => true, 'link' => $link]);
+    $merr = '';
+    $sent = send_mail($email, 'Ton accès équipe Pizza Mudio', "Salut $name,\n\nVoici ton lien pour créer ton compte (choisis ton mot de passe) :\n$link\n\nL'application est ouverte pendant les heures de service uniquement.\n", $merr);
+    jout(['ok' => true, 'link' => $link, 'mailed' => $sent, 'mail_error' => $merr]);
   }
   case 'user_role': { // donne ou retire l'accès à toute heure (responsable)
     need_admin();
@@ -240,7 +239,7 @@ switch ($a) {
     need_admin();
     $h = hours(); $lines = [];
     foreach ([1,2,3,4,5,6,0] as $d) $lines[] = ['day' => $d, 'name' => ucfirst(DAYS_FR[$d]), 'text' => implode(', ', array_map(fn($w) => $w[0] . '-' . $w[1], $h[(string)$d] ?? []))];
-    jout(['ok' => true, 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true]);
+    jout(['ok' => true, 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '']);
   }
   case 'settings_set': {
     need_admin();
@@ -270,6 +269,13 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'test_push': need_admin(); push_admins('Pizza Mudio', 'Test : les notifications fonctionnent ✓', '/admin.html'); jout(['ok' => true, 'subs' => (int)row('SELECT COUNT(*) c FROM push_subs')['c']]);
+  case 'smtp_set': need_admin();
+    $su = trim((string)($in['user'] ?? '')); $sp = preg_replace('/\s+/', '', (string)($in['pass'] ?? ''));
+    if (!filter_var($su, FILTER_VALIDATE_EMAIL) || $sp === '') fail('Adresse Gmail et mot de passe d\'application requis.');
+    set_setting('smtp_user', $su); set_setting('smtp_pass', $sp);
+    $e = ''; $ok = send_mail(OWNER_MAIL, 'Test e-mail Pizza Mudio', "Si tu lis ceci, l'envoi d'e-mails fonctionne ✓", $e);
+    if (!$ok) { set_setting('smtp_pass', ''); fail('Échec : ' . $e); }
+    jout(['ok' => true]);
   case 'update_run': need_admin(); jout(run_update());
   case 'pending': { // pastille « à vérifier »
     need_admin();

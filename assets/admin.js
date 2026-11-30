@@ -151,7 +151,7 @@ async function temps(edit) {
 }
 
 // ---------- employés ----------
-async function equipe(link) {
+async function equipe(link, mailed) {
   const j = await api('users');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   V().innerHTML = `<h2>Équipe</h2><div class="stack">${j.users.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><div class="grow"><b>${esc(u.name)}</b>${u.role === 'admin' ? ' <span class="tag y">GÉRANT</span>' : u.role === 'manager' ? ' <span class="tag o">RESPONSABLE</span>' : ''}<br><small class="mut">${esc(u.email)}</small></div>
@@ -159,13 +159,13 @@ async function equipe(link) {
     ${u.role === 'admin' ? '' : `<div class="row" style="flex-wrap:wrap">${u.pending == 1 ? `<button class="btn ghost small" data-lk="${esc(u.invite_token)}">Copier le lien</button>` : ''}<button class="btn ghost small" data-rl="${u.id}" data-v="${u.role === 'manager' ? 'staff' : 'manager'}">${u.role === 'manager' ? 'Retirer l\'accès à toute heure' : 'Accès à toute heure'}</button><button class="btn ghost small" data-ac="${u.id}" data-v="${u.active == 1 ? 0 : 1}">${u.active == 1 ? 'Retirer l\'accès' : 'Rétablir l\'accès'}</button><button class="btn ghost small" data-rm="${u.id}" style="color:var(--or)">Supprimer</button></div>`}</div>`).join('')}</div>
     <h2>Inviter un employé</h2><form id="inv" class="card stack"><div><label>Prénom</label><input id="in" required></div><div><label>E-mail</label><input id="ie" type="email" required></div>
     <div><label>Type de compte</label><select id="ir"><option value="staff">Employé (heures de service uniquement)</option><option value="manager">Responsable (accès à toute heure)</option></select></div>
-    <div class="err" id="er"></div><button class="btn">Envoyer l'invitation</button>${link ? `<div class="banner"><b>Invitation créée.</b> Un e-mail est parti. Lien à envoyer aussi par SMS si besoin :<br><span style="word-break:break-all">${esc(link)}</span><br><button type="button" class="btn small" id="cp" style="margin-top:10px">Copier le lien</button></div>` : ''}</form>`;
+    <div class="err" id="er"></div><button class="btn">Envoyer l'invitation</button>${link ? `<div class="banner"><b>Invitation créée.</b> ${mailed ? 'Un e-mail est parti.' : 'L\'e-mail n\'est pas parti : envoie-lui ce lien par SMS ou WhatsApp.'}<br><span style="word-break:break-all">${esc(link)}</span><br><button type="button" class="btn small" id="cp" style="margin-top:10px">Copier le lien</button></div>` : ''}</form>`;
   V().querySelectorAll('[data-ac]').forEach((b) => b.onclick = async () => { await api('user_active', { body: { id: +b.dataset.ac, active: +b.dataset.v } }); equipe(); });
   V().querySelectorAll('[data-rl]').forEach((b) => b.onclick = async () => { await api('user_role', { body: { id: +b.dataset.rl, role: b.dataset.v } }); equipe(); });
   V().querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer ce compte ? Les anciens rapports gardent son prénom.')) { await api('user_del', { body: { id: +b.dataset.rm } }); equipe(); } });
   V().querySelectorAll('[data-lk]').forEach((b) => b.onclick = () => { navigator.clipboard?.writeText(location.origin + '/?invite=' + b.dataset.lk); b.textContent = 'Lien copié ✓'; });
   const cp = $('#cp'); if (cp) cp.onclick = () => { navigator.clipboard?.writeText(link); cp.textContent = 'Copié ✓'; };
-  $('#inv').onsubmit = async (e) => { e.preventDefault(); const r = await api('invite', { body: { name: $('#in').value, email: $('#ie').value, role: $('#ir').value } }); if (!r.ok) { $('#er').textContent = r.error; return; } equipe(r.link); };
+  $('#inv').onsubmit = async (e) => { e.preventDefault(); const r = await api('invite', { body: { name: $('#in').value, email: $('#ie').value, role: $('#ir').value } }); if (!r.ok) { $('#er').textContent = r.error; return; } equipe(r.link, r.mailed); };
 }
 
 // ---------- réglages ----------
@@ -183,7 +183,9 @@ async function reglages() {
     <div class="row"><label style="margin:0;flex:1">Alerte si midi non clôturé à</label><input id="dm" value="${esc(j.deadline_midi)}" style="width:90px"></div>
     <div class="row"><label style="margin:0;flex:1">Alerte si soir non clôturé à</label><input id="ds" value="${esc(j.deadline_soir)}" style="width:90px"></div>
     <div class="err" id="er"></div><button class="btn">Enregistrer</button></form>
+    <h2>E-mails d'envoi</h2><form id="sf" class="card stack"><p class="mut" style="margin:0;font-size:13px" id="sst">${j.smtp_on ? 'Actif depuis ' + esc(j.smtp_user) + ' ✓' : 'Non configuré : les e-mails ne partent pas.'}</p><input id="su" type="email" placeholder="adresse Gmail" value="${esc(j.smtp_user)}"><input id="sp" type="password" placeholder="mot de passe d'application Gmail" autocomplete="off"><button class="btn">Enregistrer et tester</button></form>
     <h2>Mise à jour de l'appli</h2><div class="card stack"><p class="mut" style="margin:0;font-size:13px" id="ust">Dernière mise à jour : ${j.last_update || 'jamais'}</p><button class="btn" id="ub">Mettre à jour maintenant</button></div>`;
+  $('#sf').onsubmit = async (e) => { e.preventDefault(); $('#sst').textContent = 'Test en cours…'; const r = await api('smtp_set', { body: { user: $('#su').value, pass: $('#sp').value } }); $('#sst').textContent = r.ok ? 'Actif ✓ — un e-mail de test vient de vous être envoyé.' : r.error; if (r.ok) $('#sp').value = ''; };
   $('#ub').onclick = async () => { $('#ub').disabled = true; $('#ust').textContent = 'Mise à jour…'; const r = await api('update_run', { body: {} }); $('#ub').disabled = false; $('#ust').textContent = r.ok ? (r.changed.length ? r.changed.length + ' fichier(s) mis à jour ✓ — recharge la page.' : 'Déjà à jour ✓') : r.error; };
   $('#rf').onsubmit = async (e) => {
     e.preventDefault(); const hours = {}; V().querySelectorAll('[data-d]').forEach((i) => hours[i.dataset.d] = i.value);
