@@ -543,17 +543,17 @@ switch ($a) {
   case 'equip_del': need_admin(); q('UPDATE equips SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'temps_hist': need_admin(); jout(['ok' => true, 'temps' => rows('SELECT * FROM temps ORDER BY id DESC LIMIT 120')]);
 
-  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
+  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
   case 'invite': {
     need_admin();
     $email = strtolower(trim($in['email'] ?? '')); $name = trim($in['name'] ?? '');
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $name === '') fail('Prénom et e-mail valides requis.');
-    $tok = bin2hex(random_bytes(20));
+    ensure_user_cols(); $tok = bin2hex(random_bytes(20));
     $role = ($in['role'] ?? '') === 'manager' ? 'manager' : 'staff';
     $ex = row('SELECT id,role FROM users WHERE email=?', [$email]);
     if ($ex && $ex['role'] === 'admin') fail('Cet e-mail est celui du gérant.');
-    if ($ex) q('UPDATE users SET name=?, invite_token=?, pass_hash=NULL, active=1, role=? WHERE id=?', [$name, $tok, $role, $ex['id']]);
-    else q('INSERT INTO users(email,name,role,active,invite_token,created_at) VALUES(?,?,?,?,?,?)', [$email, $name, $role, 1, $tok, now()]);
+    if ($ex) q('UPDATE users SET name=?, invite_token=?, pass_hash=NULL, active=1, role=?, created_by=? WHERE id=?', [$name, $tok, $role, $u['name'], $ex['id']]);
+    else q('INSERT INTO users(email,name,role,active,invite_token,created_at,created_by) VALUES(?,?,?,?,?,?,?)', [$email, $name, $role, 1, $tok, now(), $u['name']]);
     $link = BASE_URL . '/?invite=' . $tok;
     $merr = '';
     $sent = send_mail($email, 'Ton accès équipe Pizza Mudio', "Salut $name,\n\nVoici ton lien pour créer ton compte (choisis ton mot de passe) :\n$link\n\nL'application est ouverte pendant les heures de service uniquement.\n", $merr);

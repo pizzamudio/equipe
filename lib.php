@@ -278,6 +278,7 @@ function new_alert(string $kind, string $site, string $msg, bool $mail = true): 
 function ensure_user_cols(): void {
   static $done = false; if ($done) return; $done = true;
   try { db()->exec('ALTER TABLE users ADD COLUMN temp_notify TINYINT DEFAULT 0'); } catch (Throwable $e) {}
+  if (!setting('users_creator_col')) { try { db()->exec('ALTER TABLE users ADD COLUMN created_by VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('users_creator_col', '1'); }
   if (!setting('users_tour_col')) { try { db()->exec('ALTER TABLE users ADD COLUMN tour_seen TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('users_tour_col', '1'); }
 }
 // notification aux comptes marqués « températures » (hors gérant, qui a déjà ses alertes)
