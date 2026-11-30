@@ -174,7 +174,9 @@ async function viewService(silent) {
   if (st.view !== 'service') return;
   if (guard(j)) return;
   if (!j.ok) { app.innerHTML = `<div>${head()}<p class="err">${esc(j.error)}</p><button class="btn" onclick="viewService()">Réessayer</button></div>`; return; }
-  D = j; renderService();
+  D = j;
+  if (!silent && !D.closed && (D.temps_missing || []).length && D.done === 0 && st.tgo !== st.site + D.svc) { st.tgo = st.site + D.svc; return viewTemps(); } // début de service : les températures d'abord
+  renderService();
   if (!st.timer) st.timer = setInterval(() => { if (st.view === 'service' && !busy && !document.hidden) viewService(true); }, 12000);
 }
 function renderService() {
@@ -185,7 +187,7 @@ function renderService() {
     <h1>${lastWordOrange('Service du ' + D.svc)}</h1>
     <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
-    ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">Relevés de températures obligatoires</b><br>À faire avant de valider : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
+    ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">🌡️ Relevés de températures : à faire dès le début du service</b><br>Il manque : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
     <div class="stack" style="margin-top:10px">${D.tasks.map((t, i) => `
       <div class="task ${t.done ? 'done' : ''}">
@@ -430,7 +432,7 @@ function tourSlides(role) {
   const sl = [
     ['🍕🔥', 'Yo <em>l\'équipe</em> !', 'Nouvelle appli Pizza Mudio ! À chaque service, on la lance et on déroule : c\'est ce qui nous garde <b>nickel côté hygiène et loi</b>. 1 minute chrono pour tout capter 👇'],
     ['✅', 'Check, check, <em>check</em>', 'Une tâche faite = tu la coches. Nettoyage, rangement, tout y est. Certaines veulent une photo : clique sur l\'appareil 📸 et c\'est réglé.'],
-    ['🌡️', 'Les <em>températures</em>, c\'est ici', 'Tu relèves les frigos et le congel. Ça passe au <b>vert</b> ? Parfait 😎 Ça passe au <b>rouge</b> ? Pas de panique, tu choisis ce que tu as fait. <b>Obligatoire</b> avant de fermer le service.'],
+    ['🌡️', 'Températures : <em>d\'abord</em> !', 'Dès le <b>début du service</b>, tu relèves les frigos et le congel. Ça passe au <b>vert</b> ? Parfait 😎 Ça passe au <b>rouge</b> ? Pas de panique, tu choisis ce que tu as fait. <b>Obligatoire</b> à chaque service.'],
     ['🚚', 'Livraison <em>en vue</em> !', 'Un livreur débarque ? Tu notes le fournisseur et tu prends en photo le bon de livraison (ou plusieurs d\'un coup). 10 secondes, c\'est plié.'],
     ['🍟', 'Huile fraîche, friteuse <em>clean</em>', 'Tu changes l\'huile ? Un clic + une photo dans <b>Températures</b>. Y\'a un compte à rebours : <b>7 jours max</b>, après c\'est huile à changer !'],
     ['🏁', 'La ligne <em>d\'arrivée</em>', 'Tout est coché ? Tu valides la fin de service. Pas validé = service pas fini, et le chef reçoit l\'alerte. <b>Zéro stress, juste zéro oubli.</b>'],
