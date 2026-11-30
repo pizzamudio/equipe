@@ -388,7 +388,7 @@ function planCards(j, o = {}) {
   j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!by.has(k)) by.set(k, { name: x.name, me: x.user_id === j.me && !!x.user_id, shifts: [] }); by.get(k).shifts.push(x); });
   let people = [...by.values()].sort((a, b) => (b.me - a.me) || a.name.localeCompare(b.name, 'fr'));
   if (o.mine) people = people.filter((p) => p.me);
-  const multi = Object.keys(j.sites).length > 1;
+  const multi = false;
   if (!people.length) return '<div class="banner">Aucun horaire enregistré pour le moment.</div>';
   return people.map((p) => {
     const tot = p.shifts.reduce((a, x) => a + Math.max(0, mins(x.t_to) - mins(x.t_from)), 0);

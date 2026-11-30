@@ -203,7 +203,7 @@ function planCards(j, o = {}) {
   j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!by.has(k)) by.set(k, { name: x.name, me: x.user_id === j.me && !!x.user_id, shifts: [] }); by.get(k).shifts.push(x); });
   let people = [...by.values()].sort((a, b) => (b.me - a.me) || a.name.localeCompare(b.name, 'fr'));
   if (o.mine) people = people.filter((p) => p.me);
-  const multi = Object.keys(j.sites).length > 1;
+  const multi = false;
   if (!people.length) return '<div class="banner">Aucun horaire enregistré pour le moment.</div>';
   return people.map((p) => {
     const tot = p.shifts.reduce((a, x) => a + Math.max(0, mins(x.t_to) - mins(x.t_from)), 0);
@@ -224,12 +224,10 @@ function planCards(j, o = {}) {
 async function planning(edit) {
   const j = await api('planning');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
-  const siteOpts = (cur) => Object.entries(j.sites).map(([k, s]) => `<option value="${esc(k)}" ${cur === k ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
   const peopleOpts = (uid, name) => `<option value="">Choisir…</option>${j.people.map((p) => `<option value="${p.id}" ${String(uid) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="x" ${!uid && name ? 'selected' : ''}>Autre personne (écrire le nom)</option>`;
   const form = edit
     ? `<h2>Modifier l'horaire</h2><form id="sf2" class="card stack">
       <div><label>Jour</label><select id="sd">${Object.entries(DN).map(([d, n]) => `<option value="${d}" ${String(edit.day) === d ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div><label>Pizzeria</label><select id="ss">${siteOpts(edit.site)}</select></div>
       <div><label>Personne</label><select id="su">${peopleOpts(edit.user_id, edit.name)}</select></div>
       <div id="snw" style="${!edit.user_id && edit.name ? '' : 'display:none'}"><label>Nom</label><input id="sn" value="${esc(!edit.user_id ? edit.name : '')}"></div>
       <div class="row"><div class="grow"><label>Arrivée</label><input id="sa" type="time" value="${esc(edit.t_from)}" required></div><div class="grow"><label>Fin de service</label><input id="sb" type="time" value="${esc(edit.t_to)}" required></div></div>
@@ -239,7 +237,6 @@ async function planning(edit) {
     : `<h2>Ajouter des horaires</h2><form id="sf2" class="card stack">
       <div><label>Personne</label><select id="su">${peopleOpts('', '')}</select></div>
       <div id="snw" style="display:none"><label>Nom</label><input id="sn" placeholder="Ex. Extra, remplaçant…"></div>
-      <div><label>Pizzeria</label><select id="ss">${siteOpts(Object.keys(j.sites)[0])}</select></div>
       <div><label>Jours (touche pour choisir)</label><div class="tabs" id="sdays" style="padding:0">${Object.entries(DN).map(([d, n]) => `<button type="button" data-d="${d}">${n}</button>`).join('')}</div></div>
       <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="mc" type="checkbox" checked style="width:24px;min-height:24px"> Midi</label>
       <div class="row"><div class="grow"><label>Arrivée</label><input id="ma" type="time" value="10:30"></div><div class="grow"><label>Fin de service</label><input id="mb" type="time" value="13:30"></div></div>
@@ -257,7 +254,7 @@ async function planning(edit) {
     $('#dl').onclick = async () => { if (confirm('Supprimer cet horaire du planning ?')) { await api('shift_del', { body: { id: +edit.id } }); planning(); } };
     $('#sf2').onsubmit = async (ev) => {
       ev.preventDefault();
-      const r = await api('shift_save', { body: { id: edit.id, site: $('#ss').value, day: $('#sd').value, from: $('#sa').value, to: $('#sb').value, note: $('#sno').value, ...who() } });
+      const r = await api('shift_save', { body: { id: edit.id, site: Object.keys(j.sites)[0], day: $('#sd').value, from: $('#sa').value, to: $('#sb').value, note: $('#sno').value, ...who() } });
       if (!r.ok) { $('#er').textContent = r.error; return; } planning();
     };
   } else {
@@ -269,7 +266,7 @@ async function planning(edit) {
       const sl = []; if ($('#mc').checked) sl.push([$('#ma').value, $('#mb').value]); if ($('#ec').checked) sl.push([$('#ea').value, $('#eb').value]);
       if (!sl.length) { $('#er').textContent = 'Coche Midi et/ou Soir.'; return; }
       for (const d of ds) for (const [f, t] of sl) {
-        const r = await api('shift_save', { body: { id: '', site: $('#ss').value, day: d, from: f, to: t, note: $('#sno').value, ...who() } });
+        const r = await api('shift_save', { body: { id: '', site: Object.keys(j.sites)[0], day: d, from: f, to: t, note: $('#sno').value, ...who() } });
         if (!r.ok) { $('#er').textContent = r.error; return; }
       }
       planning();
