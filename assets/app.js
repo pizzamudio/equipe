@@ -181,7 +181,7 @@ async function viewService(silent) {
   if (!st.timer) st.timer = setInterval(() => { if (st.view === 'service' && !busy && !document.hidden) viewService(true); }, 12000);
 }
 function renderService() {
-  const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, all = total > 0 && D.done === total && !(D.temps_missing || []).length;
+  const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, tm = (D.temps_missing || []).length, rem = total - D.done, canFin = (D.mine || 0) > 0 && !tm;
   const s = st.sites[st.site];
   app.innerHTML = `<div>${head(s.name)}
     <div class="eyebrow">${IC.flame}<span>${esc(s.place)}</span></div>
@@ -200,13 +200,16 @@ function renderService() {
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
       </div>`).join('')}</div>
     ${total === 0 ? '<p class="mut">Aucune tâche pour ce service.</p>' : ''}
-    ${!D.closed && total ? `<button class="btn ${all ? 'ok' : ''} full" id="close" style="margin-top:18px" ${all ? '' : 'disabled'}>Valider la fin de service</button>` : ''}
+    ${!D.closed && total ? (D.me_done
+      ? `<div class="banner" style="margin-top:18px;border-color:var(--ok)"><b>✓ Ta part est validée</b><br>Merci ! ${rem ? `Il reste ${rem} tâche${rem > 1 ? 's' : ''} à cocher par l'équipe : le service sera clôturé automatiquement quand tout sera fait.` : 'Le service se clôture dès que les relevés de températures sont faits.'}</div>`
+      : `<button class="btn ${canFin ? 'ok' : ''} full" id="fin" style="margin-top:18px" ${canFin ? '' : 'disabled'}>J'ai fini mes tâches</button><p class="mut" style="font-size:13px;margin:8px 2px 0">${!(D.mine) ? 'Coche tes tâches, puis valide ta part sans attendre les autres.' : tm ? 'Fais d\'abord les relevés de températures.' : 'Ta part sera validée. Pas besoin d\'attendre les collègues.'}</p>`) : ''}
+    ${!D.closed && (D.finishers || []).length ? `<p class="mut" style="font-size:13px;margin:10px 2px 0">Ont validé leur part : ${D.finishers.map((f) => esc(f.name)).join(', ')}</p>` : ''}
     <div style="height:20px"></div>${nav('service')}</div>`;
   bindNav();
   app.querySelectorAll('.main').forEach((b) => b.onclick = () => tap(+b.dataset.i));
   app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => tap(+b.dataset.p));
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
-  const c = $('#close'); if (c) c.onclick = closeService;
+  const c = $('#fin'); if (c) c.onclick = finishMine;
   const gt = $('#gt'); if (gt) gt.onclick = viewTemps;
 }
 function sheet(title, bodyHtml) {
@@ -234,16 +237,18 @@ async function send(data, photo) {
   app.style.opacity = ''; busy = false;
   if (guard(j)) return;
   if (!j.ok) alert(j.error);
+  if (j.ok && j.closed) { await viewService(true); return celebrate(); }
   viewService(true);
 }
-async function closeService() {
-  busy = true; $('#close').disabled = true;
+async function finishMine() {
+  busy = true; $('#fin').disabled = true;
   const fd = new FormData(); fd.append('site', st.site);
-  const j = await api('close', { body: fd });
+  const j = await api('finish', { body: fd });
   busy = false;
   if (guard(j)) return;
   if (!j.ok) { alert(j.error); return viewService(true); }
-  celebrate();
+  await viewService(true);
+  if (j.closed) celebrate();
 }
 function celebrate() {
   const ph = ['Belle équipe, à demain !', 'Cuisine impeccable. Merci !', 'Du travail propre, bravo.', 'Tout brille. Bonne soirée !'];
@@ -436,7 +441,7 @@ function tourSlides(role) {
     ['🌡️', 'Températures : <em>d\'abord</em> !', 'Dès le <b>début du service</b>, tu relèves les frigos et le congel. Ça passe au <b>vert</b> ? Parfait 😎 Ça passe au <b>rouge</b> ? Pas de panique, tu choisis ce que tu as fait. <b>Obligatoire</b> à chaque service.'],
     ['🚚', 'Livraison <em>en vue</em> !', 'Un livreur débarque ? Tu notes le fournisseur et tu prends en photo le bon de livraison (ou plusieurs d\'un coup). 10 secondes, c\'est plié.'],
     ['🍟', 'Huile fraîche, friteuse <em>clean</em>', 'Tu changes l\'huile ? Un clic + une photo dans <b>Températures</b>. Y\'a un compte à rebours : <b>7 jours max</b>, après c\'est huile à changer !'],
-    ['🏁', 'La ligne <em>d\'arrivée</em>', 'Tout est coché ? Tu valides la fin de service. Pas validé = service pas fini, et le chef reçoit l\'alerte. <b>Zéro stress, juste zéro oubli.</b>'],
+    ['🏁', 'La ligne <em>d\'arrivée</em>', 'Tes tâches sont faites ? Touche <b>« J\'ai fini mes tâches »</b> : ta part est validée, <b>sans attendre les collègues</b>. Le service se clôture tout seul quand tout est coché. <b>Zéro stress, juste zéro oubli.</b>'],
     ['📅', 'Ton planning <em>dans la poche</em>', 'Tes horaires de la semaine et ton total d\'heures, toujours sous la main. Un changement ? Tu reçois une notif direct 🔔'],
   ];
   if (role === 'manager') sl.push(['🧑‍🍳', 'Mode <em>responsable</em>', 'T\'as les clés : tu vérifies les fins de service et les livraisons, et tu gères le planning de la team.']);
@@ -467,16 +472,17 @@ const nowS = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0')
 let DM = null;
 function demoReset() {
   const T = (id, title, photo_req, info) => ({ id, title, info: info || '', photo_req, done: false, by: null, has_photo: false });
-  DM = { closed: false, tasks: [T(1, 'Nettoyer le plan de travail', false), T(2, 'Dégraisser la hotte', true, 'Exemple : cette tâche demande une photo.'), T(3, 'Vider et laver les poubelles', true), T(4, 'Balayer et laver le sol', false), T(5, 'Plonge (vaisselle + dessous plonge)', false), T(6, 'Ranger la réserve', false)],
+  DM = { closed: false, meDone: false, tasks: [T(1, 'Nettoyer le plan de travail', false), T(2, 'Dégraisser la hotte', true, 'Exemple : cette tâche demande une photo.'), T(3, 'Vider et laver les poubelles', true), T(4, 'Balayer et laver le sol', false), T(5, 'Plonge (vaisselle + dessous plonge)', false), T(6, 'Ranger la réserve', false)],
     equips: [{ id: 1, name: 'Frigo 1', tmin: 0, tmax: 4, last: null }, { id: 2, name: 'Congélateur', tmin: -25, tmax: -18, last: null }, { id: 3, name: 'Chambre froide', tmin: 0, tmax: 4, last: null }],
     recep: [], oil: null, oilItems: [] };
 }
+function demoClose() { if (!DM.closed && DM.meDone && DM.tasks.every((t) => t.done) && !DM.equips.some((e) => !e.last)) DM.closed = true; return DM.closed; }
 async function demoApi(a, o = {}) {
   const fd = o.body instanceof FormData ? o.body : null, g = (k) => (fd ? fd.get(k) : (o.body || {})[k]);
   const err = (error, code) => ({ ok: false, error, code });
   const miss = () => DM.equips.filter((e) => !e.last).map((e) => e.name);
   switch (a) {
-    case 'service': return { ok: true, svc: 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length };
+    case 'service': return { ok: true, svc: 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
     case 'check': {
       if (DM.closed) return err('Service déjà clôturé.');
       const t = DM.tasks.find((x) => x.id === +g('task_id')); if (!t) return err('Tâche introuvable.');
@@ -484,7 +490,12 @@ async function demoApi(a, o = {}) {
         if (t.photo_req && !(fd && fd.get('photo'))) return err('Une photo est obligatoire pour cette tâche.', 'photo_required');
         t.done = true; t.by = st.user.name; t.has_photo = !!(fd && fd.get('photo'));
       } else { t.done = false; t.by = null; t.has_photo = false; }
-      return { ok: true };
+      return { ok: true, closed: demoClose() };
+    }
+    case 'finish': {
+      if (!DM.tasks.some((t) => t.by === st.user.name)) return err('Coche d\'abord tes tâches.', 'no_tasks');
+      if (miss().length) return { ok: false, error: 'Relevés de températures obligatoires avant de valider : ' + miss().join(', ') + '.', code: 'temps_required' };
+      DM.meDone = true; return { ok: true, closed: demoClose() };
     }
     case 'close': {
       if (DM.tasks.some((t) => !t.done)) return err('Il reste des tâches à cocher.');

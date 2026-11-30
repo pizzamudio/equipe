@@ -80,14 +80,17 @@ switch ($a) {
 
   // ---------- employés ----------
   case 'service': {
-    need_staff(); need_site($site);
+    need_staff(); need_site($site); ensure_finish();
     $svc = current_svc();
     $sv = service_row($site, $svc);
     $checks = [];
     foreach (rows('SELECT * FROM checks WHERE service_id=?', [$sv['id']]) as $c) $checks[$c['task_id']] = $c;
     $tasks = array_map(fn($t) => norm_task($t, $checks), tasks_for($site, $svc));
     jout(['ok' => true, 'svc' => $svc, 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
-          'done' => count(array_filter($tasks, fn($t) => $t['done']))]);
+          'done' => count(array_filter($tasks, fn($t) => $t['done'])),
+          'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
+          'me_done' => (bool)row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]),
+          'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$sv['id']])]);
   }
   case 'check': {
     need_staff(); need_site($site);
@@ -109,7 +112,18 @@ switch ($a) {
       q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo) VALUES(?,?,?,?,?,?,?)',
         [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo]);
     }
-    jout(['ok' => true]);
+    jout(['ok' => true, 'closed' => try_close($site, $svc, $sv)]);
+  }
+  case 'finish': { // « J'ai fini mes tâches » : chacun valide sa part sans attendre les autres
+    need_staff(); need_site($site); ensure_finish();
+    $svc = current_svc(); $sv = service_row($site, $svc);
+    if ($sv['closed_at']) jout(['ok' => true, 'already' => true, 'closed' => true]);
+    if (!(int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c']) fail('Coche d\'abord tes tâches.', 422, ['code' => 'no_tasks']);
+    $mt = missing_temps($site, $svc);
+    if ($mt) fail('Relevés de températures obligatoires avant de valider : ' . implode(', ', $mt) . '.', 422, ['code' => 'temps_required', 'missing' => $mt]);
+    if (!row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]))
+      q('INSERT INTO service_done(service_id,user_id,user_name,done_at) VALUES(?,?,?,?)', [$sv['id'], $u['id'], $u['name'], now()]);
+    jout(['ok' => true, 'closed' => try_close($site, $svc, $sv)]);
   }
   case 'close': {
     need_staff(); need_site($site);
@@ -258,7 +272,8 @@ switch ($a) {
     if (!$s) fail('Introuvable', 404);
     $checks = rows('SELECT * FROM checks WHERE service_id=? ORDER BY user_name, done_at', [$s['id']]);
     $temps = rows('SELECT * FROM temps WHERE site=? AND day=? ORDER BY id', [$s['site'], $s['day']]);
-    jout(['ok' => true, 'service' => $s, 'checks' => $checks, 'temps' => $temps]);
+    ensure_finish();
+    jout(['ok' => true, 'service' => $s, 'checks' => $checks, 'temps' => $temps, 'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$s['id']])]);
   }
   case 'review': need_mgr(); ensure_review_cols(); q('UPDATE services SET reviewed=1, reviewed_by=?, reviewed_at=? WHERE id=?', [$u['name'], now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'photo': {

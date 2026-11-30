@@ -121,6 +121,29 @@ function service_row(string $site, string $svc, bool $create = true): ?array {
   }
   return $r;
 }
+function ensure_finish(): void {
+  static $done = false; if ($done) return; $done = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS service_done(id $ai, service_id INT, user_id INT, user_name VARCHAR(100), done_at VARCHAR(19))$tail");
+}
+// Clôture automatique : toutes les tâches cochées + relevés de températures faits + au moins une personne a validé sa part
+function try_close(string $site, string $svc, array $sv): bool {
+  global $SITES;
+  if (!empty($sv['closed_at'])) return false;
+  ensure_finish();
+  if (!row('SELECT id FROM service_done WHERE service_id=?', [$sv['id']])) return false;
+  $tasks = tasks_for($site, $svc);
+  $done = rows('SELECT user_name,task_id FROM checks WHERE service_id=?', [$sv['id']]);
+  $ids = array_column($done, 'task_id');
+  foreach ($tasks as $t) if (!in_array($t['id'], $ids)) return false;
+  if (missing_temps($site, $svc)) return false;
+  $names = array_values(array_unique(array_column($done, 'user_name')));
+  q('UPDATE services SET closed_at=?, closed_by=? WHERE id=? AND closed_at IS NULL', [now(), implode(', ', $names), $sv['id']]);
+  push_closure($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé', count($tasks) . ' tâches · ' . implode(', ', $names), '/admin.html#rapport-' . $sv['id']);
+  return true;
+}
 function tasks_for(string $site, string $svc): array {
   return rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
 }
