@@ -33,6 +33,12 @@ foreach ($h as $w) {
     if ($sv && $sv['closed_at']) continue;
     $miss = missing_temps($code, $svc);
     $key = "tr_{$code}_{$svc}_" . date('Y-m-d-H');
+    $kst = "st_{$code}_{$svc}_" . date('Y-m-d');
+    if (!setting($kst)) { // premier passage dans la plage : rappel de début de service
+      set_setting($kst, '1'); set_setting($key, '1');
+      push_flagged($s['name'] . ' · début de service', 'Le service commence : pense aux relevés de températures' . ($miss ? ' (' . implode(', ', $miss) . ')' : '') . '.', '/');
+      $out[] = "rappel debut $code $svc"; continue;
+    }
     if (!$miss || setting($key)) continue;
     set_setting($key, '1');
     push_flagged($s['name'] . ' · relevés de températures', 'Pense aux relevés avant la fin du service : ' . implode(', ', $miss) . '.', '/');

@@ -347,6 +347,15 @@ function ensure_recep(): void {
   db()->exec("CREATE TABLE IF NOT EXISTS receptions(id $ai, site VARCHAR(10), day VARCHAR(10), supplier VARCHAR(100), kind VARCHAR(10), temp REAL NULL, ok TINYINT, action VARCHAR(200) NULL, user_id INT, user_name VARCHAR(100), photo VARCHAR(100) NULL, created_at VARCHAR(19))$tail");
 }
 
+const OIL_ACTIONS = ['change' => 'Huile changée', 'filtre' => 'Huile filtrée'];
+function ensure_oil(): void {
+  static $done = false; if ($done) return; $done = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS oil_log(id $ai, site VARCHAR(10), day VARCHAR(10), kind VARCHAR(10), user_id INT, user_name VARCHAR(100), photo VARCHAR(100) NULL, created_at VARCHAR(19))$tail");
+}
+
 function ensure_review_cols(): void {
   static $done = false; if ($done) return; $done = true;
   foreach (['reviewed_by VARCHAR(100) NULL', 'reviewed_at VARCHAR(19) NULL'] as $c) { try { db()->exec("ALTER TABLE services ADD COLUMN $c"); } catch (Throwable $e) {} }

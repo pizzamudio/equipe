@@ -171,6 +171,20 @@ switch ($a) {
     if (!$ok) new_alert('temp', $site, sprintf('Livraison %s (%s) : %s°C, limite %s°C. Action : %s. Reçu par %s.', $sup, RECEP_KINDS[$kind][0], rtrim(rtrim(number_format($temp, 1, '.', ''), '0'), '.'), $max, $action, $u['name']));
     jout(['ok' => true, 'in_range' => (bool)$ok]);
   }
+  case 'oil_info': {
+    need_staff(); need_site($site); ensure_oil();
+    $items = rows('SELECT kind,user_name,created_at FROM oil_log WHERE site=? ORDER BY id DESC LIMIT 5', [$site]);
+    $ch = row("SELECT created_at FROM oil_log WHERE site=? AND kind='change' ORDER BY id DESC LIMIT 1", [$site]);
+    jout(['ok' => true, 'items' => $items, 'last_change' => $ch['created_at'] ?? null, 'labels' => OIL_ACTIONS]);
+  }
+  case 'oil_save': {
+    need_staff(); need_site($site); ensure_oil();
+    $kind = $in['kind'] ?? ''; if (!isset(OIL_ACTIONS[$kind])) fail('Action invalide.');
+    $photo = !empty($_FILES['photo']) ? save_photo($_FILES['photo'], 'o') : null;
+    q('INSERT INTO oil_log(site,day,kind,user_id,user_name,photo,created_at) VALUES(?,?,?,?,?,?,?)', [$site, today(), $kind, $u['id'], $u['name'], $photo, now()]);
+    jout(['ok' => true]);
+  }
+  case 'oil_hist': need_mgr(); ensure_oil(); jout(['ok' => true, 'items' => rows('SELECT * FROM oil_log ORDER BY id DESC LIMIT 60'), 'sites' => $SITES, 'labels' => OIL_ACTIONS]);
   case 'recep_hist': need_mgr(); ensure_recep(); jout(['ok' => true, 'items' => rows('SELECT * FROM receptions ORDER BY id DESC LIMIT 80'), 'sites' => $SITES]);
 
   // ---------- gérant ----------

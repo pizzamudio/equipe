@@ -255,8 +255,8 @@ function celebrate() {
 async function viewTemps() {
   stopPoll(); st.view = 'temps';
   app.innerHTML = `<div class="enter">${head(st.sites[st.site].name)}<p class="mut">Chargement…</p></div>`;
-  const j = await api('temps', { q: { site: st.site } });
-  if (guard(j)) return;
+  const [j, oil] = await Promise.all([api('temps', { q: { site: st.site } }), api('oil_info', { q: { site: st.site } })]);
+  if (guard(j) || guard(oil)) return;
   if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nav('temps')}`; bindNav(); return; }
   app.innerHTML = `<div>${head(st.sites[st.site].name)}<div class="eyebrow">${IC.flame}<span>Contrôle du jour</span></div>
     <h1>${'Relevés de<br>'}<em>températures</em></h1><div class="stack" style="margin-top:18px">
@@ -266,8 +266,18 @@ async function viewTemps() {
        <div class="row"><input class="v" inputmode="decimal" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"><button class="icon cam" aria-label="Photo (facultative)">${IC.cam}</button></div>
       <div class="hint"></div><select class="act" style="display:none"><option value="">Action corrective…</option>${st.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
       <div class="err"></div><button class="btn small save">Enregistrer</button></div>`).join('')}
-    </div><div style="height:20px"></div>${nav('temps')}</div>`;
+    </div>${oil.ok ? `<h2>Huile de friture</h2><div class="card stack" id="oil">
+      <div class="mut" style="font-size:14px">${oil.last_change ? `Dernier changement : ${esc(oil.last_change.slice(8, 10) + '/' + oil.last_change.slice(5, 7))} à ${esc(oil.last_change.slice(11, 16))}` : 'Aucun changement enregistré.'}</div>
+      <div class="row" style="flex-wrap:wrap"><button class="btn small" data-o="change">Huile changée</button><button class="btn ghost small" data-o="filtre">Huile filtrée</button></div>
+      <div class="err" id="oe"></div>
+      ${oil.items.map((i) => `<small class="mut">${esc(oil.labels[i.kind] || '')} · ${esc(i.created_at.slice(8, 10) + '/' + i.created_at.slice(5, 7))} ${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small>`).join('')}</div>` : ''}<div style="height:20px"></div>${nav('temps')}</div>`;
   bindNav();
+  app.querySelectorAll('[data-o]').forEach((b) => b.onclick = async () => {
+    b.disabled = true; const fd = new FormData(); fd.append('site', st.site); fd.append('kind', b.dataset.o);
+    const r = await api('oil_save', { body: fd }); if (guard(r)) return;
+    if (!r.ok) { $('#oe').textContent = r.error; b.disabled = false; return; }
+    viewTemps();
+  });
   app.querySelectorAll('.temp').forEach((c) => {
     const min = +c.dataset.min, max = +c.dataset.max, inp = $('.v', c), act = $('.act', c); let photo = null;
     const val = () => parseFloat(inp.value.replace(',', '.'));
