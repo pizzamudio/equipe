@@ -51,6 +51,7 @@ foreach (glob(DATA_DIR . '/photos/*/*.jpg') ?: [] as $f) if (filemtime($f) < $li
 if ($n) {
   $old = date('Y-m-d H:i:s', $limit);
   q('UPDATE checks SET photo=NULL WHERE done_at<?', [$old]); q('UPDATE temps SET photo=NULL WHERE created_at<?', [$old]);
+  try { ensure_oil(); q('UPDATE oil_log SET photo=NULL WHERE created_at<?', [$old]); } catch (Throwable $e) {}
 }
 // Nettoyage des tentatives de connexion
 q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);

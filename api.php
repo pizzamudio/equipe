@@ -181,7 +181,8 @@ switch ($a) {
   case 'oil_save': {
     need_staff(); need_site($site); ensure_oil();
     $kind = $in['kind'] ?? ''; if (!isset(OIL_ACTIONS[$kind])) fail('Action invalide.');
-    $photo = !empty($_FILES['photo']) ? save_photo($_FILES['photo'], 'o') : null;
+    if (empty($_FILES['photo'])) fail('La photo est obligatoire.');
+    $photo = save_photo($_FILES['photo'], 'o'); if (!$photo) fail('Photo illisible, réessaie.');
     q('INSERT INTO oil_log(site,day,kind,user_id,user_name,photo,created_at) VALUES(?,?,?,?,?,?,?)', [$site, today(), $kind, $u['id'], $u['name'], $photo, now()]);
     jout(['ok' => true]);
   }

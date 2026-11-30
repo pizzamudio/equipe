@@ -269,14 +269,20 @@ async function viewTemps() {
     </div>${oil.ok ? `<h2>Huile de friture</h2><div class="card stack" id="oil">
       <div class="mut" style="font-size:14px">${oil.last_change ? `Dernier changement : ${esc(oil.last_change.slice(8, 10) + '/' + oil.last_change.slice(5, 7))} à ${esc(oil.last_change.slice(11, 16))}` : 'Aucun changement enregistré.'}<br>${oil.last_clean ? `Dernier nettoyage de la friteuse : ${esc(oil.last_clean.slice(8, 10) + '/' + oil.last_clean.slice(5, 7))} à ${esc(oil.last_clean.slice(11, 16))}` : 'Aucun nettoyage de friteuse enregistré.'}</div>
       <div class="row" style="flex-wrap:wrap"><button class="btn small" data-o="change">Huile changée</button><button class="btn small" data-o="friteuse">Friteuse nettoyée</button></div>
-      <div class="err" id="oe"></div>
+      <div class="hint">Photo obligatoire : le nom de la personne est enregistré.</div><div class="err" id="oe"></div>
       ${oil.items.map((i) => `<small class="mut">${esc(oil.labels[i.kind] || '')} · ${esc(i.created_at.slice(8, 10) + '/' + i.created_at.slice(5, 7))} ${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small>`).join('')}</div>` : ''}<div style="height:20px"></div>${nav('temps')}</div>`;
   bindNav();
-  app.querySelectorAll('[data-o]').forEach((b) => b.onclick = async () => {
-    b.disabled = true; const fd = new FormData(); fd.append('site', st.site); fd.append('kind', b.dataset.o);
-    const r = await api('oil_save', { body: fd }); if (guard(r)) return;
-    if (!r.ok) { $('#oe').textContent = r.error; b.disabled = false; return; }
-    viewTemps();
+  app.querySelectorAll('[data-o]').forEach((b) => b.onclick = () => {
+    $('#oe').textContent = '';
+    const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment');
+    f.onchange = async () => {
+      if (!f.files[0]) return;
+      b.disabled = true; const fd = new FormData(); fd.append('site', st.site); fd.append('kind', b.dataset.o); fd.append('photo', f.files[0]);
+      const r = await api('oil_save', { body: fd }); if (guard(r)) return;
+      if (!r.ok) { $('#oe').textContent = r.error; b.disabled = false; return; }
+      viewTemps();
+    };
+    f.click();
   });
   app.querySelectorAll('.temp').forEach((c) => {
     const min = +c.dataset.min, max = +c.dataset.max, inp = $('.v', c), act = $('.act', c); let photo = null;
