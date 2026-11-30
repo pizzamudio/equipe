@@ -245,6 +245,26 @@ function push_roles(array $roles, string $title, string $body, string $url, stri
     if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
   }
 }
+// notification à une seule personne (le contenu est lu par le service worker via api.php?a=latest)
+function push_user(int $uid, string $title, string $body, string $url): void {
+  set_setting('latest_push_u' . $uid, json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
+  foreach (rows('SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.id=? AND u.active=1', [$uid]) as $s) {
+    $code = push_one($s['endpoint']);
+    if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
+  }
+}
+function notify_planning(int $uid): void {
+  global $u;
+  if (!$uid || ($u && (int)$u['id'] === $uid)) return;
+  ensure_planning();
+  $tot = 0; $n = 0;
+  foreach (rows('SELECT t_from,t_to FROM shifts WHERE user_id=?', [$uid]) as $r) {
+    $a = (int)substr($r['t_from'], 0, 2) * 60 + (int)substr($r['t_from'], 3, 2); $b = (int)substr($r['t_to'], 0, 2) * 60 + (int)substr($r['t_to'], 3, 2);
+    $tot += max(0, $b - $a); $n++;
+  }
+  $body = $n ? sprintf('Ton planning a changé. Total : %dh%02d par semaine. Ouvre l\'appli pour voir tes horaires.', intdiv($tot, 60), $tot % 60) : 'Ton planning a changé : plus aucun horaire prévu pour le moment.';
+  push_user($uid, 'Planning modifié', $body, '/');
+}
 function push_admins(string $title, string $body, string $url): void { push_roles(['admin'], $title, $body, $url, 'latest_push'); }
 // fin de service : gérant ET responsables
 function push_closure(string $title, string $body, string $url): void {

@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const app = $('#app');
 const FLAME = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>';
 const SVCN = { midi: 'Service du midi', soir: 'Service du soir', both: 'Midi et soir' };
-let SITES = {}, tab = 'rapports', pend = { alerts: 0, reports: 0 }, tsite = '400';
+let PW = '', SITES = {}, tab = 'rapports', pend = { alerts: 0, reports: 0 }, tsite = '400';
 
 async function api(a, o = {}) {
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
@@ -200,9 +200,10 @@ const recent = (ts) => ts && Date.now() - new Date(ts.replace(' ', 'T')).getTime
 function planCards(j, o = {}) {
   const days = Object.keys(DN);
   const by = new Map();
-  j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!by.has(k)) by.set(k, { name: x.name, me: x.user_id === j.me && !!x.user_id, shifts: [] }); by.get(k).shifts.push(x); });
+  j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!by.has(k)) by.set(k, { key: k, name: x.name, me: x.user_id === j.me && !!x.user_id, shifts: [] }); by.get(k).shifts.push(x); });
   let people = [...by.values()].sort((a, b) => (b.me - a.me) || a.name.localeCompare(b.name, 'fr'));
   if (o.mine) people = people.filter((p) => p.me);
+  if (o.who) { people = people.filter((p) => p.key === o.who); if (!people.length) return '<div class="banner">Aucun horaire enregistré pour cette personne.</div>'; }
   const multi = false;
   if (!people.length) return '<div class="banner">Aucun horaire enregistré pour le moment.</div>';
   return people.map((p) => {
@@ -244,8 +245,14 @@ async function planning(edit) {
       <div class="row"><div class="grow"><label>Arrivée</label><input id="ea" type="time" value="17:30"></div><div class="grow"><label>Fin de service</label><input id="eb" type="time" value="21:45"></div></div>
       <div><label>Note (facultatif)</label><input id="sno" placeholder="Ex. ouverture, livraison…"></div>
       <div class="err" id="er"></div><button class="btn">Ajouter au planning</button></form>`;
-  V().innerHTML = `<p class="mut" style="font-size:13px;margin:0 0 8px">Planning fixe, du lundi au samedi : il s'applique toutes les semaines. Touche un horaire pour le modifier ou le supprimer.</p>
-    <div class="stack">${planCards(j, { edit: true })}</div>${form}`;
+  const names = new Map(j.people.map((p) => ['u' + p.id, p.name]));
+  j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!names.has(k)) names.set(k, x.name); });
+  const list = [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], 'fr'));
+  if (PW && !names.has(PW)) PW = '';
+  V().innerHTML = `<p class="mut" style="font-size:13px;margin:0 0 8px">Planning fixe, du lundi au samedi : il s'applique toutes les semaines. Touche un horaire pour le modifier ou le supprimer. La personne concernée reçoit une notification à chaque changement.</p>
+    <div><label>Voir le planning de</label><select id="pw"><option value="">Tout le monde</option>${list.map(([k, n]) => `<option value="${esc(k)}" ${PW === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+    <div class="stack" style="margin-top:12px">${planCards(j, { edit: true, who: PW })}</div>${form}`;
+  $('#pw').onchange = () => { PW = $('#pw').value; planning(); };
   V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { planning(j.shifts.find((x) => +x.id === +b.dataset.ed)); setTimeout(() => $('#sf2').scrollIntoView({ behavior: 'smooth' }), 50); });
   $('#su').onchange = () => { $('#snw').style.display = $('#su').value === 'x' ? '' : 'none'; };
   const who = () => { const u = $('#su').value; return { user_id: u && u !== 'x' ? +u : 0, name: u === 'x' ? $('#sn').value : '' }; };
@@ -266,9 +273,10 @@ async function planning(edit) {
       const sl = []; if ($('#mc').checked) sl.push([$('#ma').value, $('#mb').value]); if ($('#ec').checked) sl.push([$('#ea').value, $('#eb').value]);
       if (!sl.length) { $('#er').textContent = 'Coche Midi et/ou Soir.'; return; }
       for (const d of ds) for (const [f, t] of sl) {
-        const r = await api('shift_save', { body: { id: '', site: Object.keys(j.sites)[0], day: d, from: f, to: t, note: $('#sno').value, ...who() } });
+        const r = await api('shift_save', { body: { id: '', site: Object.keys(j.sites)[0], day: d, from: f, to: t, note: $('#sno').value, quiet: 1, ...who() } });
         if (!r.ok) { $('#er').textContent = r.error; return; }
       }
+      if (who().user_id) await api('shift_notify', { body: { user_ids: [who().user_id] } });
       planning();
     };
   }

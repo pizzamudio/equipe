@@ -385,9 +385,10 @@ const recent = (ts) => ts && Date.now() - new Date(ts.replace(' ', 'T')).getTime
 function planCards(j, o = {}) {
   const days = Object.keys(DN);
   const by = new Map();
-  j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!by.has(k)) by.set(k, { name: x.name, me: x.user_id === j.me && !!x.user_id, shifts: [] }); by.get(k).shifts.push(x); });
+  j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!by.has(k)) by.set(k, { key: k, name: x.name, me: x.user_id === j.me && !!x.user_id, shifts: [] }); by.get(k).shifts.push(x); });
   let people = [...by.values()].sort((a, b) => (b.me - a.me) || a.name.localeCompare(b.name, 'fr'));
   if (o.mine) people = people.filter((p) => p.me);
+  if (o.who) { people = people.filter((p) => p.key === o.who); if (!people.length) return '<div class="banner">Aucun horaire enregistré pour cette personne.</div>'; }
   const multi = false;
   if (!people.length) return '<div class="banner">Aucun horaire enregistré pour le moment.</div>';
   return people.map((p) => {
@@ -415,9 +416,9 @@ async function viewPlanning(mine) {
   const nv = st.access ? nav('plan') : '<button class="btn ghost" id="bk" style="margin-top:14px">Retour</button>';
   if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nv}`; if (st.access) bindNav(); else $('#bk').onclick = init; return; }
   app.innerHTML = `<div>${head()}<div class="eyebrow">${IC.flame}<span>Emploi du temps</span></div><h1>Planning de la <em>semaine</em></h1>
-    <div class="seg" style="margin:14px 0"><button data-m="0" class="${st.pm ? '' : 'on'}">Toute l'équipe</button><button data-m="1" class="${st.pm ? 'on' : ''}">Mes horaires</button></div>
-    <div class="stack">${planCards(j, { mine: st.pm })}</div>
-    <p class="mut" style="font-size:13px">Les horaires modifiés ces 2 derniers jours sont marqués « MODIFIÉ ».</p>
+    ${j.can_edit ? `<div class="seg" style="margin:14px 0"><button data-m="0" class="${st.pm ? '' : 'on'}">Toute l'équipe</button><button data-m="1" class="${st.pm ? 'on' : ''}">Mes horaires</button></div>` : '<div style="height:14px"></div>'}
+    <div class="stack">${planCards(j, { mine: j.can_edit ? st.pm : false })}</div>
+    <p class="mut" style="font-size:13px">Tu es prévenu par notification quand ton planning change. Les horaires modifiés ces 2 derniers jours sont marqués « MODIFIÉ ».</p>
     <div style="height:20px"></div>${nv}</div>`;
   if (st.access) bindNav(); else $('#bk').onclick = init;
   app.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => viewPlanning(b.dataset.m === '1'));

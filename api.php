@@ -61,7 +61,9 @@ switch ($a) {
   }
   case 'latest': { // lu par le service worker après un push
     need_user();
-    jout(['ok' => true] + (json_decode(setting(['admin' => 'latest_push', 'manager' => 'latest_push_mgr'][$u['role']] ?? 'latest_push_staff', '{}'), true) ?: []));
+    $g = json_decode(setting(['admin' => 'latest_push', 'manager' => 'latest_push_mgr'][$u['role']] ?? 'latest_push_staff', '{}'), true) ?: [];
+    $m = json_decode(setting('latest_push_u' . (int)$u['id'], '{}'), true) ?: [];
+    jout(['ok' => true] + (($m['at'] ?? '') > ($g['at'] ?? '') ? $m : $g));
   }
 
   // ---------- employés ----------
@@ -178,9 +180,10 @@ switch ($a) {
   // ---------- planning ----------
   case 'planning': {
     need_user(); ensure_planning();
-    $sh = rows('SELECT s.id,s.site,s.day,s.t_from,s.t_to,s.user_id,s.name,s.note,s.changed_at,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.day,s.t_from,s.id');
+    $edit = in_array($u['role'], ['admin', 'manager']);
+    $sh = rows('SELECT s.id,s.site,s.day,s.t_from,s.t_to,s.user_id,s.name,s.note,s.changed_at,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id' . ($edit ? '' : ' WHERE s.user_id=?') . ' ORDER BY s.day,s.t_from,s.id', $edit ? [] : [(int)$u['id']]);
     foreach ($sh as &$x) { if (!empty($x['uname'])) $x['name'] = $x['uname']; unset($x['uname']); $x['day'] = (string)$x['day']; } unset($x);
-    $out = ['ok' => true, 'me' => (int)$u['id'], 'shifts' => $sh, 'sites' => $SITES, 'can_edit' => in_array($u['role'], ['admin', 'manager']), 'today' => (int)date('N')];
+    $out = ['ok' => true, 'me' => (int)$u['id'], 'shifts' => $sh, 'sites' => $SITES, 'can_edit' => $edit, 'today' => (int)date('N')];
     if ($out['can_edit']) $out['people'] = rows('SELECT id,name FROM users WHERE active=1 ORDER BY name');
     jout($out);
   }
@@ -194,12 +197,25 @@ switch ($a) {
     if ($uid) { $ur = row('SELECT name FROM users WHERE id=?', [$uid]); if (!$ur) fail('Employé inconnu.'); $name = $ur['name']; } else $uid = null;
     if ($name === '' || mb_strlen($name) > 100) fail('Choisis une personne.');
     $note = trim((string)($in['note'] ?? '')); if (mb_strlen($note) > 200) fail('Note trop longue.'); if ($note === '') $note = null;
-    $id = (int)($in['id'] ?? 0);
+    $id = (int)($in['id'] ?? 0); $oldUid = 0;
+    if ($id) { $o = row('SELECT user_id FROM shifts WHERE id=?', [$id]); $oldUid = (int)($o['user_id'] ?? 0); }
     if ($id) q('UPDATE shifts SET site=?,day=?,t_from=?,t_to=?,user_id=?,name=?,note=?,changed_at=? WHERE id=?', [$site, $day, $f, $t, $uid, $name, $note, now(), $id]);
     else q('INSERT INTO shifts(site,day,t_from,t_to,user_id,name,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [$site, $day, $f, $t, $uid, $name, $note, $u['name'], now()]);
+    if (empty($in['quiet'])) { notify_planning((int)$uid); if ($oldUid && $oldUid !== (int)$uid) notify_planning($oldUid); }
     jout(['ok' => true]);
   }
-  case 'shift_del': need_mgr(); ensure_planning(); q('DELETE FROM shifts WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'shift_del': {
+    need_mgr(); ensure_planning();
+    $id = (int)($in['id'] ?? 0); $o = row('SELECT user_id FROM shifts WHERE id=?', [$id]);
+    q('DELETE FROM shifts WHERE id=?', [$id]);
+    if ($o && $o['user_id'] && empty($in['quiet'])) notify_planning((int)$o['user_id']);
+    jout(['ok' => true]);
+  }
+  case 'shift_notify': { // une seule notification après une saisie groupée
+    need_mgr(); ensure_planning();
+    foreach (array_unique(array_map('intval', (array)($in['user_ids'] ?? []))) as $x) notify_planning($x);
+    jout(['ok' => true]);
+  }
   case 'oil_info': {
     need_staff(); need_site($site); ensure_oil();
     $items = rows('SELECT kind,user_name,created_at FROM oil_log WHERE site=? ORDER BY id DESC LIMIT 5', [$site]);
