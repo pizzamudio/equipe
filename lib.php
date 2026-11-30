@@ -183,6 +183,12 @@ function ensure_chores(): void {
   $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS chores(id $ai, site VARCHAR(10), title VARCHAR(200), info TEXT NULL, service VARCHAR(10) DEFAULT 'soir', photo_req TINYINT DEFAULT 0, every_days INT DEFAULT 14, next_day VARCHAR(10) NULL, last_done VARCHAR(10) NULL, notified_day VARCHAR(10) NULL, active TINYINT DEFAULT 1)$tail");
+  if (!setting('chores_weekday_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN weekday TINYINT NULL'); } catch (Throwable $e) {} set_setting('chores_weekday_col', '1'); }
+}
+// prochain jour de la semaine donné (1=lundi … 6=samedi), strictement après aujourd'hui
+function chore_weekday_next(int $wd): string {
+  for ($i = 1; $i <= 7; $i++) { $t = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $t) === $wd) return date('Y-m-d', $t); }
+  return date('Y-m-d', strtotime(today() . ' 12:00:00 +7 day'));
 }
 // Tire au hasard un jour du lundi au jeudi (de $from à $to jours d'aujourd'hui), en évitant si possible
 // un jour déjà pris par une autre corvée de la même pizzeria
@@ -200,6 +206,7 @@ function chore_pick(int $from, int $to, string $site = '', int $skipId = 0): str
   return $c[array_rand($c)];
 }
 function chore_next_after_done(array $c): string {
+  if (!empty($c['weekday'])) return chore_weekday_next((int)$c['weekday']);
   $e = max(7, (int)$c['every_days']);
   return chore_pick($e, $e + 6, (string)$c['site'], (int)$c['id']);
 }

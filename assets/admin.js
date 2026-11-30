@@ -336,14 +336,15 @@ async function corvees(edit) {
   const dd = (d) => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : '—';
   V().innerHTML = `<div class="banner">🔁 Tâches qui reviennent toutes les 2 semaines (ou plus). Un jour est tiré au hasard <b>du lundi au jeudi</b>. L'équipe est prévenue <b>la veille à partir de 17h</b>, et la tâche apparaît dans la liste du service ce jour-là.</div>
     <div class="stack" style="margin-top:12px">${j.items.map((c) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow">${esc(c.title)}</b><span class="tag m">${esc(j.sites[c.site]?.name || c.site)}</span></div>
-      <small class="mut">Tous les ${c.every_days} jours · service du ${c.service === 'midi' ? 'midi' : 'soir'} · ${c.photo_req == 2 ? '2 photos' : c.photo_req == 1 ? '1 photo' : 'photo facultative'}</small>
+      <small class="mut">${c.weekday ? 'Chaque ' + ['', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][c.weekday] : 'Tous les ' + c.every_days + ' jours (jour au hasard du lundi au jeudi)'} · service du ${c.service === 'midi' ? 'midi' : 'soir'} · ${c.photo_req == 2 ? '2 photos' : c.photo_req == 1 ? '1 photo' : 'photo facultative'}</small>
       <div>Prochaine fois : <b style="color:var(--gold);text-transform:capitalize">${esc(dd(c.next_day))}</b>${c.last_done ? `<br><small class="mut">Dernière fois : ${esc(dd(c.last_done))}</small>` : ''}</div>
       <div class="row" style="flex-wrap:wrap"><button class="btn ghost small" data-rr="${c.id}">🎲 Retirer un jour</button><button class="btn ghost small" data-ed="${c.id}">Modifier</button><button class="btn ghost small" data-del="${c.id}" style="color:var(--or)">Supprimer</button></div></div>`).join('') || '<div class="banner">Aucune tâche de grand nettoyage pour le moment.</div>'}</div>
     <h2>${e.id ? 'Modifier' : 'Nouvelle tâche de grand nettoyage'}</h2><form id="cf" class="card stack">
       <div><label>Pizzeria</label><select id="cs">${Object.entries(j.sites).map(([k, v]) => `<option value="${k}" ${e.site === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
       <div><label>Nom</label><input id="ct" value="${esc(e.title)}" placeholder="Ex. Déplacer la saladette et nettoyer derrière" required></div>
       <div><label>Consignes (facultatif)</label><textarea id="ci">${esc(e.info || '')}</textarea></div>
-      <div class="row"><div class="grow"><label>Service</label><select id="cv"><option value="soir" ${e.service === 'soir' ? 'selected' : ''}>Soir</option><option value="midi" ${e.service === 'midi' ? 'selected' : ''}>Midi</option></select></div><div class="grow"><label>Tous les (jours)</label><input id="ce" type="number" min="7" max="90" value="${e.every_days}"></div></div>
+      <div class="row"><div class="grow"><label>Service</label><select id="cv"><option value="soir" ${e.service === 'soir' ? 'selected' : ''}>Soir</option><option value="midi" ${e.service === 'midi' ? 'selected' : ''}>Midi</option></select></div><div class="grow"><label>Jour</label><select id="cw"><option value="0">Au hasard (lun. à jeu.)</option>${['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'].map((d, i) => `<option value="${i + 1}" ${+e.weekday === i + 1 ? 'selected' : ''}>Chaque ${d}</option>`).join('')}</select></div></div>
+      <div><label>Rythme si jour au hasard : tous les (jours)</label><input id="ce" type="number" min="7" max="90" value="${e.every_days}"></div>
       <div><label>Photos obligatoires</label><select id="cp"><option value="0" ${e.photo_req == 0 ? 'selected' : ''}>Facultative</option><option value="1" ${e.photo_req == 1 ? 'selected' : ''}>1 photo</option><option value="2" ${e.photo_req == 2 ? 'selected' : ''}>2 photos (angles différents)</option></select></div>
       <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>`;
   const cx = $('#cx'); if (cx) cx.onclick = () => corvees();
@@ -352,7 +353,7 @@ async function corvees(edit) {
   V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer cette tâche ?')) { await api('chore_del', { body: { id: +b.dataset.del } }); corvees(); } });
   $('#cf').onsubmit = async (ev) => {
     ev.preventDefault();
-    const r = await api('chore_save', { body: { id: e.id, site: $('#cs').value, title: $('#ct').value, info: $('#ci').value, service: $('#cv').value, every_days: +$('#ce').value, photo_req: +$('#cp').value } });
+    const r = await api('chore_save', { body: { id: e.id, site: $('#cs').value, title: $('#ct').value, info: $('#ci').value, service: $('#cv').value, every_days: +$('#ce').value, weekday: +$('#cw').value, photo_req: +$('#cp').value } });
     if (!r.ok) { $('#er').textContent = r.error; return; } corvees();
   };
 }
