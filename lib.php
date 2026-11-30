@@ -353,7 +353,8 @@ function ensure_planning(): void {
   $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
   $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
-  db()->exec("CREATE TABLE IF NOT EXISTS shifts(id $ai, site VARCHAR(10), day VARCHAR(10), t_from VARCHAR(5), t_to VARCHAR(5), user_id INT NULL, name VARCHAR(100), note VARCHAR(200) NULL, created_by VARCHAR(100), created_at VARCHAR(19))$tail");
+  db()->exec("CREATE TABLE IF NOT EXISTS shifts(id $ai, site VARCHAR(10), day VARCHAR(10), t_from VARCHAR(5), t_to VARCHAR(5), user_id INT NULL, name VARCHAR(100), note VARCHAR(200) NULL, created_by VARCHAR(100), created_at VARCHAR(19), changed_at VARCHAR(19) NULL)$tail");
+  if (!setting('shifts_changed_col')) { try { db()->exec('ALTER TABLE shifts ADD COLUMN changed_at VARCHAR(19) NULL'); } catch (Throwable $e) {} set_setting('shifts_changed_col', '1'); }
 }
 function week_monday(?string $d): string {
   $t = ($d && preg_match('~^\d{4}-\d{2}-\d{2}$~', $d)) ? strtotime($d . ' 12:00:00') : false;

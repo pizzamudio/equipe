@@ -179,7 +179,7 @@ switch ($a) {
   case 'planning': {
     need_user(); ensure_planning();
     $from = week_monday($_GET['from'] ?? ''); $to = date('Y-m-d', strtotime($from . ' 12:00:00') + 6 * 86400);
-    $sh = rows('SELECT s.id,s.site,s.day,s.t_from,s.t_to,s.user_id,s.name,s.note,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id WHERE s.day>=? AND s.day<=? ORDER BY s.day,s.t_from,s.id', [$from, $to]);
+    $sh = rows('SELECT s.id,s.site,s.day,s.t_from,s.t_to,s.user_id,s.name,s.note,s.changed_at,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id WHERE s.day>=? AND s.day<=? ORDER BY s.day,s.t_from,s.id', [$from, $to]);
     foreach ($sh as &$x) { if (!empty($x['uname'])) $x['name'] = $x['uname']; unset($x['uname']); } unset($x);
     $out = ['ok' => true, 'from' => $from, 'to' => $to, 'me' => (int)$u['id'], 'shifts' => $sh, 'sites' => $SITES, 'can_edit' => in_array($u['role'], ['admin', 'manager']), 'today' => today()];
     if ($out['can_edit']) $out['people'] = rows('SELECT id,name FROM users WHERE active=1 ORDER BY name');
@@ -196,7 +196,7 @@ switch ($a) {
     if ($name === '' || mb_strlen($name) > 100) fail('Choisis une personne.');
     $note = trim((string)($in['note'] ?? '')); if (mb_strlen($note) > 200) fail('Note trop longue.'); if ($note === '') $note = null;
     $id = (int)($in['id'] ?? 0);
-    if ($id) q('UPDATE shifts SET site=?,day=?,t_from=?,t_to=?,user_id=?,name=?,note=? WHERE id=?', [$site, $day, $f, $t, $uid, $name, $note, $id]);
+    if ($id) q('UPDATE shifts SET site=?,day=?,t_from=?,t_to=?,user_id=?,name=?,note=?,changed_at=? WHERE id=?', [$site, $day, $f, $t, $uid, $name, $note, now(), $id]);
     else q('INSERT INTO shifts(site,day,t_from,t_to,user_id,name,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [$site, $day, $f, $t, $uid, $name, $note, $u['name'], now()]);
     jout(['ok' => true]);
   }

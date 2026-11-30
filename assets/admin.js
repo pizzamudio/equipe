@@ -191,39 +191,99 @@ async function temps(edit) {
 }
 
 // ---------- planning ----------
+const DJ = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const dsh = (s) => { const d = new Date(s + 'T12:00:00'); return DJ[d.getDay()].slice(0, 3) + ' ' + d.getDate(); };
+const hfr = (t) => t.replace(':', 'h');
+const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+const dur = (m) => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
+const recent = (ts) => ts && Date.now() - new Date(ts.replace(' ', 'T')).getTime() < 48 * 3600000;
+// une carte par personne : jours de la semaine, horaires midi / soir, total en dessous
+function planCards(j, o = {}) {
+  const days = [...Array(7)].map((_, i) => addDays(j.from, i));
+  const by = new Map();
+  j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!by.has(k)) by.set(k, { name: x.name, me: x.user_id === j.me && !!x.user_id, shifts: [] }); by.get(k).shifts.push(x); });
+  let people = [...by.values()].sort((a, b) => (b.me - a.me) || a.name.localeCompare(b.name, 'fr'));
+  if (o.mine) people = people.filter((p) => p.me);
+  const multi = Object.keys(j.sites).length > 1;
+  if (!people.length) return '<div class="banner">Aucun service prévu cette semaine.</div>';
+  return people.map((p) => {
+    const tot = p.shifts.reduce((a, x) => a + Math.max(0, mins(x.t_to) - mins(x.t_from)), 0);
+    return `<div class="card stack" style="padding:12px 14px;${p.me ? 'border-color:var(--or)' : ''}">
+      <div class="row"><b class="grow" style="font-size:17px">${esc(p.name)}</b>${p.me ? '<span class="tag o">MOI</span>' : ''}</div>
+      ${days.map((d) => {
+        const l = p.shifts.filter((x) => x.day === d).sort((a, b) => a.t_from.localeCompare(b.t_from));
+        return `<div class="row" style="gap:8px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--bd);${d === j.today ? 'background:rgba(255,255,255,.04)' : ''}"><span style="min-width:54px;font-weight:800;text-transform:capitalize;color:${l.length ? '#fff' : 'var(--mut)'}">${esc(dsh(d))}</span>
+        <div class="grow" style="display:flex;flex-wrap:wrap;gap:6px">${l.map((x) => {
+          const inner = `<b>${x.t_from < '16:00' ? 'Midi' : 'Soir'}</b> ${esc(hfr(x.t_from))} – ${esc(hfr(x.t_to))}${multi ? ` <small class="mut">${esc(x.site.toUpperCase())}</small>` : ''}${recent(x.changed_at) ? ' <span class="tag o">MODIFIÉ</span>' : ''}${x.note ? ` <small class="mut">· ${esc(x.note)}</small>` : ''}`;
+          const cs = 'border:1px solid var(--bd);border-radius:10px;padding:5px 9px;font-size:14px;background:var(--s1);color:#fff';
+          return o.edit ? `<button type="button" data-ed="${x.id}" style="${cs};text-align:left">${inner}</button>` : `<span style="${cs}">${inner}</span>`;
+        }).join('') || '<span class="mut" style="font-size:14px">Repos</span>'}</div></div>`;
+      }).join('')}
+      <div class="row" style="border-top:2px solid var(--bd);padding-top:8px"><b class="grow">Total de la semaine</b><b style="font-size:20px;color:var(--or)">${esc(dur(tot))}</b></div></div>`;
+  }).join('');
+}
 async function planning(edit) {
   const j = await api('planning', { q: { from: PF } });
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   PF = j.from;
   const days = [...Array(7)].map((_, i) => addDays(j.from, i));
-  const e = edit || { id: '', site: Object.keys(j.sites)[0], day: days.includes(j.today) ? j.today : days[0], t_from: '11:00', t_to: '14:30', user_id: '', name: '', note: '' };
   const lab = (a, b) => { const x = a.split('-'), y = b.split('-'); return `${x[2]}/${x[1]} au ${y[2]}/${y[1]}`; };
-  const optDay = e.day && !days.includes(e.day) ? [e.day, ...days] : days;
+  const siteOpts = (cur) => Object.entries(j.sites).map(([k, s]) => `<option value="${esc(k)}" ${cur === k ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+  const peopleOpts = (uid, name) => `<option value="">Choisir…</option>${j.people.map((p) => `<option value="${p.id}" ${String(uid) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="x" ${!uid && name ? 'selected' : ''}>Autre personne (écrire le nom)</option>`;
+  const form = edit
+    ? `<h2>Modifier le service</h2><form id="sf2" class="card stack">
+      <div><label>Jour</label><select id="sd">${(days.includes(edit.day) ? days : [edit.day, ...days]).map((d) => `<option value="${d}" ${edit.day === d ? 'selected' : ''}>${esc(fdate(d))}</option>`).join('')}</select></div>
+      <div><label>Pizzeria</label><select id="ss">${siteOpts(edit.site)}</select></div>
+      <div><label>Personne</label><select id="su">${peopleOpts(edit.user_id, edit.name)}</select></div>
+      <div id="snw" style="${!edit.user_id && edit.name ? '' : 'display:none'}"><label>Nom</label><input id="sn" value="${esc(!edit.user_id ? edit.name : '')}"></div>
+      <div class="row"><div class="grow"><label>Arrivée</label><input id="sa" type="time" value="${esc(edit.t_from)}" required></div><div class="grow"><label>Fin de service</label><input id="sb" type="time" value="${esc(edit.t_to)}" required></div></div>
+      <div><label>Note (facultatif)</label><input id="sno" value="${esc(edit.note || '')}"></div>
+      <div class="err" id="er"></div><div class="row"><button class="btn grow">Enregistrer</button><button type="button" class="btn ghost" id="cx">Annuler</button></div>
+      <button type="button" class="btn ghost" id="dl" style="color:var(--or)">Supprimer ce service</button></form>`
+    : `<h2>Ajouter des horaires</h2><form id="sf2" class="card stack">
+      <div><label>Personne</label><select id="su">${peopleOpts('', '')}</select></div>
+      <div id="snw" style="display:none"><label>Nom</label><input id="sn" placeholder="Ex. Extra, remplaçant…"></div>
+      <div><label>Pizzeria</label><select id="ss">${siteOpts(Object.keys(j.sites)[0])}</select></div>
+      <div><label>Jours (touche pour choisir)</label><div class="tabs" id="sdays" style="padding:0">${days.map((d) => `<button type="button" data-d="${d}">${esc(dsh(d))}</button>`).join('')}</div></div>
+      <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="mc" type="checkbox" checked style="width:24px;min-height:24px"> Midi</label>
+      <div class="row"><div class="grow"><label>Arrivée</label><input id="ma" type="time" value="10:30"></div><div class="grow"><label>Fin de service</label><input id="mb" type="time" value="13:30"></div></div>
+      <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="ec" type="checkbox" checked style="width:24px;min-height:24px"> Soir</label>
+      <div class="row"><div class="grow"><label>Arrivée</label><input id="ea" type="time" value="17:30"></div><div class="grow"><label>Fin de service</label><input id="eb" type="time" value="21:45"></div></div>
+      <div><label>Note (facultatif)</label><input id="sno" placeholder="Ex. ouverture, livraison…"></div>
+      <div class="err" id="er"></div><button class="btn">Ajouter au planning</button></form>`;
   V().innerHTML = `<div class="row"><button class="btn ghost small" id="pp" aria-label="Semaine précédente">‹</button><b class="grow" style="text-align:center">Semaine du ${esc(lab(j.from, j.to))}</b><button class="btn ghost small" id="pn" aria-label="Semaine suivante">›</button></div>
-    <div class="stack" style="margin-top:12px">${days.map((d) => { const l = j.shifts.filter((x) => x.day === d); return `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="text-transform:capitalize">${esc(fdate(d))}</b>${d === j.today ? '<span class="tag y">AUJOURD\'HUI</span>' : ''}</div>
-      ${l.map((x) => `<div class="row" style="gap:10px"><b style="min-width:92px">${esc(x.t_from)}–${esc(x.t_to)}</b><div class="grow">${esc(x.name)}<br><small class="mut">${esc(j.sites[x.site] ? j.sites[x.site].name : '')}${x.note ? ' · ' + esc(x.note) : ''}</small></div><button class="btn ghost small" data-ed="${x.id}">Modifier</button><button class="btn ghost small" data-del="${x.id}" style="color:var(--or)">✕</button></div>`).join('') || '<small class="mut">Rien de prévu</small>'}</div>`; }).join('')}</div>
-    <h2>${e.id ? 'Modifier le service' : 'Ajouter un service'}</h2>
-    <form id="sf2" class="card stack">
-      <div><label>Jour</label><select id="sd">${optDay.map((d) => `<option value="${d}" ${e.day === d ? 'selected' : ''}>${esc(fdate(d))}</option>`).join('')}</select></div>
-      <div><label>Pizzeria</label><select id="ss">${Object.entries(j.sites).map(([k, s]) => `<option value="${esc(k)}" ${e.site === k ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-      <div><label>Personne</label><select id="su"><option value="">Choisir…</option>${j.people.map((p) => `<option value="${p.id}" ${String(e.user_id) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="x" ${!e.user_id && e.name ? 'selected' : ''}>Autre personne (écrire le nom)</option></select></div>
-      <div id="snw" style="${!e.user_id && e.name ? '' : 'display:none'}"><label>Nom</label><input id="sn" value="${esc(!e.user_id ? e.name : '')}" placeholder="Ex. Extra, remplaçant…"></div>
-      <div class="row"><div class="grow"><label>De</label><input id="sa" type="time" value="${esc(e.t_from)}" required></div><div class="grow"><label>À</label><input id="sb" type="time" value="${esc(e.t_to)}" required></div></div>
-      <div><label>Note (facultatif)</label><input id="sno" value="${esc(e.note || '')}" placeholder="Ex. ouverture, livraison…"></div>
-      <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter au planning'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>
+    <p class="mut" style="font-size:13px;margin:8px 0">Touche un horaire pour le modifier ou le supprimer.</p>
+    <div class="stack">${planCards(j, { edit: true })}</div>${form}
     <button class="btn ghost" id="cp" style="margin-top:12px">Copier cette semaine vers la semaine suivante</button><div class="err" id="er2"></div>`;
   $('#pp').onclick = () => { PF = addDays(j.from, -7); planning(); }; $('#pn').onclick = () => { PF = addDays(j.from, 7); planning(); };
-  V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { planning(j.shifts.find((x) => +x.id === +b.dataset.ed)); window.scrollTo(0, document.body.scrollHeight); });
-  V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer ce service du planning ?')) { await api('shift_del', { body: { id: +b.dataset.del } }); planning(); } });
-  const cx = $('#cx'); if (cx) cx.onclick = () => planning();
+  V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { planning(j.shifts.find((x) => +x.id === +b.dataset.ed)); setTimeout(() => $('#sf2').scrollIntoView({ behavior: 'smooth' }), 50); });
   $('#su').onchange = () => { $('#snw').style.display = $('#su').value === 'x' ? '' : 'none'; };
-  $('#cp').onclick = async () => { if (!confirm('Copier tous les services de cette semaine vers la semaine suivante ?')) return; const r = await api('shift_copy', { body: { from: j.from } }); if (!r.ok) { $('#er2').textContent = r.error; return; } PF = addDays(j.from, 7); planning(); };
-  $('#sf2').onsubmit = async (ev) => {
-    ev.preventDefault(); const u = $('#su').value;
-    const r = await api('shift_save', { body: { id: e.id, site: $('#ss').value, day: $('#sd').value, from: $('#sa').value, to: $('#sb').value, user_id: u && u !== 'x' ? +u : 0, name: u === 'x' ? $('#sn').value : '', note: $('#sno').value } });
-    if (!r.ok) { $('#er').textContent = r.error; return; } PF = $('#sd').value; planning();
-  };
+  $('#cp').onclick = async () => { if (!confirm('Copier tous les horaires de cette semaine vers la semaine suivante ?')) return; const r = await api('shift_copy', { body: { from: j.from } }); if (!r.ok) { $('#er2').textContent = r.error; return; } PF = addDays(j.from, 7); planning(); };
+  const who = () => { const u = $('#su').value; return { user_id: u && u !== 'x' ? +u : 0, name: u === 'x' ? $('#sn').value : '' }; };
+  if (edit) {
+    $('#cx').onclick = () => planning();
+    $('#dl').onclick = async () => { if (confirm('Supprimer ce service du planning ?')) { await api('shift_del', { body: { id: +edit.id } }); planning(); } };
+    $('#sf2').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const r = await api('shift_save', { body: { id: edit.id, site: $('#ss').value, day: $('#sd').value, from: $('#sa').value, to: $('#sb').value, note: $('#sno').value, ...who() } });
+      if (!r.ok) { $('#er').textContent = r.error; return; } planning();
+    };
+  } else {
+    $('#sdays').querySelectorAll('button').forEach((b) => b.onclick = () => b.classList.toggle('on'));
+    $('#sf2').onsubmit = async (ev) => {
+      ev.preventDefault(); $('#er').textContent = '';
+      const ds = [...$('#sdays').querySelectorAll('button.on')].map((b) => b.dataset.d);
+      if (!ds.length) { $('#er').textContent = 'Choisis au moins un jour.'; return; }
+      const sl = []; if ($('#mc').checked) sl.push([$('#ma').value, $('#mb').value]); if ($('#ec').checked) sl.push([$('#ea').value, $('#eb').value]);
+      if (!sl.length) { $('#er').textContent = 'Coche Midi et/ou Soir.'; return; }
+      for (const d of ds) for (const [f, t] of sl) {
+        const r = await api('shift_save', { body: { id: '', site: $('#ss').value, day: d, from: f, to: t, note: $('#sno').value, ...who() } });
+        if (!r.ok) { $('#er').textContent = r.error; return; }
+      }
+      planning();
+    };
+  }
 }
 
 // ---------- livraisons ----------
