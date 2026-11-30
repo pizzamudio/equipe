@@ -272,7 +272,7 @@ async function viewTemps() {
       const rem = lc ? 7 * 86400000 - (Date.now() - lc.getTime()) : 0;
       const cdt = (ms) => { const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mn = m % 60; return `${d} j ${h} h ${String(mn).padStart(2, '0')} min`; };
       const fr = (d) => d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      const msg = !lc ? '<span class="tag m">AUCUN CHANGEMENT ENREGISTRÉ</span>' : rem > 0 ? `<span class="tag ${rem <= 2 * 86400000 ? 'r' : 'g'}">${rem <= 2 * 86400000 ? '⚠ ' : '✓ '}Prochain changement dans <span id="cd" data-t="${lc.getTime()}">${cdt(rem)}</span> (7 jours maximum)</span>` : '<span class="tag r">⚠ HUILE À CHANGER MAINTENANT (plus de 7 jours)</span>';
+      const msg = !lc ? '<span class="tag m">AUCUN CHANGEMENT ENREGISTRÉ</span>' : rem > 0 ? `<span class="tag ${rem <= 2 * 86400000 ? 'r' : 'g'}">${rem <= 2 * 86400000 ? '⚠ ' : '✓ '}Dernier délai pour changer l\'huile dans <span id="cd" data-t="${lc.getTime()}">${cdt(rem)}</span> </span>` : '<span class="tag r">⚠ HUILE À CHANGER MAINTENANT (plus de 7 jours)</span>';
       return `<h2>Huile de friture</h2><div class="card stack" id="oil">
       ${locked ? `<div class="banner"><b>✓ Huile propre, parfait !</b><br><small>Changée et friteuse nettoyée le ${esc(fr(lc))} par ${esc(oil.items[0] ? oil.items[0].user_name : '')}.</small></div>` : (lc ? `<div class="mut" style="font-size:14px">Dernier changement : ${esc(fr(lc))}</div>` : '')}
       <div>${msg}</div>
