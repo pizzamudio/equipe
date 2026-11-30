@@ -5,7 +5,7 @@ html,body{margin:0;color:#fff;font-family:'Archivo',system-ui,-apple-system,Sego
 body{background:var(--bg);min-height:100vh;min-height:100dvh}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
-#app{max-width:480px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top, 0px) + 18px) 18px calc(env(safe-area-inset-bottom, 0px) + 20px)}
+#app{max-width:480px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;padding:max(calc(env(safe-area-inset-top, 0px) - 12px), 14px) 18px calc(env(safe-area-inset-bottom, 0px) + 20px)}
 .wide #app{max-width:920px}
 .logo{display:block;height:31px;width:auto}
 .logo.big{height:auto;width:min(86%,340px);margin:6vh auto 4vh;animation:flicker 4s ease-in-out infinite}
