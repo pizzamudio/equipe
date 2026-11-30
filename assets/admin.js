@@ -397,10 +397,12 @@ async function equipe(link, mailed) {
 // ---------- réglages ----------
 const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
 async function reglages() {
-  const j = await api('settings_get');
+  const j = await api('settings_get'); const cu = await api('cron_url');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   V().innerHTML = `${pushHtml()}
+    <h2>Rappels toutes les 15 minutes</h2><div class="card stack"><p class="mut" style="margin:0;font-size:13px">Pour que les alertes partent à l'heure, un service gratuit doit ouvrir ce lien toutes les 15 minutes (par ex. cron-job.org : créer un compte, « Create cronjob », coller le lien, choisir « Every 15 minutes »). Ce lien est secret : ne le partage pas.</p>
+      <input id="cu" readonly value="${esc(cu.url || '')}" style="font-size:12px"><button class="btn ghost small" id="cc" style="align-self:flex-start">Copier le lien</button><small class="mut">${cu.last ? 'Dernier passage : ' + esc(fdate(cu.last.slice(0, 10))) + ' à ' + hm(cu.last) : 'Aucun passage enregistré pour le moment.'}</small></div>
     <h2>Heures d'accès des employés</h2><form id="rf" class="card stack"><p class="mut" style="margin:0;font-size:13px">Format : 10:30-14:00, 17:30-22:30. Laisser vide = fermé.</p>
     ${j.hours.map((d) => `<div class="row"><label style="margin:0;width:92px;flex:none">${d.name}</label><input data-d="${d.day}" value="${esc(d.text)}" placeholder="fermé"></div>`).join('')}
     <div class="row"><label style="margin:0;flex:1">Tolérance après la fin (minutes)</label><input id="gr" inputmode="numeric" value="${j.grace}" style="width:90px"></div>
@@ -411,6 +413,7 @@ async function reglages() {
     <h2>Mise à jour de l'appli</h2><div class="card stack"><p class="mut" style="margin:0;font-size:13px" id="ust">Dernière mise à jour : ${j.last_update || 'jamais'}</p><button class="btn" id="ub">Mettre à jour maintenant</button></div>`;
   $('#sf').onsubmit = async (e) => { e.preventDefault(); $('#sst').textContent = 'Test en cours…'; const r = await api('smtp_set', { body: { user: $('#su').value, pass: $('#sp').value } }); $('#sst').textContent = r.ok ? 'Actif ✓ — un e-mail de test vient de vous être envoyé.' : r.error; if (r.ok) $('#sp').value = ''; };
   $('#ub').onclick = async () => { $('#ub').disabled = true; $('#ust').textContent = 'Mise à jour…'; const r = await api('update_run', { body: {} }); $('#ub').disabled = false; $('#ust').textContent = r.ok ? (r.changed.length ? r.changed.length + ' fichier(s) mis à jour ✓ — recharge la page.' : 'Déjà à jour ✓') : r.error; };
+  $('#cc').onclick = async () => { try { await navigator.clipboard.writeText($('#cu').value); $('#cc').textContent = 'Copié ✓'; } catch (e) { $('#cu').select(); } };
   $('#rf').onsubmit = async (e) => {
     e.preventDefault(); const hours = {}; V().querySelectorAll('[data-d]').forEach((i) => hours[i.dataset.d] = i.value);
     const r = await api('settings_set', { body: { hours, grace: $('#gr').value, deadline_midi: $('#dm').value, deadline_soir: $('#ds').value } });

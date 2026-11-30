@@ -450,6 +450,7 @@ switch ($a) {
     q('DELETE FROM users WHERE id=? AND role<>?', [(int)($in['id'] ?? 0), 'admin']); // les relevés gardent le prénom
     jout(['ok' => true]);
   }
+  case 'cron_url': need_admin(); jout(['ok' => true, 'url' => 'https://' . $_SERVER['HTTP_HOST'] . '/cron.php?key=' . CRON_KEY, 'last' => setting('cron_last', '')]);
   case 'settings_get': {
     need_admin();
     $h = hours(); $lines = [];

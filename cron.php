@@ -62,4 +62,5 @@ if ($n) {
 }
 // Nettoyage des tentatives de connexion
 q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);
+set_setting('cron_last', now());
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n]);
