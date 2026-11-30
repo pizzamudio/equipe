@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const app = $('#app');
 const FLAME = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>';
 const SVCN = { midi: 'Service du midi', soir: 'Service du soir', both: 'Midi et soir' };
-let PW = '', SITES = {}, tab = 'rapports', pend = { alerts: 0, reports: 0 }, tsite = '400';
+let SM = '', IVP = '', IVE = null, PW = '', SITES = {}, tab = 'rapports', pend = { alerts: 0, reports: 0 }, tsite = '400';
 
 async function api(a, o = {}) {
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
@@ -84,7 +84,7 @@ function route() {
   else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['suivi', 'Suivi'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -95,7 +95,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  ({ rapports, alertes, taches, temps, planning, livraisons, equipe, reglages, notifs })[tab]();
+  ({ rapports, alertes, taches, temps, planning, livraisons, messages, suivi, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -281,6 +281,84 @@ async function planning(edit) {
       planning();
     };
   }
+}
+
+// ---------- messages à l'équipe / consignes ----------
+async function messages() {
+  const j = await api('notices_list');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const live = (n) => n.show_banner == 1 && n.active == 1 && (!n.expires_at || n.expires_at > j.now);
+  V().innerHTML = `<h2>Écrire à l'équipe</h2><form id="mf" class="card stack">
+    <div><label>Message</label><textarea id="mb" maxlength="600" placeholder="Ex. Livraison demain à 10h, venez 15 min plus tôt." required></textarea></div>
+    <div><label>Pour</label><select id="mu"><option value="">Toute l'équipe</option>${j.people.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div>
+    <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="mp" type="checkbox" checked style="width:24px;min-height:24px"> Envoyer une notification</label>
+    <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="mc" type="checkbox" checked style="width:24px;min-height:24px"> Afficher en haut de l'appli (consigne)</label>
+    <div id="mdw"><label>Consigne affichée</label><select id="md"><option value="day">Aujourd'hui seulement</option><option value="week">7 jours</option><option value="none">Jusqu'à ce que je la retire</option></select></div>
+    <div class="err" id="er"></div><button class="btn">Envoyer</button></form>
+    <h2>Messages récents</h2><div class="stack">${j.items.map((n) => `<div class="card stack" style="padding:12px 14px"><div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${esc(n.target)}</b>${n.pushed == 1 ? '<span class="tag m">NOTIF</span>' : ''}${live(n) ? '<span class="tag g">AFFICHÉE</span>' : n.show_banner == 1 ? '<span class="tag m">CONSIGNE TERMINÉE</span>' : ''}</div>
+      <div style="white-space:pre-wrap">${esc(n.body)}</div><small class="mut">${esc(fdate(n.created_at.slice(0, 10)))} ${hm(n.created_at)} · ${esc(n.created_by)}</small>
+      ${live(n) ? `<button class="btn ghost small" data-rm="${n.id}" style="align-self:flex-start">Retirer la consigne</button>` : ''}</div>`).join('') || '<div class="banner">Aucun message pour le moment.</div>'}</div>`;
+  $('#mc').onchange = () => { $('#mdw').style.display = $('#mc').checked ? '' : 'none'; };
+  V().querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => { await api('notice_del', { body: { id: +b.dataset.rm } }); messages(); });
+  $('#mf').onsubmit = async (ev) => {
+    ev.preventDefault(); $('#er').textContent = '';
+    const r = await api('notice_send', { body: { body: $('#mb').value, user_id: +$('#mu').value || 0, push: $('#mp').checked, banner: $('#mc').checked, duration: $('#md').value } });
+    if (!r.ok) { $('#er').textContent = r.error; return; } messages();
+  };
+}
+
+// ---------- suivi par employé ----------
+const dmin = (m) => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
+async function suivi() {
+  const j = await api('stats', { q: SM ? { month: SM } : {} });
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  SM = j.month;
+  const [y, m] = j.month.split('-'), lab = new Date(+y, +m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const shift = (n) => { const d = new Date(+y, +m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const us = [...j.users].sort((a, b) => b.tasks - a.tasks || a.name.localeCompare(b.name, 'fr'));
+  const tot = (k) => us.reduce((a, u) => a + u[k], 0);
+  V().innerHTML = `<div class="row"><button class="btn ghost small" id="mp" aria-label="Mois précédent">‹</button><b class="grow" style="text-align:center;text-transform:capitalize">${esc(lab)}</b><button class="btn ghost small" id="mn" aria-label="Mois suivant">›</button></div>
+    <p class="mut" style="font-size:13px;margin:8px 0">Ce que chacun a fait dans l'appli ce mois-ci. Un employé qui ne coche rien sur un service où il travaillait apparaît avec peu d'activité.</p>
+    <div class="banner"><b>Total équipe :</b> ${tot('tasks')} tâches · ${tot('finished')} parts validées · ${tot('temps')} relevés · ${tot('deliveries')} livraisons · ${tot('oil')} huile</div>
+    <div class="stack" style="margin-top:12px">${us.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="font-size:17px">${esc(u.name)}</b>${u.role === 'manager' ? '<span class="tag o">RESPONSABLE</span>' : ''}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:15px">
+        <span><b>${u.days}</b> <span class="mut">jour${u.days > 1 ? 's' : ''} d'activité</span></span><span><b>${u.tasks}</b> <span class="mut">tâche${u.tasks > 1 ? 's' : ''}</span></span>
+        <span><b>${u.finished}</b> <span class="mut">part${u.finished > 1 ? 's' : ''} validée${u.finished > 1 ? 's' : ''}</span></span><span><b>${u.temps}</b> <span class="mut">relevé${u.temps > 1 ? 's' : ''} °C</span></span>
+        <span><b>${u.deliveries}</b> <span class="mut">livraison${u.deliveries > 1 ? 's' : ''}</span></span><span><b>${u.oil}</b> <span class="mut">huile</span></span></div>
+      <small class="mut">Planning : ${u.plan_min ? dmin(u.plan_min) + ' par semaine' : 'aucun horaire enregistré'}</small></div>`).join('') || '<div class="banner">Aucun employé.</div>'}</div>`;
+  $('#mp').onclick = () => { SM = shift(-1); suivi(); }; $('#mn').onclick = () => { SM = shift(1); suivi(); };
+}
+
+// ---------- entretiens (privé) ----------
+const IVK = { entretien: 'ENTRETIEN', positif: 'POINT POSITIF', amelioration: 'À AMÉLIORER', autre: 'NOTE' };
+async function entretiens(edit) {
+  const j = await api('iv_list');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const e = edit || { id: '', user_id: '', name: '', day: j.today, kind: 'entretien', note: '', next_day: '' };
+  const list = j.items.filter((x) => !IVP_ok(x));
+  function IVP_ok(x) { return IVP && String(x.user_id || 'n' + x.name) !== IVP; }
+  const upcoming = j.items.filter((x) => x.next_day && x.next_day >= j.today && !IVP_ok(x)).sort((a, b) => a.next_day.localeCompare(b.next_day));
+  V().innerHTML = `<div class="banner">🔒 <b>Privé :</b> visible uniquement par toi (gérant). Les employés et les responsables n'y ont pas accès.</div>
+    <div style="margin-top:12px"><label>Voir les entretiens de</label><select id="ip"><option value="">Tout le monde</option>${j.people.map((p) => `<option value="${p.id}" ${IVP === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+    ${upcoming.length ? `<h2>À prévoir</h2><div class="stack">${upcoming.map((x) => `<div class="card row" style="padding:10px 14px"><b class="grow">${esc(x.name)}</b><span class="tag y">${esc(fdate(x.next_day))}</span></div>`).join('')}</div>` : ''}
+    <h2>Historique</h2><div class="stack">${list.map((x) => `<div class="card stack" style="padding:12px 14px"><div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${esc(x.name)}</b><span class="tag ${x.kind === 'positif' ? 'g' : x.kind === 'amelioration' ? 'r' : 'm'}">${IVK[x.kind] || 'NOTE'}</span></div>
+      <small class="mut">${esc(fdate(x.day))}${x.next_day ? ' · prochain : ' + esc(fdate(x.next_day)) : ''}</small>
+      <div style="white-space:pre-wrap">${esc(x.note)}</div><div class="row"><button class="btn ghost small" data-ed="${x.id}">Modifier</button><button class="btn ghost small" data-del="${x.id}" style="color:var(--or)">Supprimer</button></div></div>`).join('') || '<div class="banner">Aucune note pour le moment.</div>'}</div>
+    <h2>${e.id ? 'Modifier la note' : 'Nouvelle note'}</h2><form id="ivf" class="card stack">
+      <div><label>Personne</label><select id="iu"><option value="">Choisir…</option>${j.people.map((p) => `<option value="${p.id}" ${String(e.user_id) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+      <div class="row"><div class="grow"><label>Date</label><input id="id" type="date" value="${esc(e.day)}" required></div><div class="grow"><label>Type</label><select id="ik">${Object.entries(IVK).map(([k, v]) => `<option value="${k}" ${e.kind === k ? 'selected' : ''}>${v[0] + v.slice(1).toLowerCase()}</option>`).join('')}</select></div></div>
+      <div><label>Notes</label><textarea id="in" required placeholder="Ce qui a été dit, objectifs, points à suivre…">${esc(e.note)}</textarea></div>
+      <div><label>Prochain entretien (facultatif)</label><input id="ix" type="date" value="${esc(e.next_day || '')}"></div>
+      <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter la note'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>`;
+  $('#ip').onchange = () => { IVP = $('#ip').value; entretiens(); };
+  const cx = $('#cx'); if (cx) cx.onclick = () => entretiens();
+  V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { entretiens(j.items.find((x) => +x.id === +b.dataset.ed)); setTimeout(() => $('#ivf').scrollIntoView({ behavior: 'smooth' }), 50); });
+  V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer cette note ?')) { await api('iv_del', { body: { id: +b.dataset.del } }); entretiens(); } });
+  $('#ivf').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const r = await api('iv_save', { body: { id: e.id, user_id: +$('#iu').value || 0, day: $('#id').value, kind: $('#ik').value, note: $('#in').value, next_day: $('#ix').value } });
+    if (!r.ok) { $('#er').textContent = r.error; return; } entretiens();
+  };
 }
 
 // ---------- livraisons ----------

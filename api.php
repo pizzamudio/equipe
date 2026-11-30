@@ -80,7 +80,7 @@ switch ($a) {
 
   // ---------- employés ----------
   case 'service': {
-    need_staff(); need_site($site); ensure_finish();
+    need_staff(); need_site($site); ensure_finish(); ensure_notices();
     $svc = current_svc();
     $sv = service_row($site, $svc);
     $checks = [];
@@ -89,6 +89,7 @@ switch ($a) {
     jout(['ok' => true, 'svc' => $svc, 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
+          'notices' => rows('SELECT id,body,created_by FROM notices WHERE active=1 AND show_banner=1 AND (user_id IS NULL OR user_id=?) AND (expires_at IS NULL OR expires_at>?) ORDER BY id DESC LIMIT 5', [$u['id'], now()]),
           'me_done' => (bool)row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]),
           'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$sv['id']])]);
   }
@@ -242,6 +243,77 @@ switch ($a) {
     foreach (array_unique(array_map('intval', (array)($in['user_ids'] ?? []))) as $x) notify_planning($x);
     jout(['ok' => true]);
   }
+  // ---------- messages à l'équipe / consignes ----------
+  case 'notice_send': {
+    need_mgr(); ensure_notices();
+    $body = trim((string)($in['body'] ?? '')); if ($body === '' || mb_strlen($body) > 600) fail('Écris un message (600 caractères maximum).');
+    $banner = !empty($in['banner']) && $in['banner'] !== 'false' && $in['banner'] !== '0'; $push = !empty($in['push']) && $in['push'] !== 'false' && $in['push'] !== '0';
+    if (!$banner && !$push) fail('Choisis au moins : notification ou consigne affichée.');
+    $uid = (int)($in['user_id'] ?? 0); $target = 'Toute l\'équipe';
+    if ($uid) { $tu = row('SELECT name FROM users WHERE id=? AND active=1', [$uid]); if (!$tu) fail('Personne introuvable.'); $target = $tu['name']; } else $uid = null;
+    $exp = null; $dur = $in['duration'] ?? 'day';
+    if ($banner) { if ($dur === 'day') $exp = today() . ' 23:59:59'; elseif ($dur === 'week') $exp = date('Y-m-d H:i:s', time() + 7 * 86400); }
+    q('INSERT INTO notices(body,user_id,target,show_banner,pushed,expires_at,active,created_by,created_at) VALUES(?,?,?,?,?,?,1,?,?)', [$body, $uid, $target, $banner ? 1 : 0, $push ? 1 : 0, $exp, $u['name'], now()]);
+    if ($push) {
+      $txt = mb_strlen($body) > 140 ? mb_substr($body, 0, 137) . '…' : $body;
+      if ($uid) push_user((int)$uid, '📣 Pizza Mudio', $txt, '/');
+      else { push_roles(['staff'], '📣 Pizza Mudio', $txt, '/', 'latest_push_staff'); push_roles(['manager'], '📣 Pizza Mudio', $txt, '/', 'latest_push_mgr'); }
+    }
+    jout(['ok' => true]);
+  }
+  case 'notices_list': {
+    need_mgr(); ensure_notices();
+    jout(['ok' => true, 'items' => rows('SELECT id,body,target,show_banner,pushed,expires_at,active,created_by,created_at FROM notices ORDER BY id DESC LIMIT 30'), 'people' => rows("SELECT id,name FROM users WHERE active=1 AND role<>'admin' ORDER BY name"), 'now' => now()]);
+  }
+  case 'notice_del': need_mgr(); ensure_notices(); q('UPDATE notices SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+
+  // ---------- suivi par employé (gérant) ----------
+  case 'stats': {
+    need_admin(); ensure_oil(); ensure_recep(); ensure_finish(); ensure_planning();
+    $m = (string)($_GET['month'] ?? date('Y-m')); if (!preg_match('~^\d{4}-\d{2}$~', $m)) $m = date('Y-m');
+    $from = $m . '-01 00:00:00'; $to = date('Y-m-d', strtotime($m . '-01 12:00:00 +1 month')) . ' 00:00:00';
+    $cnt = function (string $sql) use ($from, $to) { $o = []; foreach (rows($sql, [$from, $to]) as $r) $o[(int)$r['user_id']] = (int)$r['c']; return $o; };
+    $tasks = $cnt('SELECT user_id, COUNT(*) c FROM checks WHERE done_at>=? AND done_at<? GROUP BY user_id');
+    $fin = $cnt('SELECT user_id, COUNT(*) c FROM service_done WHERE done_at>=? AND done_at<? GROUP BY user_id');
+    $tmp = $cnt('SELECT user_id, COUNT(*) c FROM temps WHERE created_at>=? AND created_at<? GROUP BY user_id');
+    $rec = $cnt('SELECT user_id, COUNT(*) c FROM receptions WHERE created_at>=? AND created_at<? GROUP BY user_id');
+    $oil = $cnt('SELECT user_id, COUNT(*) c FROM oil_log WHERE created_at>=? AND created_at<? GROUP BY user_id');
+    $days = [];
+    foreach (['SELECT user_id, substr(done_at,1,10) d FROM checks WHERE done_at>=? AND done_at<? GROUP BY user_id, d', 'SELECT user_id, substr(done_at,1,10) d FROM service_done WHERE done_at>=? AND done_at<? GROUP BY user_id, d',
+              'SELECT user_id, substr(created_at,1,10) d FROM temps WHERE created_at>=? AND created_at<? GROUP BY user_id, d', 'SELECT user_id, substr(created_at,1,10) d FROM receptions WHERE created_at>=? AND created_at<? GROUP BY user_id, d'] as $sql)
+      foreach (rows($sql, [$from, $to]) as $r) $days[(int)$r['user_id']][$r['d']] = 1;
+    $plan = [];
+    foreach (rows('SELECT user_id,t_from,t_to FROM shifts WHERE user_id IS NOT NULL') as $r)
+      $plan[(int)$r['user_id']] = ($plan[(int)$r['user_id']] ?? 0) + max(0, (int)substr($r['t_to'], 0, 2) * 60 + (int)substr($r['t_to'], 3, 2) - (int)substr($r['t_from'], 0, 2) * 60 - (int)substr($r['t_from'], 3, 2));
+    $out = [];
+    foreach (rows("SELECT id,name,role FROM users WHERE active=1 AND role<>'admin' ORDER BY name") as $r) {
+      $i = (int)$r['id'];
+      $out[] = ['id' => $i, 'name' => $r['name'], 'role' => $r['role'], 'tasks' => $tasks[$i] ?? 0, 'finished' => $fin[$i] ?? 0, 'temps' => $tmp[$i] ?? 0, 'deliveries' => $rec[$i] ?? 0, 'oil' => $oil[$i] ?? 0, 'days' => count($days[$i] ?? []), 'plan_min' => $plan[$i] ?? 0];
+    }
+    jout(['ok' => true, 'month' => $m, 'users' => $out]);
+  }
+
+  // ---------- entretiens (gérant uniquement, privé) ----------
+  case 'iv_list': {
+    need_admin(); ensure_interviews();
+    jout(['ok' => true, 'items' => rows('SELECT * FROM interviews ORDER BY day DESC, id DESC LIMIT 300'), 'people' => rows("SELECT id,name FROM users WHERE active=1 AND role<>'admin' ORDER BY name"), 'today' => today()]);
+  }
+  case 'iv_save': {
+    need_admin(); ensure_interviews();
+    $uid = (int)($in['user_id'] ?? 0); $name = trim((string)($in['name'] ?? ''));
+    if ($uid) { $tu = row('SELECT name FROM users WHERE id=?', [$uid]); if (!$tu) fail('Personne introuvable.'); $name = $tu['name']; } else $uid = null;
+    if ($name === '') fail('Choisis une personne.');
+    $day = (string)($in['day'] ?? ''); if (!preg_match('~^\d{4}-\d{2}-\d{2}$~', $day)) fail('Date invalide.');
+    $next = trim((string)($in['next_day'] ?? '')); if ($next !== '' && !preg_match('~^\d{4}-\d{2}-\d{2}$~', $next)) fail('Date du prochain entretien invalide.'); if ($next === '') $next = null;
+    $kind = in_array($in['kind'] ?? '', ['entretien', 'positif', 'amelioration', 'autre'], true) ? $in['kind'] : 'entretien';
+    $note = trim((string)($in['note'] ?? '')); if ($note === '') fail('Écris une note.'); if (mb_strlen($note) > 4000) fail('Note trop longue.');
+    $id = (int)($in['id'] ?? 0);
+    if ($id) q('UPDATE interviews SET user_id=?,name=?,day=?,kind=?,note=?,next_day=? WHERE id=?', [$uid, $name, $day, $kind, $note, $next, $id]);
+    else q('INSERT INTO interviews(user_id,name,day,kind,note,next_day,created_at) VALUES(?,?,?,?,?,?,?)', [$uid, $name, $day, $kind, $note, $next, now()]);
+    jout(['ok' => true]);
+  }
+  case 'iv_del': need_admin(); ensure_interviews(); q('DELETE FROM interviews WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+
   case 'oil_info': {
     need_staff(); need_site($site); ensure_oil();
     $items = rows('SELECT kind,user_name,created_at FROM oil_log WHERE site=? ORDER BY id DESC LIMIT 5', [$site]);

@@ -121,6 +121,20 @@ function service_row(string $site, string $svc, bool $create = true): ?array {
   }
   return $r;
 }
+function ensure_notices(): void {
+  static $done = false; if ($done) return; $done = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS notices(id $ai, body VARCHAR(600), user_id INT NULL, target VARCHAR(100), show_banner TINYINT DEFAULT 0, pushed TINYINT DEFAULT 0, expires_at VARCHAR(19) NULL, active TINYINT DEFAULT 1, created_by VARCHAR(100), created_at VARCHAR(19))$tail");
+}
+function ensure_interviews(): void {
+  static $done = false; if ($done) return; $done = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS interviews(id $ai, user_id INT NULL, name VARCHAR(100), day VARCHAR(10), kind VARCHAR(20), note TEXT, next_day VARCHAR(10) NULL, created_at VARCHAR(19))$tail");
+}
 function ensure_finish(): void {
   static $done = false; if ($done) return; $done = true;
   $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';

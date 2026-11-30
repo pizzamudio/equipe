@@ -189,6 +189,7 @@ function renderService() {
     <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
     ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">🌡️ Relevés de températures : à faire dès le début du service</b><br>Il manque : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
+    ${(D.notices || []).map((n) => `<div class="banner" style="border-color:var(--gold);margin-bottom:10px"><b style="color:var(--gold)">📣 Consigne</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span></div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
     <div class="stack" style="margin-top:10px">${D.tasks.map((t, i) => `
       <div class="task ${t.done ? 'done' : ''}">
@@ -482,7 +483,7 @@ async function demoApi(a, o = {}) {
   const err = (error, code) => ({ ok: false, error, code });
   const miss = () => DM.equips.filter((e) => !e.last).map((e) => e.name);
   switch (a) {
-    case 'service': return { ok: true, svc: 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
+    case 'service': return { ok: true, svc: 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
     case 'check': {
       if (DM.closed) return err('Service déjà clôturé.');
       const t = DM.tasks.find((x) => x.id === +g('task_id')); if (!t) return err('Tâche introuvable.');
