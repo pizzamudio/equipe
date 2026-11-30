@@ -74,8 +74,9 @@ function login() {
   app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg"><div class="eyebrow">${FLAME}<span>Gestion</span></div><h1>Accès <em>gérant</em></h1>
     <form id="f" class="stack" style="margin-top:22px"><div><label>E-mail</label><input id="em" type="email" autocomplete="username" required></div>
     <div><label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div>
-    <label class="chk"><input type="checkbox" id="rm" checked> Rester connecté</label><div class="err" id="er"></div><button class="btn full">Se connecter</button></form></div>`;
-  $('#f').onsubmit = async (e) => { e.preventDefault(); const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value, remember: $('#rm').checked ? 1 : 0 } }); if (!j.ok) { $('#er').textContent = j.error; return; } boot(); };
+    <label class="chk"><input type="checkbox" id="rm" checked> Rester connecté</label><label class="chk"><input type="checkbox" id="se" checked> Se souvenir de mon e-mail</label><div class="err" id="er"></div><button class="btn full">Se connecter</button></form></div>`;
+  try { const m = localStorage.getItem('pm_email'); if (m) { $('#em').value = m; $('#pw').focus(); } } catch (e) {}
+  $('#f').onsubmit = async (e) => { e.preventDefault(); const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value, remember: $('#rm').checked ? 1 : 0 } }); try { if ($('#se').checked) localStorage.setItem('pm_email', $('#em').value.trim()); else localStorage.removeItem('pm_email'); } catch (e) {} if (!j.ok) { $('#er').textContent = j.error; return; } boot(); };
 }
 async function refreshPending() { const p = await api('pending'); if (p.ok) { pend = p; const t = $('#tabs'); if (t) renderTabs(); } }
 function route() {

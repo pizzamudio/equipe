@@ -98,15 +98,16 @@ function viewLogin(msg = '') {
     <form id="f" class="stack" style="margin-top:22px" autocomplete="on">
       <div><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" inputmode="email" required></div>
       <div><label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div>
-      <label class="chk"><input type="checkbox" id="rm" checked> Rester connecté</label>
+      <label class="chk"><input type="checkbox" id="rm" checked> Rester connecté</label><label class="chk"><input type="checkbox" id="se" checked> Se souvenir de mon e-mail</label>
       <div class="err" id="er">${esc(msg)}</div>
       <button class="btn full" id="go">Se connecter</button>
     </form>
     <p class="mut" style="text-align:center;font-size:13px">Accès sur invitation du gérant uniquement.</p>
     ${/FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent) ? '<div class="banner"><b>Astuce :</b> tu es dans le navigateur de Messenger. Ouvre le site dans Chrome ou Safari (menu ⋮ puis « Ouvrir dans le navigateur ») pour rester connecté.</div>' : ''}</div>`;
+  try { const m = localStorage.getItem('pm_email'); if (m) { $('#em').value = m; $('#pw').focus(); } } catch (e) {}
   $('#f').onsubmit = async (e) => {
     e.preventDefault(); $('#go').disabled = true;
-    const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value, remember: $('#rm').checked ? 1 : 0 } });
+    const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value, remember: $('#rm').checked ? 1 : 0 } }); try { if ($('#se').checked) localStorage.setItem('pm_email', $('#em').value.trim()); else localStorage.removeItem('pm_email'); } catch (e) {}
     $('#go').disabled = false;
     if (!j.ok) { $('#er').textContent = j.error + (j.hours ? ' ' + j.hours : ''); return; }
     const chk = await api('state');
