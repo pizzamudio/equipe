@@ -176,17 +176,24 @@ function ensure_chores(): void {
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS chores(id $ai, site VARCHAR(10), title VARCHAR(200), info TEXT NULL, service VARCHAR(10) DEFAULT 'soir', photo_req TINYINT DEFAULT 0, every_days INT DEFAULT 14, next_day VARCHAR(10) NULL, last_done VARCHAR(10) NULL, notified_day VARCHAR(10) NULL, active TINYINT DEFAULT 1)$tail");
 }
-// Tire au hasard un jour du lundi au jeudi entre $from et $to jours à partir d'aujourd'hui
-function chore_pick(int $from, int $to): string {
+// Tire au hasard un jour du lundi au jeudi (de $from à $to jours d'aujourd'hui), en évitant si possible
+// un jour déjà pris par une autre corvée de la même pizzeria
+function chore_days(int $from, int $to): array {
   $c = [];
   for ($i = $from; $i <= $to; $i++) { $t = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $t) <= 4) $c[] = date('Y-m-d', $t); }
+  return $c;
+}
+function chore_pick(int $from, int $to, string $site = '', int $skipId = 0): string {
+  $c = chore_days($from, $to);
+  if ($site !== '') {
+    $taken = array_column(rows('SELECT next_day FROM chores WHERE site=? AND active=1 AND id<>? AND next_day IS NOT NULL', [$site, $skipId]), 'next_day');
+    $free = array_values(array_diff($c, $taken)); if ($free) $c = $free;
+  }
   return $c[array_rand($c)];
 }
 function chore_next_after_done(array $c): string {
   $e = max(7, (int)$c['every_days']);
-  $cand = [];
-  for ($i = $e; $i <= $e + 6; $i++) { $t = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $t) <= 4) $cand[] = date('Y-m-d', $t); }
-  return $cand[array_rand($cand)];
+  return chore_pick($e, $e + 6, (string)$c['site'], (int)$c['id']);
 }
 
 // ---------- photos ----------

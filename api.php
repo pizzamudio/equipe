@@ -345,10 +345,10 @@ switch ($a) {
     $info = trim((string)($in['info'] ?? '')); $svc = ($in['service'] ?? '') === 'midi' ? 'midi' : 'soir';
     $pr = max(0, min(2, (int)($in['photo_req'] ?? 0))); $ev = max(7, min(90, (int)($in['every_days'] ?? 14)));
     if (!empty($in['id'])) q('UPDATE chores SET site=?,title=?,info=?,service=?,photo_req=?,every_days=? WHERE id=?', [$site, $title, $info, $svc, $pr, $ev, (int)$in['id']]);
-    else q('INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,active) VALUES(?,?,?,?,?,?,?,1)', [$site, $title, $info, $svc, $pr, $ev, chore_pick(1, 7)]);
+    else q('INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,active) VALUES(?,?,?,?,?,?,?,1)', [$site, $title, $info, $svc, $pr, $ev, chore_pick(1, 7, $site)]);
     jout(['ok' => true]);
   }
-  case 'chore_reroll': need_admin(); ensure_chores(); q('UPDATE chores SET next_day=?, notified_day=NULL WHERE id=?', [chore_pick(1, 7), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'chore_reroll': need_admin(); ensure_chores(); $cid = (int)($in['id'] ?? 0); $cr = row('SELECT site FROM chores WHERE id=?', [$cid]); q('UPDATE chores SET next_day=?, notified_day=NULL WHERE id=?', [chore_pick(1, 7, $cr['site'] ?? '', $cid), $cid]); jout(['ok' => true]);
   case 'chore_del': need_admin(); ensure_chores(); q('UPDATE chores SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
 
   case 'oil_info': {
