@@ -3,3 +3,8 @@ DirectoryIndex index.html
 <FilesMatch "^(config|lib)\.php$">
   Require all denied
 </FilesMatch>
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|js|css|webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
