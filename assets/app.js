@@ -13,6 +13,7 @@ let D = null; // données du service en cours
 let busy = false;
 
 async function api(a, o = {}) {
+  if (st.demo && !['state', 'login', 'logout'].includes(a)) return demoApi(a, o);
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
   const init = { credentials: 'same-origin', headers: { 'X-EQ': '1' } };
   if (o.body) {
@@ -136,11 +137,11 @@ function viewClosed(hours) {
     <h1>Reviens à l'heure du <em>service</em></h1>
     <p class="mut">L'application n'est ouverte que pendant les heures de service.</p>
     <div class="banner">${esc(hours || st.hours)}</div>
-    <div class="stack" style="margin-top:18px"><button class="btn" id="pl">Voir mon planning</button><button class="btn ghost" id="re">Réessayer</button><button class="btn ghost" id="lo">Me déconnecter</button></div></div>`;
-  $('#re').onclick = init; $('#lo').onclick = logout; $('#pl').onclick = () => viewPlanning();
+    <div class="stack" style="margin-top:18px"><button class="btn" id="pl">Voir mon planning</button><button class="btn ghost" id="td">🧪 Mode essai : tester l'appli</button><button class="btn ghost" id="re">Réessayer</button><button class="btn ghost" id="lo">Me déconnecter</button></div></div>`;
+  $('#re').onclick = init; $('#lo').onclick = logout; $('#pl').onclick = () => viewPlanning(); $('#td').onclick = startDemo;
   if (st.tour) showTour();
 }
-async function logout() { stopPoll(); await api('logout', { body: {} }); st.user = null; viewLogin(); }
+async function logout() { if (st.demo) return exitDemo(); stopPoll(); await api('logout', { body: {} }); st.user = null; viewLogin(); }
 
 // ---------- choix de la pizzeria ----------
 function viewSites() {
@@ -151,8 +152,8 @@ function viewSites() {
     <div class="stack" style="margin-top:22px">${Object.entries(st.sites).map(([k, s]) => `<button class="site" data-k="${esc(k)}"><b>${esc(s.name)}</b><span>${esc(s.place)}</span></button>`).join('')}</div>
     <p class="mut" style="font-size:13px">Tu pourras changer de pizzeria à tout moment.</p>
     ${st.user.role === 'admin' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Ouvrir la gestion</a>' : st.user.role === 'manager' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Vérifier les fins de service</a>' : ''}
-    <div class="spacer"></div><button class="btn ghost small" id="tr">Revoir le tutoriel</button><button class="btn ghost small" id="lo">Me déconnecter</button></div>`;
-  $('#tr').onclick = () => showTour(true);
+    <div class="spacer"></div><button class="btn ghost small" id="td">🧪 Mode essai : je teste l'appli</button><button class="btn ghost small" id="tr">Revoir le tutoriel</button><button class="btn ghost small" id="lo">Me déconnecter</button></div>`;
+  $('#tr').onclick = () => showTour(true); $('#td').onclick = startDemo;
   app.querySelectorAll('.site').forEach((b) => b.onclick = () => { st.site = b.dataset.k; localStorage.setItem('site', st.site); viewService(); });
   $('#lo').onclick = logout;
 }
@@ -452,12 +453,88 @@ function showTour(replay) {
     o.innerHTML = `<div class="row"><span class="mut" style="font-size:13px;font-weight:800">${i + 1} / ${sl.length}</span><span class="grow"></span>${last ? '' : '<button class="btn ghost small" id="ts">Passer</button>'}</div>
       <div class="sl" key="${i}"><div class="em">${em}</div><h1 style="font-size:30px">${t}</h1><p>${tx}</p></div>
       <div class="dots">${sl.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+      ${last ? '<button class="btn ghost" id="tdemo" style="margin-bottom:10px">🧪 Essayer en mode test</button>' : ''}
       <div class="row">${i ? '<button class="btn ghost" id="tb" style="flex:0 0 auto">Retour</button>' : ''}<button class="btn grow" id="tn">${last ? 'Let\'s go 🚀' : 'Suivant'}</button></div>${last ? [...Array(22)].map((_, k) => `<span class="cf" style="left:${(k * 47) % 100}%;animation-delay:${(k % 8) * 0.22}s;animation-duration:${2.6 + (k % 5) * 0.5}s">${['🍕', '🔥', '🎉', '⭐', '🍅', '🧀'][k % 6]}</span>`).join('') : ''}`;
     $('#tn').onclick = () => { if (last) end(); else { i++; draw(); } };
     const tb = $('#tb'); if (tb) tb.onclick = () => { i--; draw(); };
     const ts = $('#ts'); if (ts) ts.onclick = end;
+    const td = $('#tdemo'); if (td) td.onclick = async () => { await end(); startDemo(); };
   };
   draw();
+}
+// ---------- mode essai (rien n'est enregistré) ----------
+const nowS = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+let DM = null;
+function demoReset() {
+  const T = (id, title, photo_req, info) => ({ id, title, info: info || '', photo_req, done: false, by: null, has_photo: false });
+  DM = { closed: false, tasks: [T(1, 'Nettoyer le plan de travail', false), T(2, 'Dégraisser la hotte', true, 'Exemple : cette tâche demande une photo.'), T(3, 'Vider et laver les poubelles', true), T(4, 'Balayer et laver le sol', false), T(5, 'Plonge (vaisselle + dessous plonge)', false), T(6, 'Ranger la réserve', false)],
+    equips: [{ id: 1, name: 'Frigo 1', tmin: 0, tmax: 4, last: null }, { id: 2, name: 'Congélateur', tmin: -25, tmax: -18, last: null }, { id: 3, name: 'Chambre froide', tmin: 0, tmax: 4, last: null }],
+    recep: [], oil: null, oilItems: [] };
+}
+async function demoApi(a, o = {}) {
+  const fd = o.body instanceof FormData ? o.body : null, g = (k) => (fd ? fd.get(k) : (o.body || {})[k]);
+  const err = (error, code) => ({ ok: false, error, code });
+  const miss = () => DM.equips.filter((e) => !e.last).map((e) => e.name);
+  switch (a) {
+    case 'service': return { ok: true, svc: 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length };
+    case 'check': {
+      if (DM.closed) return err('Service déjà clôturé.');
+      const t = DM.tasks.find((x) => x.id === +g('task_id')); if (!t) return err('Tâche introuvable.');
+      if (g('done') === '1') {
+        if (t.photo_req && !(fd && fd.get('photo'))) return err('Une photo est obligatoire pour cette tâche.', 'photo_required');
+        t.done = true; t.by = st.user.name; t.has_photo = !!(fd && fd.get('photo'));
+      } else { t.done = false; t.by = null; t.has_photo = false; }
+      return { ok: true };
+    }
+    case 'close': {
+      if (DM.tasks.some((t) => !t.done)) return err('Il reste des tâches à cocher.');
+      if (miss().length) return { ok: false, error: 'Relevés de températures obligatoires avant la fin de service : ' + miss().join(', ') + '.', code: 'temps_required' };
+      DM.closed = true; return { ok: true };
+    }
+    case 'temps': return { ok: true, equips: DM.equips };
+    case 'temp_save': {
+      const e = DM.equips.find((x) => x.id === +g('equip_id')); if (!e) return err('Appareil introuvable.');
+      const v = parseFloat(String(g('val')).replace(',', '.')); if (isNaN(v) || v < -60 || v > 100) return err('Température invalide.');
+      const ok = v >= e.tmin && v <= e.tmax;
+      if (!ok && !String(g('action') || '').trim()) return err('Choisissez l\'action corrective.', 'action_required');
+      e.last = { val: v, ok, at: nowS().slice(11, 16) }; return { ok: true, in_range: ok };
+    }
+    case 'oil_info': return { ok: true, items: DM.oilItems.slice(0, 5), last_change: DM.oil, last_clean: null, labels: { change: 'Huile changée et friteuse nettoyée' } };
+    case 'oil_save': {
+      if (!(fd && fd.get('photo'))) return err('La photo est obligatoire.');
+      DM.oil = nowS(); DM.oilItems.unshift({ kind: 'change', user_name: st.user.name, created_at: DM.oil }); return { ok: true };
+    }
+    case 'recep_today': return { ok: true, items: DM.recep };
+    case 'recep_save': {
+      if (!String(g('supplier') || '').trim()) return err('Indique le fournisseur.');
+      if (!(fd && fd.getAll('photos[]').length)) return err('Photographie le bon de livraison.');
+      DM.recep.unshift({ id: Date.now(), supplier: g('supplier'), kind: 'sec', temp: null, ok: 1, user_name: st.user.name, created_at: nowS() }); return { ok: true };
+    }
+    case 'planning': {
+      const sh = []; let id = 1;
+      for (let d = 1; d <= 6; d++) {
+        sh.push({ id: id++, site: st.site, day: String(d), t_from: '10:30', t_to: '13:30', user_id: 999, name: st.user.name, note: null, changed_at: null });
+        sh.push({ id: id++, site: st.site, day: String(d), t_from: '17:30', t_to: d === 6 ? '22:00' : '21:45', user_id: 999, name: st.user.name, note: null, changed_at: d === 3 ? nowS() : null });
+      }
+      return { ok: true, me: 999, shifts: sh, sites: st.sites, can_edit: false, today: new Date().getDay() || 7 };
+    }
+    default: return { ok: true };
+  }
+}
+function startDemo() {
+  stopPoll(); demoReset(); st.demo = true; st._acc = st.access; st.access = true; st.tgo = '';
+  if (!st.sites[st.site]) st.site = Object.keys(st.sites)[0];
+  const b = document.createElement('div'); b.id = 'demo';
+  b.innerHTML = '<span>🧪 <b>MODE ESSAI</b> : rien n\'est enregistré, teste tout !</span><button id="dx">Quitter l\'essai</button>';
+  document.body.appendChild(b); document.body.classList.add('demo');
+  $('#dx').onclick = exitDemo;
+  viewService();
+}
+function exitDemo() {
+  stopPoll(); st.demo = false; st.access = st._acc; DM = null; D = null;
+  const b = document.getElementById('demo'); if (b) b.remove(); document.body.classList.remove('demo');
+  document.querySelectorAll('.over,.sheet').forEach((x) => x.remove());
+  init();
 }
 window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -111,3 +111,7 @@ label{font-size:11px;font-weight:700;letter-spacing:1.3px;color:var(--mut);text-
 @keyframes wob{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-4px)}}
 @keyframes slidein{0%{transform:translateX(26px);opacity:0}100%{transform:none;opacity:1}}
 @keyframes fall{0%{transform:translateY(0) rotate(0);opacity:1}100%{transform:translateY(112vh) rotate(360deg);opacity:.9}}
+
+body.demo{padding-top:46px}
+#demo{position:fixed;top:0;left:0;right:0;z-index:35;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;background:var(--gold);color:#191517;font-size:13px}
+#demo button{border:0;border-radius:999px;background:#191517;color:#fff;font-weight:800;font-size:12px;padding:8px 12px;white-space:nowrap}
