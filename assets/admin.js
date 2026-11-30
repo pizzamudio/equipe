@@ -85,7 +85,7 @@ function route() {
   else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -96,7 +96,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  ({ rapports, alertes, taches, temps, planning, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  ({ rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -126,7 +126,7 @@ async function reportDetail(id) {
     ${Object.entries(by).map(([n, cs]) => `<div class="person">${esc(n)}</div><div class="stack">${cs.map((c) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow">${esc(c.task_title)}</b><span class="mut" style="font-size:13px">${hm(c.done_at)}</span></div>
       ${c.photo ? `<div class="thumbs">${c.photo.split(',').map((f) => `<img src="api.php?a=photo&f=${encodeURIComponent(f)}" alt="Photo ${esc(c.task_title)}" loading="lazy">`).join('')}</div>` : ''}</div>`).join('')}</div>`).join('')}
     ${(j.finishers || []).length ? `<div class="banner" style="margin-top:14px"><b>Ont validé leur part :</b> ${j.finishers.map((f) => esc(f.name) + ' (' + hm(f.done_at) + ')').join(' · ')}</div>` : ''}
-    ${j.temps.length ? `<h2>Températures du jour</h2><div class="stack">${j.temps.map((t) => `<div class="card row" style="padding:12px 14px"><b class="grow">${esc(t.equip_name)}</b><span class="tag ${t.ok == 1 ? 'g' : 'o'}">${t.val}°C</span><span class="mut" style="font-size:12px">${hm(t.created_at)} · ${esc(t.user_name)}</span></div>${t.ok == 1 ? '' : `<div class="banner">Action : ${esc(t.action)}</div>`}`).join('')}</div>` : ''}
+    ${j.temps.length ? `<h2>Températures du jour</h2><div class="stack">${j.temps.map((t) => `<div class="card row" style="padding:12px 14px"><b class="grow">${esc(t.equip_name)}</b><span class="tag ${t.ok == 1 ? 'g' : 'o'}">${t.val}°C</span><span style="font-size:13px;text-align:right;line-height:1.25"><b>${esc(t.user_name)}</b><br><span class="mut">${hm(t.created_at)}</span></span></div>${t.ok == 1 ? '' : `<div class="banner">Action : ${esc(t.action)}</div>`}`).join('')}</div>` : ''}
     ${s.reviewed == 1 && s.reviewed_by ? `<div class="banner" style="margin-top:20px">Vérifié par <b>${esc(s.reviewed_by)}</b>${s.reviewed_at ? ' à ' + hm(s.reviewed_at) : ''}</div>` : ''}
     ${s.closed_at && s.reviewed != 1 ? '<button class="btn full ok" id="rv" style="margin-top:20px">Marquer comme vérifié</button>' : ''}`;
   $('#back').onclick = () => { history.replaceState(null, '', location.pathname); shell(); };
@@ -307,6 +307,20 @@ async function messages() {
     const r = await api('notice_send', { body: { body: $('#mb').value, user_id: +$('#mu').value || 0, push: $('#mp').checked, banner: $('#mc').checked, duration: $('#md').value } });
     if (!r.ok) { $('#er').textContent = r.error; return; } messages();
   };
+}
+
+// ---------- relevés de températures (qui les a faits) ----------
+let RDAY = '';
+async function releves() {
+  const j = await api('temps_log', { q: RDAY ? { day: RDAY } : {} });
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  RDAY = j.day;
+  const shift = (n) => { const d = new Date(j.day + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const lab = new Date(j.day + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  V().innerHTML = `<div class="row"><button class="btn ghost small" id="rp" aria-label="Jour précédent">‹</button><b class="grow" style="text-align:center;text-transform:capitalize">${esc(lab)}</b><button class="btn ghost small" id="rn" aria-label="Jour suivant" ${j.day >= j.today ? 'disabled' : ''}>›</button></div>
+    ${Object.entries(j.sites).map(([k, s]) => { const l = j.items.filter((x) => x.site === k); return `<h2>${esc(s.name)}</h2><div class="stack">${l.map((t) => `<div class="card stack" style="padding:10px 14px"><div class="row"><b class="grow">${esc(t.equip_name)}</b><span class="tag ${t.ok == 1 ? 'g' : 'o'}">${t.val}°C</span></div>
+      <small class="mut">Limites ${t.tmin} à ${t.tmax} °C</small><div>👤 Relevé par <b>${esc(t.user_name)}</b> à ${hm(t.created_at)}</div>${t.ok == 1 ? '' : `<div class="banner" style="border-color:var(--bad)">Hors limites. Action : ${esc(t.action || '—')}</div>`}</div>`).join('') || '<div class="banner">Aucun relevé ce jour-là.</div>'}</div>`; }).join('')}`;
+  $('#rp').onclick = () => { RDAY = shift(-1); releves(); }; $('#rn').onclick = () => { RDAY = shift(1); releves(); };
 }
 
 // ---------- signalements : matériel à réparer et incidents ----------

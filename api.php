@@ -503,6 +503,10 @@ switch ($a) {
     ensure_finish();
     jout(['ok' => true, 'service' => $s, 'checks' => $checks, 'temps' => $temps, 'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$s['id']])]);
   }
+  case 'temps_log': {
+    need_mgr(); $day = (string)($_GET['day'] ?? today()); if (!preg_match('~^\d{4}-\d{2}-\d{2}$~', $day)) $day = today();
+    jout(['ok' => true, 'day' => $day, 'today' => today(), 'sites' => $SITES, 'items' => rows('SELECT id,site,equip_name,val,tmin,tmax,ok,action,user_name,created_at FROM temps WHERE day=? ORDER BY site, created_at', [$day])]);
+  }
   case 'review': need_mgr(); ensure_review_cols(); q('UPDATE services SET reviewed=1, reviewed_by=?, reviewed_at=? WHERE id=?', [$u['name'], now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'photo': {
     need_mgr();
