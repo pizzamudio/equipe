@@ -8,6 +8,7 @@ if ($isPost && !$in && str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) $in
 $u = me();
 $site = $in['site'] ?? ($_GET['site'] ?? '');
 function need_site(string $s): void { global $SITES; if (!isset($SITES[$s])) fail('Pizzeria inconnue'); }
+function need_user(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); }
 function need_mgr(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); if (!in_array($u['role'], ['admin', 'manager'])) fail('Réservé au gérant et aux responsables', 403); }
 function need_admin(): void { global $u; if (!is_admin($u)) fail('Réservé au gérant', 403); }
 function need_staff(): void {
@@ -40,6 +41,9 @@ switch ($a) {
       fail("L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => hours_text()]);
     start_session(); session_regenerate_id(true);
     $_SESSION['uid'] = (int)$usr['id']; $_SESSION['login_ts'] = time();
+    if (!empty($in['remember']) && $in['remember'] !== '0' && $in['remember'] !== 'false') { // « rester connecté » : cookie valable 30 jours
+      setcookie(session_name(), session_id(), ['expires' => time() + 2592000, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
+    }
     jout(['ok' => true, 'user' => ['name' => $usr['name'], 'role' => $usr['role']]]);
   }
   case 'logout': start_session(); $_SESSION = []; session_destroy(); jout(['ok' => true]);
@@ -58,8 +62,8 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'latest': { // lu par le service worker après un push
-    need_mgr();
-    jout(['ok' => true] + (json_decode(setting($u['role'] === 'admin' ? 'latest_push' : 'latest_push_mgr', '{}'), true) ?: []));
+    need_user();
+    jout(['ok' => true] + (json_decode(setting(['admin' => 'latest_push', 'manager' => 'latest_push_mgr'][$u['role']] ?? 'latest_push_staff', '{}'), true) ?: []));
   }
 
   // ---------- employés ----------
@@ -291,9 +295,9 @@ switch ($a) {
   }
   case 'alerts': need_admin(); jout(['ok' => true, 'alerts' => rows('SELECT * FROM alerts ORDER BY id DESC LIMIT 60'), 'sites' => $SITES]);
   case 'alert_ack': need_admin(); q('UPDATE alerts SET acked_at=? WHERE id=? AND acked_at IS NULL', [now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
-  case 'push_key': need_mgr(); jout(['ok' => true, 'key' => VAPID_PUBLIC]);
+  case 'push_key': need_user(); jout(['ok' => true, 'key' => VAPID_PUBLIC]);
   case 'push_sub': {
-    need_mgr();
+    need_user();
     $ep = $in['endpoint'] ?? '';
     if (!preg_match('~^https://~', $ep)) fail('Abonnement invalide.');
     $h = sha1($ep);

@@ -22,7 +22,7 @@ function lightbox(src) {
 }
 function bindThumbs(root) { root.querySelectorAll('.thumbs img').forEach((i) => i.onclick = () => lightbox(i.src)); }
 
-let ROLE = 'admin';
+let ROLE = 'admin', skipPush = false;
 async function boot() {
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
@@ -30,7 +30,7 @@ async function boot() {
   if (!s.user) return login();
   ROLE = s.user.role;
   if (!['admin', 'manager'].includes(ROLE)) { app.innerHTML = `<div class="top"><img class="logo" src="assets/logo.svg"></div><h1>Réservé au <em>gérant</em></h1><p class="mut">Cette page est protégée.</p><a class="btn" href="/">Retour</a>`; return; }
-  if (ROLE === 'manager' && !(await pushReady())) return pushGate();
+  if (!skipPush && !(await pushReady())) return pushGate();
   window.addEventListener('hashchange', route);
   setInterval(refreshPending, 30000);
   await refreshPending(); route();
@@ -62,18 +62,20 @@ function pushGate() {
   const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg" alt="Pizza Mudio"><div class="eyebrow">${FLAME}<span>Accès responsable</span></div>
     <h1>Active les <em>notifications</em></h1>
-    <p class="mut">Pour vérifier les fins de service, tu dois recevoir une notification à chaque clôture. Cette étape est obligatoire pour continuer.</p>
+    <p class="mut">${ROLE === 'manager' ? 'Pour vérifier les fins de service, tu dois recevoir une notification à chaque clôture.' : 'Tu recevras ici les alertes et les fins de service.'} Cette étape est obligatoire pour continuer.</p>
     ${ios && !standalone ? '<div class="banner"><b>iPhone :</b> ouvre ce site dans Safari, touche Partager puis « Sur l\'écran d\'accueil », ouvre l\'icône créée, puis reviens ici.</div>' : ''}
     <div class="err" id="er"></div><button class="btn full" id="pg" style="margin-top:14px">Activer les notifications</button>
-    <button class="btn ghost full" id="pq" style="margin-top:10px">Quitter</button></div>`;
+    <button class="btn ghost full" id="pq" style="margin-top:10px">Quitter</button>${ROLE === 'admin' ? '<button class="btn ghost full" id="ps" style="margin-top:10px">Passer cette fois (gérant)</button>' : ''}</div>`;
+  const ps = $('#ps'); if (ps) ps.onclick = () => { skipPush = true; boot(); };
   $('#pg').onclick = async () => { $('#er').textContent = ''; $('#pg').disabled = true; let r; try { r = await enablePush(); } catch (e) { r = { ok: false, msg: 'Impossible d\'activer : ' + e.message }; } $('#pg').disabled = false; if (r.ok) boot(); else $('#er').textContent = r.msg; };
   $('#pq').onclick = async () => { await api('logout', { body: {} }); boot(); };
 }
 function login() {
   app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg"><div class="eyebrow">${FLAME}<span>Gestion</span></div><h1>Accès <em>gérant</em></h1>
     <form id="f" class="stack" style="margin-top:22px"><div><label>E-mail</label><input id="em" type="email" autocomplete="username" required></div>
-    <div><label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div><div class="err" id="er"></div><button class="btn full">Se connecter</button></form></div>`;
-  $('#f').onsubmit = async (e) => { e.preventDefault(); const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value } }); if (!j.ok) { $('#er').textContent = j.error; return; } boot(); };
+    <div><label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div>
+    <label class="chk"><input type="checkbox" id="rm" checked> Rester connecté</label><div class="err" id="er"></div><button class="btn full">Se connecter</button></form></div>`;
+  $('#f').onsubmit = async (e) => { e.preventDefault(); const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value, remember: $('#rm').checked ? 1 : 0 } }); if (!j.ok) { $('#er').textContent = j.error; return; } boot(); };
 }
 async function refreshPending() { const p = await api('pending'); if (p.ok) { pend = p; const t = $('#tabs'); if (t) renderTabs(); } }
 function route() {

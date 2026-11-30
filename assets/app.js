@@ -34,6 +34,43 @@ function head(chip) {
 }
 function lastWordOrange(t) { const w = t.split(' '); const l = w.pop(); return (w.length ? esc(w.join(' ')) + ' ' : '') + `<em>${esc(l)}</em>`; }
 
+let skipPush = false;
+const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+async function enablePush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return { ok: false, msg: 'Ce navigateur ne gère pas les notifications. Ouvre le site dans Chrome ou Safari, et sur iPhone ajoute-le d\'abord à l\'écran d\'accueil.' };
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return { ok: false, msg: 'Notifications refusées. Autorise-les dans les réglages du navigateur pour ce site, puis réessaie.' };
+  await navigator.serviceWorker.register('sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  const k = await api('push_key');
+  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(k.key) }));
+  const r = await api('push_sub', { body: sub.toJSON() });
+  return r.ok ? { ok: true } : { ok: false, msg: r.error };
+}
+async function pushReady() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return false;
+    await navigator.serviceWorker.register('sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return false;
+    const r = await api('push_sub', { body: sub.toJSON() });
+    return !!r.ok;
+  } catch (_) { return false; }
+}
+function pushGate() {
+  stopPoll();
+  const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg" alt="Pizza Mudio"><div class="eyebrow">${IC.flame}<span>Équipe · Clôture et hygiène</span></div>
+    <h1>Active les <em>notifications</em></h1>
+    <p class="mut">Pour recevoir les informations du service, tu dois activer les notifications. Cette étape est obligatoire pour continuer.</p>
+    ${ios && !standalone ? '<div class="banner"><b>iPhone :</b> ouvre ce site dans Safari, touche Partager puis « Sur l\'écran d\'accueil », ouvre l\'icône créée, puis reviens ici.</div>' : ''}
+    <div class="err" id="er"></div><button class="btn full" id="pg" style="margin-top:14px">Activer les notifications</button>
+    <button class="btn ghost full" id="pq" style="margin-top:10px">Quitter</button>${st.user && st.user.role === 'admin' ? '<button class="btn ghost full" id="ps" style="margin-top:10px">Passer cette fois (gérant)</button>' : ''}</div>`;
+  $('#pg').onclick = async () => { $('#er').textContent = ''; $('#pg').disabled = true; let r; try { r = await enablePush(); } catch (e) { r = { ok: false, msg: 'Impossible d\'activer : ' + e.message }; } $('#pg').disabled = false; if (r.ok) init(); else $('#er').textContent = r.msg; };
+  $('#pq').onclick = logout;
+  const ps = $('#ps'); if (ps) ps.onclick = () => { skipPush = true; init(); };
+}
 async function init() {
   const inv = new URLSearchParams(location.search).get('invite');
   if (inv) return viewInvite(inv);
@@ -42,6 +79,7 @@ async function init() {
   Object.assign(st, { user: s.user, sites: s.sites, actions: s.actions, hours: s.hours });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);
+  if (!(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate();
   route();
 }
 function route() {
@@ -59,6 +97,7 @@ function viewLogin(msg = '') {
     <form id="f" class="stack" style="margin-top:22px" autocomplete="on">
       <div><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" inputmode="email" required></div>
       <div><label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div>
+      <label class="chk"><input type="checkbox" id="rm" checked> Rester connecté</label>
       <div class="err" id="er">${esc(msg)}</div>
       <button class="btn full" id="go">Se connecter</button>
     </form>
@@ -66,7 +105,7 @@ function viewLogin(msg = '') {
     ${/FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent) ? '<div class="banner"><b>Astuce :</b> tu es dans le navigateur de Messenger. Ouvre le site dans Chrome ou Safari (menu ⋮ puis « Ouvrir dans le navigateur ») pour rester connecté.</div>' : ''}</div>`;
   $('#f').onsubmit = async (e) => {
     e.preventDefault(); $('#go').disabled = true;
-    const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value } });
+    const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value, remember: $('#rm').checked ? 1 : 0 } });
     $('#go').disabled = false;
     if (!j.ok) { $('#er').textContent = j.error + (j.hours ? ' ' + j.hours : ''); return; }
     const chk = await api('state');

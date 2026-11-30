@@ -39,6 +39,10 @@ function fail(string $msg, int $code = 400, array $extra = []): void { jout(['ok
 function start_session(): void {
   if (session_status() === PHP_SESSION_ACTIVE) return;
   session_name('eq');
+  $sd = DATA_DIR . '/sessions';
+  if (!is_dir($sd)) @mkdir($sd, 0770, true);
+  if (is_dir($sd) && is_writable($sd)) session_save_path($sd);
+  ini_set('session.gc_maxlifetime', '2592000');
   session_set_cookie_params([
     'lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
     'secure' => !empty($_SERVER['HTTPS']),
