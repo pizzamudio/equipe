@@ -467,7 +467,7 @@ async function viewSignal(tab) {
   const stl = { open: 'À réparer', doing: 'En cours' }, photos = [];
   app.innerHTML = `<div>${head(st.sites[st.site].name)}<div class="eyebrow">${IC.flame}<span>Signalement</span></div><h1>Un <em>problème</em> ?</h1>
     <div class="seg" style="margin:14px 0"><button data-sg="new" class="${st.sgTab === 'new' ? 'on' : ''}">Signaler</button><button data-sg="list" class="${st.sgTab === 'list' ? 'on' : ''}">À réparer (${items.length})</button></div>
-    ${st.sgTab === 'new' ? `<form id="sgf" class="stack"><div><label>Type</label><select id="sk"><option value="panne">🛠 Matériel en panne / à réparer</option><option value="incident">⚠️ Incident (produit, nuisible, accident…)</option></select></div>
+    ${st.sgTab === 'new' ? `<div class="banner" style="border-color:var(--gold)">📞 <b>Pense à appeler ton responsable</b> pour le prévenir directement, en plus du signalement.</div><form id="sgf" class="stack" style="margin-top:12px"><div><label>Type</label><select id="sk"><option value="panne">🛠 Matériel en panne / à réparer</option><option value="incident">⚠️ Incident (produit, nuisible, accident…)</option></select></div>
       <div><label>Catégorie</label><select id="sc"></select></div>
       <div><label>Que se passe-t-il ?</label><textarea id="sb" maxlength="1000" placeholder="Ex. Le four 2 ne chauffe plus depuis ce soir." required></textarea></div>
       <button type="button" class="btn ghost" id="sp">${IC.cam} Ajouter une photo (obligatoire)</button><div class="hint">1 à 3 photos.</div><div class="err" id="er"></div><button class="btn full">Envoyer le signalement</button></form>`
@@ -485,7 +485,7 @@ async function viewSignal(tab) {
     const fd = new FormData(); fd.append('site', st.site); fd.append('kind', $('#sk').value); fd.append('cat', $('#sc').value); fd.append('body', $('#sb').value); photos.forEach((x) => fd.append('photos[]', x));
     const r = await api('report_create', { body: fd });
     if (!r.ok) { er.textContent = r.error; return; }
-    app.innerHTML = `<div class="enter">${head()}<div style="text-align:center;padding:40px 10px"><div style="font-size:64px">✅</div><h1>Signalement <em>envoyé</em></h1><p class="mut">Ton gérant est prévenu. Merci d'avoir signalé !</p><button class="btn full" id="ok">Retour au service</button></div></div>`;
+    app.innerHTML = `<div class="enter">${head()}<div style="text-align:center;padding:40px 10px"><div style="font-size:64px">✅</div><h1>Signalement <em>envoyé</em></h1><p class="mut">Ton gérant est prévenu. Merci d'avoir signalé !</p><div class="banner" style="border-color:var(--gold);text-align:left;margin-bottom:14px">📞 <b>Appelle aussi ton responsable maintenant</b> pour le prévenir directement : il pourra réagir plus vite.</div><button class="btn full" id="ok">Retour au service</button></div></div>`;
     $('#ok').onclick = () => viewService();
   };
 }
