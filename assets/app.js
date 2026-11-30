@@ -62,12 +62,15 @@ function viewLogin(msg = '') {
       <div class="err" id="er">${esc(msg)}</div>
       <button class="btn full" id="go">Se connecter</button>
     </form>
-    <p class="mut" style="text-align:center;font-size:13px">Accès sur invitation du gérant uniquement.</p></div>`;
+    <p class="mut" style="text-align:center;font-size:13px">Accès sur invitation du gérant uniquement.</p>
+    ${/FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent) ? '<div class="banner"><b>Astuce :</b> tu es dans le navigateur de Messenger. Ouvre le site dans Chrome ou Safari (menu ⋮ puis « Ouvrir dans le navigateur ») pour rester connecté.</div>' : ''}</div>`;
   $('#f').onsubmit = async (e) => {
     e.preventDefault(); $('#go').disabled = true;
     const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value } });
     $('#go').disabled = false;
     if (!j.ok) { $('#er').textContent = j.error + (j.hours ? ' ' + j.hours : ''); return; }
+    const chk = await api('state');
+    if (!chk || !chk.user) { $('#er').textContent = 'Ce navigateur ne garde pas la connexion. Ouvre le site dans Chrome ou Safari (menu ⋮ puis « Ouvrir dans le navigateur »).'; return; }
     init();
   };
 }
