@@ -266,11 +266,18 @@ async function viewTemps() {
        <div class="row"><input class="v" inputmode="decimal" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"></div>
       <div class="hint"></div><select class="act" style="display:none"><option value="">Action corrective…</option>${st.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
       <div class="err"></div><button class="btn small save">Enregistrer</button></div>`).join('')}
-    </div>${oil.ok ? `<h2>Huile de friture</h2><div class="card stack" id="oil">
-      <div class="mut" style="font-size:14px">${oil.last_change ? `Dernier changement : ${esc(oil.last_change.slice(8, 10) + '/' + oil.last_change.slice(5, 7))} à ${esc(oil.last_change.slice(11, 16))}` : 'Aucun changement enregistré.'}</div>
-      <div class="row" style="flex-wrap:wrap"><button class="btn small" data-o="change">Huile changée + friteuse nettoyée</button></div>
-      <div class="hint">Photo obligatoire : le nom de la personne est enregistré.</div><div class="err" id="oe"></div>
-      ${oil.items.map((i) => `<small class="mut">${esc(oil.labels[i.kind] || '')} · ${esc(i.created_at.slice(8, 10) + '/' + i.created_at.slice(5, 7))} ${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small>`).join('')}</div>` : ''}<div style="height:20px"></div>${nav('temps')}</div>`;
+    </div>${oil.ok ? (() => {
+      const lc = oil.last_change ? new Date(oil.last_change.replace(' ', 'T')) : null, hrs = lc ? (Date.now() - lc.getTime()) / 3600000 : null;
+      const left = lc ? Math.ceil(7 - hrs / 24) : null, locked = lc && hrs < 24;
+      const fr = (d) => d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      const msg = !lc ? '<span class="tag m">AUCUN CHANGEMENT ENREGISTRÉ</span>' : left > 0 ? `<span class="tag ${left <= 2 ? 'r' : 'g'}">${left <= 2 ? '⚠ ' : '✓ '}Prochain changement dans ${left} jour${left > 1 ? 's' : ''} (7 jours maximum)</span>` : '<span class="tag r">⚠ HUILE À CHANGER MAINTENANT (plus de 7 jours)</span>';
+      return `<h2>Huile de friture</h2><div class="card stack" id="oil">
+      ${locked ? `<div class="banner"><b>✓ Huile propre, parfait !</b><br><small>Changée et friteuse nettoyée le ${esc(fr(lc))} par ${esc(oil.items[0] ? oil.items[0].user_name : '')}.</small></div>` : (lc ? `<div class="mut" style="font-size:14px">Dernier changement : ${esc(fr(lc))}</div>` : '')}
+      <div>${msg}</div>
+      ${locked ? '' : `<div class="row" style="flex-wrap:wrap"><button class="btn small" data-o="change">Huile changée + friteuse nettoyée</button></div><div class="hint">Photo obligatoire : le nom de la personne est enregistré.</div>`}
+      <div class="err" id="oe"></div>
+      ${oil.items.map((i) => `<small class="mut">${esc(oil.labels[i.kind] || '')} · ${esc(i.created_at.slice(8, 10) + '/' + i.created_at.slice(5, 7))} ${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small>`).join('')}</div>`;
+    })() : ''}<div style="height:20px"></div>${nav('temps')}</div>`;
   bindNav();
   app.querySelectorAll('[data-o]').forEach((b) => b.onclick = () => {
     $('#oe').textContent = '';
