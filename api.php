@@ -30,6 +30,14 @@ switch ($a) {
     jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role']] : null, 'tour' => $tour,
           'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
   }
+  case 'demo_start': { // un employé lance le mode essai : le gérant est prévenu (une fois par 10 min et par personne)
+    need_user();
+    if ($u['role'] !== 'admin') {
+      $k = 'demo_n_' . (int)$u['id'];
+      if (time() - (int)setting($k, '0') > 600) { set_setting($k, (string)time()); push_admins('🧪 Mode essai', $u['name'] . ' fait le mode test', '/admin.html'); }
+    }
+    jout(['ok' => true]);
+  }
   case 'tour_done': need_user(); ensure_user_cols(); q('UPDATE users SET tour_seen=1 WHERE id=?', [$u['id']]); jout(['ok' => true]);
 
   case 'login': {

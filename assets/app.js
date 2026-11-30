@@ -522,6 +522,7 @@ async function demoApi(a, o = {}) {
   }
 }
 function startDemo() {
+  api('demo_start', { body: {} }); // prévient le gérant (réel), avant de passer en mode essai
   stopPoll(); demoReset(); st.demo = true; st._acc = st.access; st.access = true; st.tgo = '';
   if (!st.sites[st.site]) st.site = Object.keys(st.sites)[0];
   const b = document.createElement('div'); b.id = 'demo';
