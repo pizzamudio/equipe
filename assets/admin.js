@@ -85,7 +85,7 @@ function route() {
   else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['corvees', 'Corvées'], ['suivi', 'Suivi'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -319,8 +319,8 @@ async function corvees(edit) {
     <div class="stack" style="margin-top:12px">${j.items.map((c) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow">${esc(c.title)}</b><span class="tag m">${esc(j.sites[c.site]?.name || c.site)}</span></div>
       <small class="mut">Tous les ${c.every_days} jours · service du ${c.service === 'midi' ? 'midi' : 'soir'} · ${c.photo_req == 2 ? '2 photos' : c.photo_req == 1 ? '1 photo' : 'photo facultative'}</small>
       <div>Prochaine fois : <b style="color:var(--gold);text-transform:capitalize">${esc(dd(c.next_day))}</b>${c.last_done ? `<br><small class="mut">Dernière fois : ${esc(dd(c.last_done))}</small>` : ''}</div>
-      <div class="row" style="flex-wrap:wrap"><button class="btn ghost small" data-rr="${c.id}">🎲 Retirer un jour</button><button class="btn ghost small" data-ed="${c.id}">Modifier</button><button class="btn ghost small" data-del="${c.id}" style="color:var(--or)">Supprimer</button></div></div>`).join('') || '<div class="banner">Aucune corvée pour le moment.</div>'}</div>
-    <h2>${e.id ? 'Modifier' : 'Nouvelle corvée'}</h2><form id="cf" class="card stack">
+      <div class="row" style="flex-wrap:wrap"><button class="btn ghost small" data-rr="${c.id}">🎲 Retirer un jour</button><button class="btn ghost small" data-ed="${c.id}">Modifier</button><button class="btn ghost small" data-del="${c.id}" style="color:var(--or)">Supprimer</button></div></div>`).join('') || '<div class="banner">Aucune tâche de grand nettoyage pour le moment.</div>'}</div>
+    <h2>${e.id ? 'Modifier' : 'Nouvelle tâche de grand nettoyage'}</h2><form id="cf" class="card stack">
       <div><label>Pizzeria</label><select id="cs">${Object.entries(j.sites).map(([k, v]) => `<option value="${k}" ${e.site === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
       <div><label>Nom</label><input id="ct" value="${esc(e.title)}" placeholder="Ex. Déplacer la saladette et nettoyer derrière" required></div>
       <div><label>Consignes (facultatif)</label><textarea id="ci">${esc(e.info || '')}</textarea></div>
@@ -330,7 +330,7 @@ async function corvees(edit) {
   const cx = $('#cx'); if (cx) cx.onclick = () => corvees();
   V().querySelectorAll('[data-rr]').forEach((b) => b.onclick = async () => { await api('chore_reroll', { body: { id: +b.dataset.rr } }); corvees(); });
   V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { corvees(j.items.find((x) => +x.id === +b.dataset.ed)); setTimeout(() => $('#cf').scrollIntoView({ behavior: 'smooth' }), 50); });
-  V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer cette corvée ?')) { await api('chore_del', { body: { id: +b.dataset.del } }); corvees(); } });
+  V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer cette tâche ?')) { await api('chore_del', { body: { id: +b.dataset.del } }); corvees(); } });
   $('#cf').onsubmit = async (ev) => {
     ev.preventDefault();
     const r = await api('chore_save', { body: { id: e.id, site: $('#cs').value, title: $('#ct').value, info: $('#ci').value, service: $('#cv').value, every_days: +$('#ce').value, photo_req: +$('#cp').value } });

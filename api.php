@@ -341,7 +341,7 @@ switch ($a) {
   case 'chores_list': need_admin(); ensure_chores(); jout(['ok' => true, 'items' => rows('SELECT * FROM chores WHERE active=1 ORDER BY site,id'), 'sites' => $SITES, 'today' => today()]);
   case 'chore_save': {
     need_admin(); need_site($site); ensure_chores();
-    $title = trim((string)($in['title'] ?? '')); if ($title === '') fail('Donne un nom à la corvée.');
+    $title = trim((string)($in['title'] ?? '')); if ($title === '') fail('Donne un nom à la tâche.');
     $info = trim((string)($in['info'] ?? '')); $svc = ($in['service'] ?? '') === 'midi' ? 'midi' : 'soir';
     $pr = max(0, min(2, (int)($in['photo_req'] ?? 0))); $ev = max(7, min(90, (int)($in['every_days'] ?? 14)));
     if (!empty($in['id'])) q('UPDATE chores SET site=?,title=?,info=?,service=?,photo_req=?,every_days=? WHERE id=?', [$site, $title, $info, $svc, $pr, $ev, (int)$in['id']]);
