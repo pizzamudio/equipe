@@ -190,6 +190,7 @@ function renderService() {
     <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
     ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">🌡️ Relevés de températures : à faire dès le début du service</b><br>Il manque : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
+    ${motiv()}
     ${(D.notices || []).map((n) => `<div class="banner" style="border-color:var(--gold);margin-bottom:10px"><b style="color:var(--gold)">📣 Consigne</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span></div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
     <div class="stack" style="margin-top:10px">${D.tasks.map((t, i) => `
@@ -448,6 +449,8 @@ async function viewPlanning(mine) {
   if (st.access) bindNav(); else $('#bk').onclick = init;
   app.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => viewPlanning(b.dataset.m === '1'));
 }
+const MOTIV = ["Un service nickel, c'est une équipe qui se serre les coudes 💪", "Chaque pizza que tu sors, c'est un sourire en plus pour un client 🍕", "Petit à petit, le four fait son nid… et toi tu fais la différence 🔥", "Propre, carré, régulier : c'est ça qui fait les grandes pizzerias ✨", "Un geste à la fois. Tu gères, et ça se voit 😎", "L'hygiène, c'est la signature des pros. Et toi t'es un pro 👌", "Bon service ! Aujourd'hui encore, on fait du beau boulot 🚀", "Le secret d'une bonne soirée ? De la bonne humeur et un plan de travail impeccable 😄", "Ensemble on va plus vite, et on finit plus tôt 🤝", "Même quand c'est le rush, garde le sourire : il se sert avec la pizza 😁", "Ce que tu fais bien aujourd'hui, les clients le goûtent ce soir 🍅", "T'es une pièce clé de l'équipe Pizza Mudio, ne l'oublie pas 🌟", "Fier du travail bien fait : c'est la meilleure des récompenses 🏆", "Un petit effort maintenant, une grosse tranquillité à la fin du service 😌", "La régularité bat le talent quand le talent n'est pas régulier. Toi, t'as les deux 💯", "Respire, souris, déroule ta liste : tout va bien se passer 🌴"];
+const motiv = () => { const n = (st.user && st.user.name || '').split(' ')[0]; if (!st.mt) st.mt = MOTIV[Math.floor(Math.random() * MOTIV.length)]; return `<div class="banner" style="margin-bottom:10px;border-color:var(--or)">💬 <b>${n ? esc(n) + ', ' : ''}</b>${esc(st.mt.charAt(0).toLowerCase() === st.mt.charAt(0) ? st.mt : st.mt.charAt(0).toLowerCase() + st.mt.slice(1))}</div>`; };
 // ---------- mon suivi ----------
 const IVL = { entretien: ['Entretien', 'var(--gold)'], positif: ['Point positif', 'var(--ok)'], amelioration: ['À améliorer', 'var(--or)'], autre: ['Note', '#aaa'] };
 async function viewSuivi(month) {
