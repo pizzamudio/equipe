@@ -463,27 +463,50 @@ const motiv = () => { const n = (st.user && st.user.name || '').split(' ')[0]; i
 const SG_CATS = { panne: ['Four', 'Frigo ou congélateur', 'Friteuse', 'Plonge / lave-vaisselle', 'Caisse / informatique', 'Autre matériel'], incident: ['Produit abîmé ou périmé', 'Nuisible', 'Fuite / dégât', 'Blessure ou accident', 'Autre'] };
 
 // ---------- détente ----------
-const JOKES = ['Pourquoi les pizzas sont nulles aux cartes ? Parce qu\'elles ont toujours la tête dans le four 🍕', 'Quelle est la pizza préférée des fantômes ? La Margh-hurlante 👻', 'Une pizza ronde, dans une boîte carrée, qu\'on coupe en triangles : et on dit que les maths servent à rien !', 'Le pizzaiolo a démissionné : il avait besoin de plus de pâte… et de moins de sauce 😅', 'Qu\'est-ce qu\'une pizza dit à son four ? « Tu me fais fondre ! » 🔥', 'Pourquoi la tomate rougit ? Parce qu\'elle a vu la salade s\'habiller ! 🍅', 'Mozzarella un jour, mozzarella toujours 🧀', 'Ma pizza a un super sens de l\'humour… elle est toujours très gouda-te 😄'];
+const JOKES = ['Pourquoi les plongeurs plongent-ils toujours en arrière ? Parce que sinon ils tombent dans le bateau 🤿', 'Que fait une fraise sur un cheval ? Tagada tagada 🍓', 'Quel est le comble pour un électricien ? De ne pas être au courant ⚡', 'Qu\'est-ce qu\'un canard qui a du goût ? Un canard-chic 🦆', 'Pourquoi les squelettes ne se battent jamais ? Ils n\'ont pas le cœur à ça 💀', 'Un steak croise un autre steak : « Salut, ça va ? » — « Bof, je suis haché… » 🥩', 'Pourquoi Superman porte-t-il un slip rouge ? Pour ne pas se faire repérer dans les cerises 🦸', 'Que dit un escargot sur le dos d\'une tortue ? « Wouhou, ça va vite ! » 🐌', 'Quel est le comble pour un jardinier ? De raconter des salades 🥬', 'Je voulais faire une blague sur les horloges… mais j\'ai pas le temps ⏰', 'Pourquoi les poissons détestent l\'ordinateur ? Peur du net 🐟', 'Que fait un crocodile qui surveille la pizzeria ? Il Lacoste la porte 🐊'];
 const QUIZ = [
-  ['La pizza Margherita doit son nom à…', ['Une fleur', 'Une reine d\'Italie', 'Un pizzaiolo'], 1],
-  ['Quelle ville est le berceau de la pizza ?', ['Naples', 'Rome', 'Milan'], 0],
-  ['Quelle température environ pour un four à pizza napolitaine ?', ['180 °C', '250 °C', '450 °C et plus'], 2],
-  ['Quel fromage sur une vraie Margherita ?', ['Mozzarella', 'Emmental', 'Cheddar'], 0],
-  ['Combien de degrés maximum pour un frigo alimentaire ?', ['+4 °C', '+10 °C', '0 °C pile'], 0],
-  ['On se lave les mains pendant au moins…', ['5 secondes', '20 secondes', '2 minutes'], 1],
-  ['Le basilic, on l\'ajoute plutôt…', ['Avant le four, 10 min', 'À la sortie du four', 'Jamais'], 1],
-  ['Que veut dire HACCP ?', ['Un type de farine', 'Analyse des dangers et maîtrise des points critiques', 'Un four italien'], 1]
+  ['Quelle est la capitale de l\'Australie ?', ['Sydney', 'Canberra', 'Melbourne'], 1],
+  ['Combien de cœurs a une pieuvre ?', ['1', '3', '8'], 1],
+  ['Quel est le plus grand océan ?', ['Atlantique', 'Indien', 'Pacifique'], 2],
+  ['Quel animal est le plus rapide sur terre ?', ['Guépard', 'Lion', 'Cheval'], 0],
+  ['Combien y a-t-il de continents (classique) ?', ['5', '7', '9'], 1],
+  ['Quelle planète est la plus proche du Soleil ?', ['Vénus', 'Mercure', 'Mars'], 1],
+  ['La Réunion est une île de l\'océan…', ['Atlantique', 'Pacifique', 'Indien'], 2],
+  ['Quel est le point culminant de La Réunion ?', ['Piton des Neiges', 'Piton de la Fournaise', 'Maïdo'], 0],
+  ['Combien de joueurs sur le terrain pour une équipe de foot ?', ['9', '11', '13'], 1],
+  ['Quel pays a inventé les Jeux olympiques ?', ['Grèce', 'Italie', 'Égypte'], 0],
+  ['Combien de secondes dans une heure ?', ['360', '3 600', '6 000'], 1],
+  ['Quel est le plus grand mammifère ?', ['Éléphant', 'Baleine bleue', 'Girafe'], 1]
 ];
 function viewDetente(tab) {
   stopPoll(); st.view = 'detente'; st.dtTab = tab || st.dtTab || 'mem';
   const T = st.dtTab;
   app.innerHTML = `<div>${head()}<div class="eyebrow">${IC.flame}<span>Détente</span></div><h1>On se <em>détend</em> 🎮</h1>
-    <p class="mut">Le service est fini ? Prends 2 minutes pour souffler.</p>
-    <div class="seg" style="margin:14px 0"><button data-dt="mem" class="${T === 'mem' ? 'on' : ''}">Mémoire</button><button data-dt="quiz" class="${T === 'quiz' ? 'on' : ''}">Quiz</button><button data-dt="joke" class="${T === 'joke' ? 'on' : ''}">Blague</button></div>
+    <p class="mut">Le service est fini ? Prends 2 minutes pour souffler. Que du fun, zéro hygiène !</p>
+    <div class="seg" style="margin:14px 0"><button data-dt="mem" class="${T === 'mem' ? 'on' : ''}">Mémoire</button><button data-dt="quiz" class="${T === 'quiz' ? 'on' : ''}">Quiz</button><button data-dt="joke" class="${T === 'joke' ? 'on' : ''}">Blague</button><button data-dt="ref" class="${T === 'ref' ? 'on' : ''}">Réflexe</button><button data-dt="de" class="${T === 'de' ? 'on' : ''}">Dés</button></div>
     <div id="dt" class="stack"></div>${nav('detente')}</div>`;
   bindNav();
   app.querySelectorAll('[data-dt]').forEach((b) => b.onclick = () => viewDetente(b.dataset.dt));
   const box = $('#dt');
+  if (T === 'ref') {
+    let t0 = 0, tm = null, best = +(localStorage.getItem('pm_ref') || 0);
+    box.innerHTML = `<div class="card stack" style="padding:16px;text-align:center"><b>Réflexe : clique dès que ça devient vert !</b><button id="rf" style="height:160px;border:0;border-radius:16px;font-size:20px;font-weight:800;background:#444;color:#fff">Appuie pour commencer</button><small class="mut" id="rb">${best ? 'Record : ' + best + ' ms' : ''}</small></div>`;
+    const rf = $('#rf'); let state = 0;
+    rf.onclick = () => {
+      if (state === 0) { state = 1; rf.style.background = '#c0392b'; rf.textContent = 'Attends…'; tm = setTimeout(() => { state = 2; rf.style.background = '#2ecc71'; rf.textContent = 'CLIQUE !'; t0 = Date.now(); }, 1500 + Math.random() * 3000); }
+      else if (state === 1) { clearTimeout(tm); state = 0; rf.style.background = '#444'; rf.textContent = 'Trop tôt ! Rejoue'; }
+      else { const ms = Date.now() - t0; state = 0; rf.style.background = '#444'; rf.textContent = ms + ' ms ! Rejouer'; if (!best || ms < best) { best = ms; try { localStorage.setItem('pm_ref', ms); } catch (e) {} $('#rb').textContent = 'Nouveau record : ' + ms + ' ms 🏆'; } }
+    };
+    return;
+  }
+  if (T === 'de') {
+    box.innerHTML = `<div class="card stack" style="padding:20px;text-align:center"><div id="dd" style="font-size:72px">🎲</div><div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn" id="d6">Dé 6</button><button class="btn ghost" id="pf">Pile ou face</button><button class="btn ghost" id="d100">1 à 100</button></div><small class="mut" id="dr"></small></div>`;
+    const sh = (txt, fn) => { const el = $('#dd'); let n = 0; const iv = setInterval(() => { el.textContent = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][Math.floor(Math.random() * 6)]; if (++n > 8) { clearInterval(iv); fn(); } }, 70); };
+    $('#d6').onclick = () => sh('', () => { const r = 1 + Math.floor(Math.random() * 6); $('#dd').textContent = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][r - 1]; $('#dr').textContent = 'Tu as fait ' + r; });
+    $('#pf').onclick = () => sh('', () => { const r = Math.random() < 0.5; $('#dd').textContent = r ? '🪙' : '🌀'; $('#dr').textContent = r ? 'Pile !' : 'Face !'; });
+    $('#d100').onclick = () => sh('', () => { $('#dd').textContent = '🎯'; $('#dr').textContent = 'Nombre : ' + (1 + Math.floor(Math.random() * 100)); });
+    return;
+  }
   if (T === 'joke') {
     const j = JOKES[Math.floor(Math.random() * JOKES.length)];
     box.innerHTML = `<div class="card stack" style="padding:20px;text-align:center"><div style="font-size:44px">😄</div><p style="font-size:17px;line-height:1.5">${esc(j)}</p><button class="btn" id="nj">Une autre !</button></div>`;
@@ -503,7 +526,7 @@ function viewDetente(tab) {
     };
     show();
   } else {
-    const E = ['🍕', '🍅', '🧀', '🌿', '🍄', '🌶️', '🥓', '🫒']; const deck = E.concat(E).sort(() => Math.random() - 0.5);
+    const E = ['🐶', '🚀', '🎸', '🦄', '🌈', '⚽', '🐙', '🎲']; const deck = E.concat(E).sort(() => Math.random() - 0.5);
     let open = [], found = 0, moves = 0, lock = false;
     box.innerHTML = `<div class="row"><b class="grow">Retrouve les paires</b><small class="mut" id="mv">0 coup</small></div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${deck.map((e, k) => `<button class="card" data-c="${k}" style="aspect-ratio:1;font-size:30px;padding:0;cursor:pointer">❓</button>`).join('')}</div><div id="mr"></div>`;
     box.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
