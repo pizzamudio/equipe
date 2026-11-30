@@ -189,6 +189,22 @@ function new_alert(string $kind, string $site, string $msg): void {
   $label = $SITES[$site]['name'] ?? $site;
   mail_owner("⚠ $label : alerte", "$msg\n\nÀ confirmer avec « OK » dans le panneau : " . BASE_URL . "/admin.html");
   push_admins("⚠ $label", $msg, '/admin.html#alertes');
+  if ($kind === 'temp') push_flagged("⚠ $label", $msg, '/');
+}
+function ensure_user_cols(): void {
+  static $done = false; if ($done) return; $done = true;
+  try { db()->exec('ALTER TABLE users ADD COLUMN temp_notify TINYINT DEFAULT 0'); } catch (Throwable $e) {}
+}
+// notification aux comptes marqués « températures » (hors gérant, qui a déjà ses alertes)
+function push_flagged(string $title, string $body, string $url): void {
+  ensure_user_cols();
+  $j = json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE);
+  set_setting('latest_push_staff', $j); set_setting('latest_push_mgr', $j);
+  $subs = rows("SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.temp_notify=1 AND u.active=1 AND u.role<>'admin'");
+  foreach ($subs as $s) {
+    $code = push_one($s['endpoint']);
+    if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
+  }
 }
 function b64u(string $s): string { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
 function b64ud(string $s): string { return base64_decode(strtr($s, '-_', '+/')); }

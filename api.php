@@ -236,7 +236,7 @@ switch ($a) {
   case 'equip_del': need_admin(); q('UPDATE equips SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'temps_hist': need_admin(); jout(['ok' => true, 'temps' => rows('SELECT * FROM temps ORDER BY id DESC LIMIT 120')]);
 
-  case 'users': need_admin(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
+  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
   case 'invite': {
     need_admin();
     $email = strtolower(trim($in['email'] ?? '')); $name = trim($in['name'] ?? '');
@@ -252,6 +252,8 @@ switch ($a) {
     $sent = send_mail($email, 'Ton accès équipe Pizza Mudio', "Salut $name,\n\nVoici ton lien pour créer ton compte (choisis ton mot de passe) :\n$link\n\nL'application est ouverte pendant les heures de service uniquement.\n", $merr);
     jout(['ok' => true, 'link' => $link, 'mailed' => $sent, 'mail_error' => $merr]);
   }
+  case 'user_tempnotify': need_admin(); ensure_user_cols();
+    q('UPDATE users SET temp_notify=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); jout(['ok' => true]);
   case 'user_role': { // donne ou retire l'accès à toute heure (responsable)
     need_admin();
     $role = ($in['role'] ?? '') === 'manager' ? 'manager' : 'staff';

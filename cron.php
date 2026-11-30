@@ -23,6 +23,22 @@ foreach (['midi' => 'deadline_midi', 'soir' => 'deadline_soir'] as $svc => $k) {
     $out[] = "alerte $code $svc";
   }
 }
+// Rappel « relevés de températures à faire » dans la dernière heure et demie de chaque plage d'ouverture
+foreach ($h as $w) {
+  $start = hm_ts($w[0]); $end = hm_ts($w[1]); $now = time();
+  if ($now < $start || $now > $end || $end - $now > 5400) continue;
+  $svc = (int)date('G', (int)(($start + $end) / 2)) < 16 ? 'midi' : 'soir';
+  foreach ($SITES as $code => $s) {
+    $sv = service_row($code, $svc, false);
+    if ($sv && $sv['closed_at']) continue;
+    $miss = missing_temps($code, $svc);
+    $key = "tr_{$code}_{$svc}_" . today();
+    if (!$miss || setting($key)) continue;
+    set_setting($key, '1');
+    push_flagged($s['name'] . ' · relevés de températures', 'À faire avant la fin du service : ' . implode(', ', $miss) . '.', '/');
+    $out[] = "rappel temperatures $code $svc";
+  }
+}
 // Purge des photos > PHOTO_DAYS jours
 $limit = time() - PHOTO_DAYS * 86400; $n = 0;
 foreach (glob(DATA_DIR . '/photos/*/*.jpg') ?: [] as $f) if (filemtime($f) < $limit) { @unlink($f); $n++; }
