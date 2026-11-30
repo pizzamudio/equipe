@@ -126,7 +126,15 @@ function ensure_notices(): void {
   $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
   $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS notice_reads(notice_id INT, user_id INT, read_at VARCHAR(19), PRIMARY KEY(notice_id,user_id))$tail");
   db()->exec("CREATE TABLE IF NOT EXISTS notices(id $ai, body VARCHAR(600), user_id INT NULL, target VARCHAR(100), show_banner TINYINT DEFAULT 0, pushed TINYINT DEFAULT 0, expires_at VARCHAR(19) NULL, active TINYINT DEFAULT 1, created_by VARCHAR(100), created_at VARCHAR(19))$tail");
+}
+function ensure_reports(): void {
+  static $done = false; if ($done) return; $done = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS reports(id $ai, site VARCHAR(10), kind VARCHAR(20), cat VARCHAR(40), body TEXT, photo TEXT NULL, user_id INT, user_name VARCHAR(100), status VARCHAR(10) DEFAULT 'open', note VARCHAR(300) NULL, created_at VARCHAR(19), resolved_at VARCHAR(19) NULL, resolved_by VARCHAR(100) NULL)$tail");
 }
 function ensure_interviews(): void {
   static $done = false; if ($done) return; $done = true;

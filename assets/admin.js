@@ -82,10 +82,10 @@ async function refreshPending() { const p = await api('pending'); if (p.ok) { pe
 function route() {
   const h = location.hash;
   if (h.startsWith('#rapport-')) { tab = 'rapports'; shell(() => reportDetail(+h.slice(9))); }
-  else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; shell(); }
+  else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -96,7 +96,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  ({ rapports, alertes, taches, temps, planning, livraisons, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  ({ rapports, alertes, taches, temps, planning, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -298,6 +298,7 @@ async function messages() {
     <div class="err" id="er"></div><button class="btn">Envoyer</button></form>
     <h2>Messages récents</h2><div class="stack">${j.items.map((n) => `<div class="card stack" style="padding:12px 14px"><div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${esc(n.target)}</b>${n.pushed == 1 ? '<span class="tag m">NOTIF</span>' : ''}${live(n) ? '<span class="tag g">AFFICHÉE</span>' : n.show_banner == 1 ? '<span class="tag m">CONSIGNE TERMINÉE</span>' : ''}</div>
       <div style="white-space:pre-wrap">${esc(n.body)}</div><small class="mut">${esc(fdate(n.created_at.slice(0, 10)))} ${hm(n.created_at)} · ${esc(n.created_by)}</small>
+      ${n.unread && n.active == 1 ? (n.unread.length ? `<div style="font-size:14px;color:var(--gold)">👀 Pas encore lu par : <b>${n.unread.map(esc).join(', ')}</b></div>` : '<div style="font-size:14px;color:var(--ok)">✓ Lu par tout le monde</div>') : ''}
       ${live(n) ? `<button class="btn ghost small" data-rm="${n.id}" style="align-self:flex-start">Retirer la consigne</button>` : ''}</div>`).join('') || '<div class="banner">Aucun message pour le moment.</div>'}</div>`;
   $('#mc').onchange = () => { $('#mdw').style.display = $('#mc').checked ? '' : 'none'; };
   V().querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => { await api('notice_del', { body: { id: +b.dataset.rm } }); messages(); });
@@ -306,6 +307,24 @@ async function messages() {
     const r = await api('notice_send', { body: { body: $('#mb').value, user_id: +$('#mu').value || 0, push: $('#mp').checked, banner: $('#mc').checked, duration: $('#md').value } });
     if (!r.ok) { $('#er').textContent = r.error; return; } messages();
   };
+}
+
+// ---------- signalements : matériel à réparer et incidents ----------
+let SGALL = false;
+async function signalements() {
+  const j = await api('report_list', { q: SGALL ? { status: 'all' } : {} });
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const ST = { open: ['À TRAITER', 'o'], doing: ['EN COURS', 'y'], done: ['RÉGLÉ', 'g'] };
+  V().innerHTML = `<div class="seg" style="margin-bottom:12px"><button data-f="0" class="${SGALL ? '' : 'on'}">À traiter</button><button data-f="1" class="${SGALL ? 'on' : ''}">Tout l'historique</button></div>
+    <div class="stack">${j.items.map((r) => `<div class="card stack" style="padding:12px 14px"><div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${r.kind === 'panne' ? '🛠' : '⚠️'} ${esc(r.cat || (r.kind === 'panne' ? 'Matériel' : 'Incident'))}</b><span class="tag m">${esc(j.sites[r.site]?.name || r.site)}</span><span class="tag ${ST[r.status][1]}">${ST[r.status][0]}</span></div>
+      <div style="white-space:pre-wrap">${esc(r.body)}</div>
+      ${r.photo ? `<div class="thumbs">${r.photo.split(',').map((f) => `<img src="api.php?a=photo&f=${encodeURIComponent(f)}" alt="Photo du signalement" loading="lazy">`).join('')}</div>` : ''}
+      <small class="mut">${esc(fdate(r.created_at.slice(0, 10)))} ${hm(r.created_at)} · ${esc(r.user_name)}${r.status === 'done' ? ' · réglé par ' + esc(r.resolved_by || '') : ''}</small>
+      ${r.note ? `<div class="mut" style="font-size:14px">📝 ${esc(r.note)}</div>` : ''}
+      <input data-note="${r.id}" placeholder="Note (facultatif) : réparateur appelé, pièce commandée…" value="${esc(r.note || '')}">
+      <div class="row" style="flex-wrap:wrap">${['open', 'doing', 'done'].filter((x) => x !== r.status).map((x) => `<button class="btn ghost small" data-st="${x}" data-id="${r.id}">${x === 'open' ? 'Rouvrir' : x === 'doing' ? 'En cours' : 'Réglé ✓'}</button>`).join('')}</div></div>`).join('') || '<div class="banner">Rien à traiter pour le moment 👌</div>'}</div>`;
+  V().querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { SGALL = b.dataset.f === '1'; signalements(); });
+  V().querySelectorAll('[data-st]').forEach((b) => b.onclick = async () => { const note = V().querySelector(`[data-note="${b.dataset.id}"]`).value; await api('report_update', { body: { id: +b.dataset.id, status: b.dataset.st, note } }); signalements(); });
 }
 
 // ---------- corvées périodiques ----------

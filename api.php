@@ -16,6 +16,14 @@ function need_staff(): void {
   if (!$u) fail('Connexion requise', 401, ['code' => 'login']);
   if (!access_ok($u)) fail("L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => hours_text()]);
 }
+function notices_for(int $uid): array {
+  $out = [];
+  foreach (rows('SELECT n.id,n.body,n.created_by,n.show_banner,(SELECT COUNT(*) FROM notice_reads r WHERE r.notice_id=n.id AND r.user_id=?) rd FROM notices n WHERE n.active=1 AND (n.user_id IS NULL OR n.user_id=?) AND ((n.show_banner=1 AND (n.expires_at IS NULL OR n.expires_at>?)) OR (n.show_banner=0 AND n.created_at>?)) ORDER BY n.id DESC LIMIT 6', [$uid, $uid, now(), date('Y-m-d H:i:s', time() - 3 * 86400)]) as $n) {
+    if ($n['rd'] && !$n['show_banner']) continue;
+    $out[] = ['id' => (int)$n['id'], 'body' => $n['body'], 'created_by' => $n['created_by'], 'read' => (bool)$n['rd']];
+  }
+  return $out;
+}
 function norm_task(array $t, array $checks): array {
   $c = $checks[$t['id']] ?? null;
   return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(2, (int)$t['photo_req']),
@@ -89,7 +97,7 @@ switch ($a) {
     jout(['ok' => true, 'svc' => $svc, 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
-          'notices' => rows('SELECT id,body,created_by FROM notices WHERE active=1 AND show_banner=1 AND (user_id IS NULL OR user_id=?) AND (expires_at IS NULL OR expires_at>?) ORDER BY id DESC LIMIT 5', [$u['id'], now()]),
+          'notices' => notices_for((int)$u['id']),
           'me_done' => (bool)row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]),
           'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$sv['id']])]);
   }
@@ -279,8 +287,17 @@ switch ($a) {
   }
   case 'notices_list': {
     need_mgr(); ensure_notices();
-    jout(['ok' => true, 'items' => rows('SELECT id,body,target,show_banner,pushed,expires_at,active,created_by,created_at FROM notices ORDER BY id DESC LIMIT 30'), 'people' => rows("SELECT id,name FROM users WHERE active=1 AND role<>'admin' ORDER BY name"), 'now' => now()]);
+    $items = rows('SELECT id,body,user_id,target,show_banner,pushed,expires_at,active,created_by,created_at FROM notices ORDER BY id DESC LIMIT 30');
+    $all = rows("SELECT id,name FROM users WHERE active=1 AND role<>'admin'");
+    foreach ($items as &$it) {
+      $rd = array_column(rows('SELECT user_id FROM notice_reads WHERE notice_id=?', [$it['id']]), 'user_id');
+      $unread = [];
+      foreach ($all as $p) { if ($it['user_id'] && (int)$it['user_id'] !== (int)$p['id']) continue; if (!in_array($p['id'], $rd)) $unread[] = $p['name']; }
+      $it['unread'] = $unread;
+    } unset($it);
+    jout(['ok' => true, 'items' => $items, 'people' => rows("SELECT id,name FROM users WHERE active=1 AND role<>'admin' ORDER BY name"), 'now' => now()]);
   }
+  case 'notice_read': need_user(); ensure_notices(); $nid = (int)($in['id'] ?? 0); if (!row('SELECT 1 x FROM notice_reads WHERE notice_id=? AND user_id=?', [$nid, $u['id']])) q('INSERT INTO notice_reads(notice_id,user_id,read_at) VALUES(?,?,?)', [$nid, $u['id'], now()]); jout(['ok' => true]);
   case 'notice_del': need_mgr(); ensure_notices(); q('UPDATE notices SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
 
   // ---------- suivi par employé (gérant) ----------
@@ -336,6 +353,42 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'iv_del': need_admin(); ensure_interviews(); q('DELETE FROM interviews WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+
+  // ---------- signalements : pannes / matériel à réparer et incidents ----------
+  case 'report_create': {
+    need_user(); need_site($site); ensure_reports();
+    $kind = ($in['kind'] ?? '') === 'incident' ? 'incident' : 'panne';
+    $cat = mb_substr(trim((string)($in['cat'] ?? '')), 0, 40); $body = trim((string)($in['body'] ?? ''));
+    if ($body === '') fail('Décris le problème en quelques mots.'); if (mb_strlen($body) > 1000) fail('Description trop longue.');
+    $files = [];
+    if (!empty($_FILES['photos']['tmp_name']) && is_array($_FILES['photos']['tmp_name'])) { foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) $files[] = ['tmp_name' => $tmp, 'error' => $_FILES['photos']['error'][$i], 'size' => $_FILES['photos']['size'][$i]]; }
+    elseif (!empty($_FILES['photo'])) $files[] = $_FILES['photo'];
+    $files = array_slice($files, 0, 3);
+    if (!$files) fail('Ajoute au moins une photo.', 422, ['code' => 'photo_required']);
+    $names = [];
+    foreach ($files as $f) { $n = save_photo($f, 'i'); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
+    q('INSERT INTO reports(site,kind,cat,body,photo,user_id,user_name,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [$site, $kind, $cat, $body, implode(',', $names), $u['id'], $u['name'], 'open', now()]);
+    $ttl = ($kind === 'panne' ? '🛠 Matériel à réparer' : '⚠️ Incident') . ' · ' . ($SITES[$site]['name'] ?? $site);
+    $txt = $u['name'] . ' : ' . ($cat ? $cat . ' — ' : '') . (mb_strlen($body) > 110 ? mb_substr($body, 0, 107) . '…' : $body);
+    push_admins($ttl, $txt, '/admin.html#signalements'); push_roles(['manager'], $ttl, $txt, '/admin.html', 'latest_push_mgr');
+    jout(['ok' => true]);
+  }
+  case 'report_list': {
+    need_user(); ensure_reports();
+    if (in_array($u['role'], ['admin', 'manager'])) {
+      $st = ($_GET['status'] ?? 'open') === 'all' ? 'all' : 'open';
+      jout(['ok' => true, 'items' => rows('SELECT * FROM reports' . ($st === 'open' ? " WHERE status<>'done'" : '') . ' ORDER BY (status=\'done\'), id DESC LIMIT 100'), 'sites' => $SITES, 'can_edit' => true]);
+    }
+    need_site($site);
+    jout(['ok' => true, 'items' => rows("SELECT id,cat,body,user_name,status,created_at FROM reports WHERE site=? AND kind='panne' AND status<>'done' ORDER BY id DESC LIMIT 50", [$site]), 'can_edit' => false]);
+  }
+  case 'report_update': {
+    need_mgr(); ensure_reports();
+    $stt = in_array($in['status'] ?? '', ['open', 'doing', 'done'], true) ? $in['status'] : 'open';
+    $note = mb_substr(trim((string)($in['note'] ?? '')), 0, 300);
+    q('UPDATE reports SET status=?, note=?, resolved_at=?, resolved_by=? WHERE id=?', [$stt, $note, $stt === 'done' ? now() : null, $stt === 'done' ? $u['name'] : null, (int)($in['id'] ?? 0)]);
+    jout(['ok' => true]);
+  }
 
   // ---------- export mensuel imprimable / PDF (gérant) ----------
   case 'export': {

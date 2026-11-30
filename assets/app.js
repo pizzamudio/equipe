@@ -192,7 +192,7 @@ function renderService() {
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
     ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">🌡️ Relevés de températures : à faire dès le début du service</b><br>Il manque : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
     ${motiv()}
-    ${(D.notices || []).map((n) => `<div class="banner" style="border-color:var(--gold);margin-bottom:10px"><b style="color:var(--gold)">📣 Consigne</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span></div>`).join('')}
+    ${(D.notices || []).map((n) => `<div class="banner" style="border-color:${n.read ? 'var(--bd)' : 'var(--gold)'};margin-bottom:10px"><b style="color:var(--gold)">📣 Message de ${esc(n.created_by || 'ton responsable')}</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span>${n.read ? '<br><small class="mut">✓ Lu</small>' : `<br><button class="btn small" data-rd="${n.id}" style="margin-top:8px">J'ai lu ✓</button>`}</div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
     <div class="stack ${firstIn ? 'cascade' : ''}" style="margin-top:10px">${D.tasks.map((t, i) => `
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
@@ -208,6 +208,7 @@ function renderService() {
       ? `<div class="banner" style="margin-top:18px;border-color:var(--ok)"><b>✓ Ta part est validée</b><br>Merci ! ${rem ? `Il reste ${rem} tâche${rem > 1 ? 's' : ''} à cocher par l'équipe : le service sera clôturé automatiquement quand tout sera fait.` : 'Le service se clôture dès que les relevés de températures sont faits.'}</div>`
       : `<button class="btn ${canFin ? 'ok' : ''} full" id="fin" style="margin-top:18px" ${canFin ? '' : 'disabled'}>J'ai fini mes tâches</button><p class="mut" style="font-size:13px;margin:8px 2px 0">${!(D.mine) ? 'Coche tes tâches, puis valide ta part sans attendre les autres.' : tm ? 'Fais d\'abord les relevés de températures.' : 'Ta part sera validée. Pas besoin d\'attendre les collègues.'}</p>`) : ''}
     ${!D.closed && (D.finishers || []).length ? `<p class="mut" style="font-size:13px;margin:10px 2px 0">Ont validé leur part : ${D.finishers.map((f) => esc(f.name)).join(', ')}</p>` : ''}
+    <button class="btn ghost full" id="sg" style="margin-top:14px">⚠️ Signaler un problème ou du matériel à réparer</button>
     <div style="height:20px"></div>${nav('service')}</div>`;
   bindNav();
   const bi = $('.bar i'); if (bi) requestAnimationFrame(() => requestAnimationFrame(() => { bi.style.width = bi.dataset.w + '%'; st.prevPct = pct; }));
@@ -216,6 +217,8 @@ function renderService() {
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
   const c = $('#fin'); if (c) c.onclick = finishMine;
   const gt = $('#gt'); if (gt) gt.onclick = viewTemps;
+  app.querySelectorAll('[data-rd]').forEach((b) => b.onclick = async () => { b.disabled = true; await api('notice_read', { body: { id: +b.dataset.rd } }); const n = (D.notices || []).find((x) => x.id === +b.dataset.rd); if (n) n.read = true; renderService(); });
+  const sg = $('#sg'); if (sg) sg.onclick = () => viewSignal();
 }
 function sheet(title, bodyHtml) {
   const el = document.createElement('div'); el.className = 'sheet';
@@ -453,6 +456,39 @@ async function viewPlanning(mine) {
 }
 const MOTIV = ["Un service nickel, c'est une équipe qui se serre les coudes 💪", "Chaque pizza que tu sors, c'est un sourire en plus pour un client 🍕", "Petit à petit, le four fait son nid… et toi tu fais la différence 🔥", "Propre, carré, régulier : c'est ça qui fait les grandes pizzerias ✨", "Un geste à la fois. Tu gères, et ça se voit 😎", "L'hygiène, c'est la signature des pros. Et toi t'es un pro 👌", "Bon service ! Aujourd'hui encore, on fait du beau boulot 🚀", "Le secret d'une bonne soirée ? De la bonne humeur et un plan de travail impeccable 😄", "Ensemble on va plus vite, et on finit plus tôt 🤝", "Même quand c'est le rush, garde le sourire : il se sert avec la pizza 😁", "Ce que tu fais bien aujourd'hui, les clients le goûtent ce soir 🍅", "T'es une pièce clé de l'équipe Pizza Mudio, ne l'oublie pas 🌟", "Fier du travail bien fait : c'est la meilleure des récompenses 🏆", "Un petit effort maintenant, une grosse tranquillité à la fin du service 😌", "La régularité bat le talent quand le talent n'est pas régulier. Toi, t'as les deux 💯", "Respire, souris, déroule ta liste : tout va bien se passer 🌴"];
 const motiv = () => { const n = (st.user && st.user.name || '').split(' ')[0]; if (!st.mt) st.mt = MOTIV[Math.floor(Math.random() * MOTIV.length)]; return `<div class="banner" style="margin-bottom:10px;border-color:var(--or)">💬 <b>${n ? esc(n) + ', ' : ''}</b>${esc(st.mt.charAt(0).toLowerCase() === st.mt.charAt(0) ? st.mt : st.mt.charAt(0).toLowerCase() + st.mt.slice(1))}</div>`; };
+// ---------- signaler un problème / matériel à réparer ----------
+const SG_CATS = { panne: ['Four', 'Frigo ou congélateur', 'Friteuse', 'Plonge / lave-vaisselle', 'Caisse / informatique', 'Autre matériel'], incident: ['Produit abîmé ou périmé', 'Nuisible', 'Fuite / dégât', 'Blessure ou accident', 'Autre'] };
+async function viewSignal(tab) {
+  stopPoll(); st.view = 'signal'; st.sgTab = tab || st.sgTab || 'new';
+  app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
+  const j = await api('report_list', { q: { site: st.site } });
+  if (j && j.code === 'login') { st.user = null; return viewLogin(); }
+  const items = (j.items || []).filter((r) => r.kind === undefined || r.kind === 'panne');
+  const stl = { open: 'À réparer', doing: 'En cours' }, photos = [];
+  app.innerHTML = `<div>${head(st.sites[st.site].name)}<div class="eyebrow">${IC.flame}<span>Signalement</span></div><h1>Un <em>problème</em> ?</h1>
+    <div class="seg" style="margin:14px 0"><button data-sg="new" class="${st.sgTab === 'new' ? 'on' : ''}">Signaler</button><button data-sg="list" class="${st.sgTab === 'list' ? 'on' : ''}">À réparer (${items.length})</button></div>
+    ${st.sgTab === 'new' ? `<form id="sgf" class="stack"><div><label>Type</label><select id="sk"><option value="panne">🛠 Matériel en panne / à réparer</option><option value="incident">⚠️ Incident (produit, nuisible, accident…)</option></select></div>
+      <div><label>Catégorie</label><select id="sc"></select></div>
+      <div><label>Que se passe-t-il ?</label><textarea id="sb" maxlength="1000" placeholder="Ex. Le four 2 ne chauffe plus depuis ce soir." required></textarea></div>
+      <button type="button" class="btn ghost" id="sp">${IC.cam} Ajouter une photo (obligatoire)</button><div class="hint">1 à 3 photos.</div><div class="err" id="er"></div><button class="btn full">Envoyer le signalement</button></form>`
+    : `<div class="stack">${items.map((r) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow">🛠 ${esc(r.cat || 'Matériel')}</b><span class="tag ${r.status === 'doing' ? 'y' : 'o'}">${stl[r.status] || 'À réparer'}</span></div><div style="white-space:pre-wrap">${esc(r.body)}</div><small class="mut">${esc(r.user_name)} · ${esc(new Date(r.created_at.replace(' ', 'T')).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))}</small></div>`).join('') || '<div class="banner">Rien à réparer pour le moment 👌</div>'}</div>`}
+    <div style="height:20px"></div><button class="btn ghost full" id="sb2">Retour au service</button></div>`;
+  $('#sb2').onclick = () => viewService();
+  app.querySelectorAll('[data-sg]').forEach((b) => b.onclick = () => viewSignal(b.dataset.sg));
+  if (st.sgTab !== 'new') return;
+  const fill = () => { $('#sc').innerHTML = SG_CATS[$('#sk').value].map((c) => `<option>${esc(c)}</option>`).join(''); }; fill(); $('#sk').onchange = fill;
+  const lab = () => { $('#sp').innerHTML = photos.length ? `${IC.cam} ${photos.length} photo${photos.length > 1 ? 's' : ''} ✓ — en ajouter une autre` : `${IC.cam} Ajouter une photo (obligatoire)`; };
+  $('#sp').onclick = () => { if (photos.length >= 3) { $('#er').textContent = '3 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.multiple = true; f.onchange = () => { [...f.files].forEach((x) => { if (photos.length < 3) photos.push(x); }); lab(); }; f.click(); };
+  $('#sgf').onsubmit = async (e) => {
+    e.preventDefault(); const er = $('#er'); er.textContent = '';
+    if (!photos.length) { er.textContent = 'Ajoute au moins une photo.'; return; }
+    const fd = new FormData(); fd.append('site', st.site); fd.append('kind', $('#sk').value); fd.append('cat', $('#sc').value); fd.append('body', $('#sb').value); photos.forEach((x) => fd.append('photos[]', x));
+    const r = await api('report_create', { body: fd });
+    if (!r.ok) { er.textContent = r.error; return; }
+    app.innerHTML = `<div class="enter">${head()}<div style="text-align:center;padding:40px 10px"><div style="font-size:64px">✅</div><h1>Signalement <em>envoyé</em></h1><p class="mut">Ton gérant est prévenu. Merci d'avoir signalé !</p><button class="btn full" id="ok">Retour au service</button></div></div>`;
+    $('#ok').onclick = () => viewService();
+  };
+}
 // ---------- mon suivi ----------
 const IVL = { entretien: ['Entretien', 'var(--gold)'], positif: ['Point positif', 'var(--ok)'], amelioration: ['À améliorer', 'var(--or)'], autre: ['Note', '#aaa'] };
 async function viewSuivi(month) {
@@ -572,6 +608,8 @@ async function demoApi(a, o = {}) {
       }
       return { ok: true, me: 999, shifts: sh, sites: st.sites, can_edit: false, today: new Date().getDay() || 7 };
     }
+    case 'report_list': return { ok: true, items: [], can_edit: false };
+    case 'notice_read': return { ok: true };
     default: return { ok: true };
   }
 }
