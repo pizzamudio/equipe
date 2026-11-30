@@ -297,7 +297,7 @@ async function viewTemps() {
     ${j.equips.map((e) => `<div class="card temp stack" data-id="${e.id}" data-min="${e.tmin}" data-max="${e.tmax}">
       <div class="row"><b class="grow" style="font-size:17px">${esc(e.name)}</b><span class="mut" style="font-size:13px;font-weight:700">${e.tmin}° à ${e.tmax}°C</span></div>
       ${e.last ? `<div class="row"><span class="val ${e.last.ok ? 'ok' : 'no'}">${e.last.val}°C</span><span class="tag ${e.last.ok ? 'g' : 'r'}">${e.last.ok ? 'OK' : 'HORS LIMITE'}</span><span class="mut" style="font-size:13px">à ${esc(e.last.at)}</span></div>` : '<span class="mut" style="font-size:14px">Pas encore relevé pour ce service</span>'}
-       <div class="row"><input class="v" inputmode="decimal" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"></div>
+       <div class="row"><input class="v grow" inputmode="decimal" autocomplete="off" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"><button type="button" class="btn ghost small sg" aria-label="Mettre le signe moins" style="min-width:56px;font-size:20px;font-weight:800">± −</button></div>
       <div class="hint"></div><select class="act" style="display:none"><option value="">Action corrective…</option>${st.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
       <div class="err"></div><button class="btn small save">Enregistrer</button></div>`).join('')}
     </div>${oil.ok ? (() => {
@@ -331,7 +331,8 @@ async function viewTemps() {
   });
   app.querySelectorAll('.temp').forEach((c) => {
     const min = +c.dataset.min, max = +c.dataset.max, inp = $('.v', c), act = $('.act', c); let photo = null;
-    const val = () => parseFloat(inp.value.replace(',', '.'));
+    $('.sg', c).onclick = () => { const t = inp.value.trim().replace('−', '-'); inp.value = t.startsWith('-') ? t.slice(1) : '-' + t; inp.focus(); inp.oninput(); };
+    const val = () => parseFloat(inp.value.replace(',', '.').replace('−', '-'));
     const bad = () => { const v = val(); return !isNaN(v) && (v < min || v > max); };
     inp.oninput = () => {
       const v = val(), has = !isNaN(v), b = has && (v < min || v > max), g = has && !b, h = $('.hint', c);
@@ -344,7 +345,7 @@ async function viewTemps() {
       const er = $('.err', c); er.textContent = '';
       if (!inp.value.trim()) { er.textContent = 'Saisis la température.'; return; }
       if (bad() && !act.value) { er.textContent = 'Choisis l\'action corrective.'; return; }
-      const fd = new FormData(); fd.append('site', st.site); fd.append('equip_id', c.dataset.id); fd.append('val', inp.value); fd.append('action', act.value);
+      const fd = new FormData(); fd.append('site', st.site); fd.append('equip_id', c.dataset.id); fd.append('val', String(val())); fd.append('action', act.value);
       if (photo) fd.append('photo', photo);
       const r = await api('temp_save', { body: fd });
       if (guard(r)) return;
