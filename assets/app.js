@@ -332,13 +332,13 @@ async function viewRecep() {
     <h1>${'Livraison<br>'}<em>reçue</em></h1>
     <div class="card stack" id="rc" style="margin-top:18px">
       <div><label for="sup">Fournisseur</label><input id="sup" placeholder="Ex. Metro, boucherie…" autocomplete="off"></div>
-      <button type="button" class="btn ghost" id="ph">${IC.cam} Photographier le bon de livraison</button>
+      <button type="button" class="btn ghost" id="ph">${IC.cam} Photographier ou choisir les bons de livraison</button><div class="hint">Tu peux sélectionner plusieurs photos d'un coup.</div>
       <div class="err" id="er"></div><button class="btn" id="sv">Enregistrer la livraison</button></div>
     <h2>Aujourd'hui</h2><div class="stack">${td.items.map((i) => `<div class="card row" style="padding:10px 14px"><div class="grow"><b>${esc(i.supplier)}</b><br><small class="mut">${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small></div>${i.temp === null ? '<span class="tag g">REÇUE</span>' : `<span class="tag ${i.ok == 1 ? 'g' : 'r'}">${i.temp}°C</span>`}</div>`).join('') || '<p class="mut" style="font-size:14px">Aucune livraison enregistrée aujourd\'hui.</p>'}</div>
     <div style="height:20px"></div>${nav('recep')}</div>`;
   bindNav();
-  const lab = () => { $('#ph').innerHTML = photos.length ? `${IC.cam} ${photos.length} bon${photos.length > 1 ? 's' : ''} photographié${photos.length > 1 ? 's' : ''} ✓ — ajouter un autre bon` : `${IC.cam} Photographier le bon de livraison`; };
-  $('#ph').onclick = () => { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = () => { if (f.files[0]) { photos.push(f.files[0]); lab(); } }; f.click(); };
+  const lab = () => { $('#ph').innerHTML = photos.length ? `${IC.cam} ${photos.length} bon${photos.length > 1 ? 's' : ''} photographié${photos.length > 1 ? 's' : ''} ✓ — ajouter un autre bon` : `${IC.cam} Photographier ou choisir les bons de livraison`; };
+  $('#ph').onclick = () => { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.multiple = true; f.onchange = () => { for (const x of f.files) { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; break; } photos.push(x); } lab(); }; f.click(); };
   $('#sv').onclick = async () => {
     const er = $('#er'); er.textContent = '';
     if (!$('#sup').value.trim()) { er.textContent = 'Indique le fournisseur.'; return; }
