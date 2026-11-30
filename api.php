@@ -18,7 +18,7 @@ function need_staff(): void {
 }
 function norm_task(array $t, array $checks): array {
   $c = $checks[$t['id']] ?? null;
-  return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'],
+  return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(2, (int)$t['photo_req']),
           'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo'])];
 }
 
@@ -102,13 +102,23 @@ switch ($a) {
     $old = row('SELECT * FROM checks WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]);
     $done = !in_array($in['done'] ?? '1', ['0', 0, false, 'false'], true);
     if (!$done) {
-      if ($old) { del_photo($old['photo']); q('DELETE FROM checks WHERE id=?', [$old['id']]); }
+      if ($old) { del_photos($old['photo']); q('DELETE FROM checks WHERE id=?', [$old['id']]); }
       jout(['ok' => true]);
     }
-    $photo = !empty($_FILES['photo']) ? save_photo($_FILES['photo'], 's' . $sv['id']) : null;
-    if ($t['photo_req'] && !$photo && !($old && $old['photo'])) fail('Une photo est obligatoire pour cette tâche.', 422, ['code' => 'photo_required']);
+    ensure_check_photos();
+    $files = [];
+    if (!empty($_FILES['photos']['tmp_name']) && is_array($_FILES['photos']['tmp_name'])) {
+      foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) $files[] = ['tmp_name' => $tmp, 'error' => $_FILES['photos']['error'][$i], 'size' => $_FILES['photos']['size'][$i]];
+    } elseif (!empty($_FILES['photo'])) $files[] = $_FILES['photo'];
+    $files = array_slice($files, 0, 4);
+    $need = max(0, min(2, (int)$t['photo_req']));
+    $have = ($old && $old['photo']) ? count(explode(',', $old['photo'])) : 0;
+    if (count($files) < $need && !($have >= $need && !$files)) fail($need > 1 ? 'Deux photos sont obligatoires (angles différents).' : 'Une photo est obligatoire pour cette tâche.', 422, ['code' => 'photo_required']);
+    $names = [];
+    foreach ($files as $f) { $n = save_photo($f, 's' . $sv['id']); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
+    $photo = $names ? implode(',', $names) : null;
     if ($old) {
-      if ($photo) { del_photo($old['photo']); q('UPDATE checks SET photo=? WHERE id=?', [$photo, $old['id']]); }
+      if ($photo) { del_photos($old['photo']); q('UPDATE checks SET photo=? WHERE id=?', [$photo, $old['id']]); }
     } else {
       q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo) VALUES(?,?,?,?,?,?,?)',
         [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo]);
@@ -369,7 +379,7 @@ switch ($a) {
     need_admin(); need_site($site);
     $title = trim($in['title'] ?? ''); $svc = in_array($in['service'] ?? '', ['midi', 'soir', 'both']) ? $in['service'] : 'both';
     if ($title === '') fail('Nom de tâche requis.');
-    $info = trim($in['info'] ?? ''); $pr = empty($in['photo_req']) || $in['photo_req'] === 'false' ? 0 : 1;
+    $info = trim($in['info'] ?? ''); $pr = ($in['photo_req'] ?? 0) === true || ($in['photo_req'] ?? '') === 'true' ? 1 : max(0, min(2, (int)($in['photo_req'] ?? 0)));
     if (!empty($in['id'])) q('UPDATE tasks SET site=?,service=?,title=?,info=?,photo_req=? WHERE id=?', [$site, $svc, $title, $info, $pr, (int)$in['id']]);
     else {
       $pos = (int)row('SELECT COALESCE(MAX(pos),0)+1 p FROM tasks WHERE site=?', [$site])['p'];

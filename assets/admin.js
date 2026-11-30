@@ -116,14 +116,14 @@ async function reportDetail(id) {
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   const s = j.service, by = {};
   j.checks.forEach((c) => (by[c.user_name] = by[c.user_name] || []).push(c));
-  const photos = j.checks.filter((c) => c.photo).length;
+  const photos = j.checks.reduce((a, c) => a + (c.photo ? c.photo.split(',').length : 0), 0);
   V().innerHTML = `<button class="btn ghost small" id="back">← Rapports</button>
     <div class="eyebrow" style="margin-top:14px">${FLAME}<span>Rapport de service</span></div>
     <h1 style="font-size:30px">${esc(SITES[s.site]?.name || s.site)} · <em>${s.svc === 'midi' ? 'midi' : 'soir'}</em></h1>
     <p class="mut" style="margin:6px 0">${esc(fdate(s.day))}${s.closed_at ? ' · clôturé à ' + hm(s.closed_at) : ' · non clôturé'}</p>
     <div class="row" style="flex-wrap:wrap"><span class="tag g">${j.checks.length} TÂCHE${j.checks.length > 1 ? "S" : ""} FAITE${j.checks.length > 1 ? "S" : ""}</span><span class="tag y">${photos} PHOTO${photos > 1 ? "S" : ""}</span></div>
     ${Object.entries(by).map(([n, cs]) => `<div class="person">${esc(n)}</div><div class="stack">${cs.map((c) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow">${esc(c.task_title)}</b><span class="mut" style="font-size:13px">${hm(c.done_at)}</span></div>
-      ${c.photo ? `<div class="thumbs"><img src="api.php?a=photo&f=${encodeURIComponent(c.photo)}" alt="Photo ${esc(c.task_title)}" loading="lazy"></div>` : ''}</div>`).join('')}</div>`).join('')}
+      ${c.photo ? `<div class="thumbs">${c.photo.split(',').map((f) => `<img src="api.php?a=photo&f=${encodeURIComponent(f)}" alt="Photo ${esc(c.task_title)}" loading="lazy">`).join('')}</div>` : ''}</div>`).join('')}</div>`).join('')}
     ${(j.finishers || []).length ? `<div class="banner" style="margin-top:14px"><b>Ont validé leur part :</b> ${j.finishers.map((f) => esc(f.name) + ' (' + hm(f.done_at) + ')').join(' · ')}</div>` : ''}
     ${j.temps.length ? `<h2>Températures du jour</h2><div class="stack">${j.temps.map((t) => `<div class="card row" style="padding:12px 14px"><b class="grow">${esc(t.equip_name)}</b><span class="tag ${t.ok == 1 ? 'g' : 'o'}">${t.val}°C</span><span class="mut" style="font-size:12px">${hm(t.created_at)} · ${esc(t.user_name)}</span></div>${t.ok == 1 ? '' : `<div class="banner">Action : ${esc(t.action)}</div>`}`).join('')}</div>` : ''}
     ${s.reviewed == 1 && s.reviewed_by ? `<div class="banner" style="margin-top:20px">Vérifié par <b>${esc(s.reviewed_by)}</b>${s.reviewed_at ? ' à ' + hm(s.reviewed_at) : ''}</div>` : ''}
@@ -150,13 +150,13 @@ async function taches(edit) {
   const list = j.tasks.filter((t) => t.site === tsite);
   const e = edit || { id: '', title: '', info: '', service: 'soir', photo_req: 0 };
   V().innerHTML = `<div class="row" style="margin-bottom:6px">${Object.entries(SITES).map(([k, s]) => `<button class="btn small ${tsite === k ? '' : 'ghost'} grow" data-s="${k}">${esc(s.name)}</button>`).join('')}</div>
-    ${['midi', 'soir', 'both'].map((sv) => { const l = list.filter((t) => t.service === sv); return l.length ? `<h2>${SVCN[sv]}</h2><div class="stack">${l.map((t) => `<div class="card row" style="padding:8px 8px 8px 16px"><div class="grow"><b>${esc(t.title)}</b><br><small class="${t.photo_req == 1 ? '' : 'mut'}" style="${t.photo_req == 1 ? 'color:var(--gold)' : ''}">${t.photo_req == 1 ? 'Photo obligatoire' : 'Photo facultative'}</small></div>
+    ${['midi', 'soir', 'both'].map((sv) => { const l = list.filter((t) => t.service === sv); return l.length ? `<h2>${SVCN[sv]}</h2><div class="stack">${l.map((t) => `<div class="card row" style="padding:8px 8px 8px 16px"><div class="grow"><b>${esc(t.title)}</b><br><small class="${t.photo_req > 0 ? '' : 'mut'}" style="${t.photo_req > 0 ? 'color:var(--gold)' : ''}">${t.photo_req == 2 ? '2 photos obligatoires' : t.photo_req == 1 ? 'Photo obligatoire' : 'Photo facultative'}</small></div>
       <button class="icon bare" data-up="${t.id}" aria-label="Monter">↑</button><button class="icon bare" data-dn="${t.id}" aria-label="Descendre">↓</button><button class="icon bare" data-ed="${t.id}" aria-label="Modifier">✎</button><button class="icon bare" data-del="${t.id}" aria-label="Retirer" style="color:var(--or)">✕</button></div>`).join('')}</div>` : ''; }).join('')}
     <h2>${e.id ? 'Modifier la tâche' : 'Nouvelle tâche'}</h2>
     <form id="tf" class="card stack"><div><label>Nom</label><input id="tt" value="${esc(e.title)}" placeholder="Ex. Dégraisser la hotte" required></div>
     <div><label>Service</label><select id="ts">${['soir', 'midi', 'both'].map((v) => `<option value="${v}" ${e.service === v ? 'selected' : ''}>${SVCN[v]}</option>`).join('')}</select></div>
     <div><label>Consignes (bouton ⓘ pour l'employé)</label><textarea id="ti" placeholder="Facultatif">${esc(e.info)}</textarea></div>
-    <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="tp" type="checkbox" style="width:24px;min-height:24px" ${e.photo_req == 1 ? 'checked' : ''}> Photo obligatoire</label>
+    <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"></label><div><label>Photos obligatoires</label><select id="tp"><option value="0" ${e.photo_req == 0 ? 'selected' : ''}>Facultative</option><option value="1" ${e.photo_req == 1 ? 'selected' : ''}>1 photo obligatoire</option><option value="2" ${e.photo_req == 2 ? 'selected' : ''}>2 photos obligatoires (angles différents)</option></select></div>
     <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>
     <p class="mut" style="font-size:13px">Retirer une tâche ne supprime pas les anciens rapports.</p>`;
   V().querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { tsite = b.dataset.s; taches(); });
@@ -168,7 +168,7 @@ async function taches(edit) {
   const cx = $('#cx'); if (cx) cx.onclick = () => taches();
   $('#tf').onsubmit = async (ev) => {
     ev.preventDefault();
-    const r = await api('task_save', { body: { id: e.id, site: tsite, service: $('#ts').value, title: $('#tt').value, info: $('#ti').value, photo_req: $('#tp').checked } });
+    const r = await api('task_save', { body: { id: e.id, site: tsite, service: $('#ts').value, title: $('#tt').value, info: $('#ti').value, photo_req: +$('#tp').value } });
     if (!r.ok) { $('#er').textContent = r.error; return; } taches();
   };
 }

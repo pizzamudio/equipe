@@ -190,6 +190,11 @@ function save_photo(array $file, string $prefix): ?string {
   imagejpeg($src, DATA_DIR . '/photos/' . $name, 78);
   return $name;
 }
+function del_photos(?string $names): void { foreach (explode(',', (string)$names) as $n) del_photo($n); }
+function ensure_check_photos(): void {
+  static $d = false; if ($d) return; $d = true;
+  if (db()->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite' && !setting('checks_photo_text')) { try { db()->exec('ALTER TABLE checks MODIFY photo TEXT NULL'); set_setting('checks_photo_text', '1'); } catch (Throwable $e) {} }
+}
 function del_photo(?string $name): void {
   if ($name && preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $name)) @unlink(DATA_DIR . '/photos/' . $name);
 }
