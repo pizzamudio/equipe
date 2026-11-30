@@ -30,10 +30,44 @@ async function boot() {
   if (!s.user) return login();
   ROLE = s.user.role;
   if (!['admin', 'manager'].includes(ROLE)) { app.innerHTML = `<div class="top"><img class="logo" src="assets/logo.svg"></div><h1>Réservé au <em>gérant</em></h1><p class="mut">Cette page est protégée.</p><a class="btn" href="/">Retour</a>`; return; }
+  if (ROLE === 'manager' && !(await pushReady())) return pushGate();
   window.addEventListener('hashchange', route);
   setInterval(refreshPending, 30000);
   await refreshPending(); route();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+async function enablePush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return { ok: false, msg: 'Ce navigateur ne gère pas les notifications. Sur iPhone, ajoute d\'abord le site à l\'écran d\'accueil.' };
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return { ok: false, msg: 'Notifications refusées. Autorise-les dans les réglages du navigateur pour ce site, puis réessaie.' };
+  await navigator.serviceWorker.register('sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  const k = await api('push_key');
+  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(k.key) }));
+  const r = await api('push_sub', { body: sub.toJSON() });
+  return r.ok ? { ok: true } : { ok: false, msg: r.error };
+}
+async function pushReady() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return false;
+    await navigator.serviceWorker.register('sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return false;
+    const r = await api('push_sub', { body: sub.toJSON() });
+    return !!r.ok;
+  } catch (_) { return false; }
+}
+function pushGate() {
+  const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg" alt="Pizza Mudio"><div class="eyebrow">${FLAME}<span>Accès responsable</span></div>
+    <h1>Active les <em>notifications</em></h1>
+    <p class="mut">Pour vérifier les fins de service, tu dois recevoir une notification à chaque clôture. Cette étape est obligatoire pour continuer.</p>
+    ${ios && !standalone ? '<div class="banner"><b>iPhone :</b> ouvre ce site dans Safari, touche Partager puis « Sur l\'écran d\'accueil », ouvre l\'icône créée, puis reviens ici.</div>' : ''}
+    <div class="err" id="er"></div><button class="btn full" id="pg" style="margin-top:14px">Activer les notifications</button>
+    <button class="btn ghost full" id="pq" style="margin-top:10px">Quitter</button></div>`;
+  $('#pg').onclick = async () => { $('#er').textContent = ''; $('#pg').disabled = true; let r; try { r = await enablePush(); } catch (e) { r = { ok: false, msg: 'Impossible d\'activer : ' + e.message }; } $('#pg').disabled = false; if (r.ok) boot(); else $('#er').textContent = r.msg; };
+  $('#pq').onclick = async () => { await api('logout', { body: {} }); boot(); };
 }
 function login() {
   app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg"><div class="eyebrow">${FLAME}<span>Gestion</span></div><h1>Accès <em>gérant</em></h1>
