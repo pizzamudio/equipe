@@ -32,6 +32,12 @@ foreach ($h as $w) {
     $sv = service_row($code, $svc, false);
     if ($sv && $sv['closed_at']) continue;
     $miss = missing_temps($code, $svc);
+    $ka = "ta_{$code}_{$svc}_" . date('Y-m-d'); // alerte gérant : relevés toujours manquants 45 min après le début du service
+    if ($miss && $now >= $start + 45 * 60 && !setting($ka)) {
+      set_setting($ka, '1');
+      new_alert('temp', $code, 'Relevés de températures non faits (service du ' . $svc . ', plus de 45 min après le début) : ' . implode(', ', $miss) . '.');
+      $out[] = "alerte temperatures $code $svc";
+    }
     $key = "tr_{$code}_{$svc}_" . date('Y-m-d-H');
     $kst = "st_{$code}_{$svc}_" . date('Y-m-d');
     if (!setting($kst)) { // premier passage dans la plage : rappel de début de service
