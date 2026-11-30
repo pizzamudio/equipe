@@ -350,6 +350,30 @@ async function viewRecep() {
     viewRecep();
   };
 }
+// ---------- raccourci écran d'accueil ----------
+(() => {
+  const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  const ua = navigator.userAgent, inApp = /FBAN|FBAV|Messenger|Instagram|Line\//i.test(ua);
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const seen = () => { try { return Date.now() - (+localStorage.getItem('pm_a2hs') || 0) < 3 * 86400000; } catch (e) { return false; } };
+  const mark = () => { try { localStorage.setItem('pm_a2hs', String(Date.now())); } catch (e) {} };
+  let deferred = null;
+  const show = (html, onGo) => {
+    if (document.getElementById('a2hs') || standalone() || seen() || inApp) return;
+    const d = document.createElement('div'); d.id = 'a2hs'; d.className = 'banner';
+    d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:50;box-shadow:0 8px 30px rgba(0,0,0,.5)';
+    d.innerHTML = `<div class="row"><div class="grow">${html}</div><button class="btn ghost small" id="a2x" aria-label="Fermer">✕</button></div>${onGo ? '<button class="btn small" id="a2go" style="margin-top:10px">Ajouter à l\'écran d\'accueil</button>' : ''}`;
+    document.body.appendChild(d);
+    d.querySelector('#a2x').onclick = () => { mark(); d.remove(); };
+    if (onGo) d.querySelector('#a2go').onclick = async () => { d.remove(); mark(); await onGo(); };
+  };
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); deferred = e;
+    setTimeout(() => show('<b>Raccourci :</b> ajoute l\'appli à l\'écran d\'accueil de ton téléphone pour l\'ouvrir en un clic.', async () => { deferred.prompt(); try { await deferred.userChoice; } catch (x) {} deferred = null; }), 1500);
+  });
+  window.addEventListener('appinstalled', () => { mark(); const d = document.getElementById('a2hs'); if (d) d.remove(); });
+  if (ios) setTimeout(() => show('<b>Ajoute l\'appli à l\'écran d\'accueil :</b> touche le bouton <b>Partager</b> (le carré avec une flèche vers le haut), puis <b>« Sur l\'écran d\'accueil »</b>.', null), 2500);
+})();
 window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st.view === 'service' && !busy) viewService(true); });
