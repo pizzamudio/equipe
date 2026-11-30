@@ -218,16 +218,23 @@ async function viewTemps() {
     <h1>${'Relevés de<br>'}<em>températures</em></h1><div class="stack" style="margin-top:18px">
     ${j.equips.map((e) => `<div class="card temp stack" data-id="${e.id}" data-min="${e.tmin}" data-max="${e.tmax}">
       <div class="row"><b class="grow" style="font-size:17px">${esc(e.name)}</b><span class="mut" style="font-size:13px;font-weight:700">${e.tmin}° à ${e.tmax}°C</span></div>
-      ${e.last ? `<div class="row"><span class="val ${e.last.ok ? 'ok' : 'no'}">${e.last.val}°C</span><span class="tag ${e.last.ok ? 'g' : 'o'}">${e.last.ok ? 'OK' : 'HORS LIMITE'}</span><span class="mut" style="font-size:13px">à ${esc(e.last.at)}</span></div>` : '<span class="mut" style="font-size:14px">Pas encore relevé aujourd\'hui</span>'}
-      <div class="row"><input class="v" inputmode="decimal" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"><button class="icon cam" aria-label="Photo (facultative)">${IC.cam}</button></div>
-      <select class="act" style="display:none"><option value="">Action corrective…</option>${st.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
+      ${e.last ? `<div class="row"><span class="val ${e.last.ok ? 'ok' : 'no'}">${e.last.val}°C</span><span class="tag ${e.last.ok ? 'g' : 'r'}">${e.last.ok ? 'OK' : 'HORS LIMITE'}</span><span class="mut" style="font-size:13px">à ${esc(e.last.at)}</span></div>` : '<span class="mut" style="font-size:14px">Pas encore relevé aujourd\'hui</span>'}
+       <div class="row"><input class="v" inputmode="decimal" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"><button class="icon cam" aria-label="Photo (facultative)">${IC.cam}</button></div>
+      <div class="hint"></div><select class="act" style="display:none"><option value="">Action corrective…</option>${st.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
       <div class="err"></div><button class="btn small save">Enregistrer</button></div>`).join('')}
     </div><div style="height:20px"></div>${nav('temps')}</div>`;
   bindNav();
   app.querySelectorAll('.temp').forEach((c) => {
     const min = +c.dataset.min, max = +c.dataset.max, inp = $('.v', c), act = $('.act', c); let photo = null;
-    const bad = () => { const v = parseFloat(inp.value.replace(',', '.')); return !isNaN(v) && (v < min || v > max); };
-    inp.oninput = () => { const b = bad(); act.style.display = b ? '' : 'none'; c.classList.toggle('bad', b); };
+    const val = () => parseFloat(inp.value.replace(',', '.'));
+    const bad = () => { const v = val(); return !isNaN(v) && (v < min || v > max); };
+    inp.oninput = () => {
+      const v = val(), has = !isNaN(v), b = has && (v < min || v > max), g = has && !b, h = $('.hint', c);
+      act.style.display = b ? '' : 'none';
+      c.classList.toggle('bad', b); c.classList.toggle('good', g); inp.classList.toggle('bad', b); inp.classList.toggle('good', g);
+      h.className = 'hint' + (b ? ' bad' : g ? ' good' : '');
+      h.textContent = b ? `✗ Hors limite (${min}° à ${max}°C) — choisis l'action corrective` : g ? '✓ Température conforme' : '';
+    };
     $('.cam', c).onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = () => { photo = f.files[0]; $('.cam', c).classList.add('on'); }; f.click(); };
     $('.save', c).onclick = async () => {
       const er = $('.err', c); er.textContent = '';
