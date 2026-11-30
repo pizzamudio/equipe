@@ -86,7 +86,12 @@ switch ($a) {
     $pw = $in['password'] ?? '';
     if (strlen($pw) < 8) fail('Mot de passe : 8 caractères minimum.');
     q('UPDATE users SET pass_hash=?, invite_token=NULL WHERE id=?', [password_hash($pw, PASSWORD_DEFAULT), $r['id']]);
-    jout(['ok' => true]);
+    // connexion automatique : l'employé n'a pas à retaper son e-mail et son mot de passe
+    $nu = row('SELECT id,name,role,email FROM users WHERE id=?', [$r['id']]);
+    ensure_security(); log_login($nu['email'], true, 'création du compte');
+    start_session(); session_regenerate_id(true); $_SESSION['uid'] = (int)$nu['id']; $_SESSION['login_ts'] = time();
+    setcookie(session_name(), session_id(), ['expires' => time() + 2592000, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
+    jout(['ok' => true, 'email' => $nu['email'], 'user' => ['name' => $nu['name'], 'role' => $nu['role']]]);
   }
   case 'latest': { // lu par le service worker après un push
     need_user();

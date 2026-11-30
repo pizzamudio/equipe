@@ -96,13 +96,13 @@ function viewLogin(msg = '') {
     <div class="eyebrow">${IC.flame}<span>Équipe · Clôture et hygiène</span></div>
     <h1>${lastWordOrange('Prêt pour le service ?').replace('<em>?</em>', '?')}</h1>
     <form id="f" class="stack" style="margin-top:22px" autocomplete="on">
-      <div><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" inputmode="email" required></div>
+      <div><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" required></div>
       <div><label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div>
       <label class="chk"><input type="checkbox" id="rm" checked> Rester connecté</label><label class="chk"><input type="checkbox" id="se" checked> Se souvenir de mon e-mail</label>
       <div class="err" id="er">${esc(msg)}</div>
       <button class="btn full" id="go">Se connecter</button>
     </form>
-    <p class="mut" style="text-align:center;font-size:13px">Accès sur invitation du gérant uniquement.</p>
+    <p class="mut" style="text-align:center;font-size:13px">Accès sur invitation du gérant uniquement. Utilise l'e-mail de ton invitation. Mot de passe oublié ? Demande une nouvelle invitation à ton responsable.</p>
     ${/FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent) ? '<div class="banner"><b>Astuce :</b> tu es dans le navigateur de Messenger. Ouvre le site dans Chrome ou Safari (menu ⋮ puis « Ouvrir dans le navigateur ») pour rester connecté.</div>' : ''}</div>`;
   try { const m = localStorage.getItem('pm_email'); if (m) { $('#em').value = m; $('#pw').focus(); } } catch (e) {}
   $('#f').onsubmit = async (e) => {
@@ -118,17 +118,20 @@ function viewLogin(msg = '') {
 function viewInvite(token) {
   app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg" alt="Pizza Mudio"><p class="mut" id="who">Vérification du lien…</p></div>`;
   api('invite_info', { q: { token } }).then((j) => {
-    if (!j.ok) { app.innerHTML = `<div class="enter">${head()}<h1>Lien <em>invalide</em></h1><p class="mut">${esc(j.error)} Demande une nouvelle invitation au gérant.</p></div>`; return; }
+    if (!j.ok) { app.innerHTML = `<div class="enter">${head()}<h1>Ce lien a <em>déjà servi</em></h1><p class="mut">Si tu as déjà créé ton mot de passe, ton compte existe : connecte-toi avec ton e-mail et ce mot de passe. Sinon, demande une nouvelle invitation à ton responsable.</p><button class="btn full" id="gl" style="margin-top:10px">Me connecter</button></div>`; $('#gl').onclick = () => { history.replaceState(null, '', '/'); init(); }; return; }
     app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg" alt="Pizza Mudio">
       <div class="eyebrow">${IC.flame}<span>Bienvenue ${esc(j.name)}</span></div><h1>Crée ton <em>accès</em></h1>
       <form id="f" class="stack" style="margin-top:22px"><div><label>E-mail</label><input value="${esc(j.email)}" disabled></div>
-      <div><label for="pw">Choisis un mot de passe</label><input id="pw" type="password" autocomplete="new-password" minlength="8" required></div>
-      <div class="err" id="er"></div><button class="btn full">Créer mon compte</button></form></div>`;
+      <div><label for="pw">Choisis un mot de passe (8 caractères minimum)</label><div class="row"><input id="pw" class="grow" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" minlength="8" required><button type="button" class="btn ghost small" id="eye" aria-label="Afficher le mot de passe">👁</button></div></div>
+      <div class="err" id="er"></div><button class="btn full">Créer mon compte</button></form>
+      ${/FBAN|FBAV|Messenger|Instagram|WhatsApp|Line\//i.test(navigator.userAgent) ? '<div class="banner" style="margin-top:12px"><b>Astuce :</b> tu es dans le navigateur de WhatsApp ou Messenger. Ouvre ce lien dans Safari (iPhone) ou Chrome (Android) : menu ⋯ ou ⋮ puis « Ouvrir dans le navigateur ». Sinon tu devras te reconnecter souvent.</div>' : ''}</div>`;
+    $('#eye').onclick = () => { const i = $('#pw'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#f').onsubmit = async (e) => {
       e.preventDefault();
       const r = await api('accept_invite', { body: { token, password: $('#pw').value } });
       if (!r.ok) { $('#er').textContent = r.error; return; }
-      history.replaceState(null, '', '/'); viewLogin('Compte créé. Connecte-toi.');
+      try { localStorage.setItem('pm_email', r.email || j.email); } catch (e2) {}
+      history.replaceState(null, '', '/'); init();
     };
   });
 }
@@ -516,6 +519,7 @@ async function viewSuivi(month) {
 function tourSlides(role) {
   const sl = [
     ['🍕🔥', 'Yo <em>l\'équipe</em> !', 'Nouvelle appli Pizza Mudio ! À chaque service, on la lance et on déroule : c\'est ce qui nous garde <b>nickel côté hygiène et loi</b>. 1 minute chrono pour tout capter 👇'],
+    ['🔗', 'Ton <em>lien</em> magique', 'Pour revenir sur l\'appli, ouvre toujours <b>equipe.pizzamudio.re</b> (le lien d\'invitation ne marche qu\'une fois). Encore mieux : ajoute-la à ton <b>écran d\'accueil</b> 📲 et c\'est un clic.'],
     ['✅', 'Check, check, <em>check</em>', 'Une tâche faite = tu la coches. Nettoyage, rangement, tout y est. Certaines veulent une photo : clique sur l\'appareil 📸 et c\'est réglé.'],
     ['🌡️', 'Températures : <em>d\'abord</em> !', 'Dès le <b>début du service</b>, tu relèves les frigos et le congel. Ça passe au <b>vert</b> ? Parfait 😎 Ça passe au <b>rouge</b> ? Pas de panique, tu choisis ce que tu as fait. <b>Obligatoire</b> à chaque service.'],
     ['🚚', 'Livraison <em>en vue</em> !', 'Un livreur débarque ? Tu notes le fournisseur et tu prends en photo le bon de livraison (ou plusieurs d\'un coup). 10 secondes, c\'est plié.'],
