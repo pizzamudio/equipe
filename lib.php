@@ -273,6 +273,7 @@ function new_alert(string $kind, string $site, string $msg, bool $mail = true): 
   $label = $SITES[$site]['name'] ?? ($site ?: 'Pizza Mudio');
   if ($mail) mail_owner("⚠ $label : alerte", "$msg\n\nÀ confirmer avec « OK » dans le panneau : " . BASE_URL . "/admin.html");
   push_admins("⚠ $label", $msg, '/admin.html#alertes');
+  if ($kind === 'inactif') push_roles(['manager'], "⚠ $label", $msg, '/admin.html', 'latest_push_mgr');
 }
 function ensure_user_cols(): void {
   static $done = false; if ($done) return; $done = true;
