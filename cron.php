@@ -63,13 +63,13 @@ if ($n) {
 }
 // Nettoyage des tentatives de connexion
 q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);
-// Alerte d'inactivité : une personne est au planning mais n'a rien fait dans l'appli 60 min après le début de son créneau
+// Alerte d'inactivité : une personne était au planning et, son créneau terminé, n'a toujours rien fait dans l'appli
 try {
   ensure_planning(); ensure_oil(); ensure_recep(); ensure_finish();
   $tn = (string)date('N');
   foreach (rows('SELECT * FROM shifts WHERE day=? AND user_id IS NOT NULL', [$tn]) as $sh) {
     $t0 = strtotime(today() . ' ' . $sh['t_from'] . ':00'); $t1 = strtotime(today() . ' ' . $sh['t_to'] . ':00');
-    if (time() < $t0 + 60 * 60 || time() > $t1) continue;
+    if (time() < $t1 || time() > $t1 + 3 * 3600) continue;
     $ki = 'ia_' . $sh['id'] . '_' . today();
     if (setting($ki)) continue;
     $since = date('Y-m-d H:i:s', $t0 - 15 * 60); $uid = (int)$sh['user_id'];
@@ -78,7 +78,7 @@ try {
         || row('SELECT 1 x FROM oil_log WHERE user_id=? AND created_at>=?', [$uid, $since]);
     if ($act) continue;
     set_setting($ki, '1');
-    new_alert('inactif', (string)$sh['site'], $sh['name'] . ' est au planning (' . $sh['t_from'] . '-' . $sh['t_to'] . ') mais n\'a encore rien fait dans l\'appli, plus d\'1 h après le début de son créneau. Absent, en retard ou oubli ?');
+    new_alert('inactif', (string)$sh['site'], $sh['name'] . ' était au planning (' . $sh['t_from'] . '-' . $sh['t_to'] . ') et n\'a rien fait dans l\'appli pendant son service (aucune tâche, relevé, livraison ni huile). Absent ou oubli ?');
     $out[] = 'inactif ' . $sh['name'];
   }
 } catch (Throwable $e) {}
