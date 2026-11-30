@@ -1,0 +1,249 @@
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const app = $('#app');
+const IC = {
+  flame: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>',
+  check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+  cam: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+};
+const st = { user: null, sites: {}, actions: [], hours: '', site: localStorage.getItem('site') || '', view: '', timer: null };
+let D = null; // données du service en cours
+let busy = false;
+
+async function api(a, o = {}) {
+  const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
+  const init = { credentials: 'same-origin', headers: { 'X-EQ': '1' } };
+  if (o.body) {
+    init.method = 'POST';
+    if (o.body instanceof FormData) init.body = o.body;
+    else { init.body = JSON.stringify(o.body); init.headers['Content-Type'] = 'application/json'; }
+  }
+  try { const r = await fetch(url, init); return await r.json(); } catch (e) { return { ok: false, error: 'Pas de connexion. Réessaie.' }; }
+}
+// gère les réponses « connexion requise » et « accès fermé » ; retourne true si l'écran a changé
+function guard(j) {
+  if (j && j.code === 'login') { st.user = null; viewLogin(); return true; }
+  if (j && j.code === 'closed') { stopPoll(); viewClosed(j.hours || st.hours); return true; }
+  return false;
+}
+function stopPoll() { clearInterval(st.timer); st.timer = null; }
+function head(chip) {
+  return `<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? `<span class="chip">${esc(chip)}</span>` : ''}</div>`;
+}
+function lastWordOrange(t) { const w = t.split(' '); const l = w.pop(); return (w.length ? esc(w.join(' ')) + ' ' : '') + `<em>${esc(l)}</em>`; }
+
+async function init() {
+  const inv = new URLSearchParams(location.search).get('invite');
+  if (inv) return viewInvite(inv);
+  const s = await api('state');
+  if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
+  Object.assign(st, { user: s.user, sites: s.sites, actions: s.actions, hours: s.hours });
+  if (!st.user) return viewLogin();
+  if (!s.access) return viewClosed(s.hours);
+  route();
+}
+function route() {
+  if (!st.sites[st.site]) return viewSites();
+  viewService();
+}
+
+// ---------- connexion ----------
+function viewLogin(msg = '') {
+  stopPoll(); st.view = 'login';
+  app.innerHTML = `<div class="enter">
+    <img class="logo big" src="assets/logo.svg" alt="Pizza Mudio">
+    <div class="eyebrow">${IC.flame}<span>Équipe · Clôture et hygiène</span></div>
+    <h1>${lastWordOrange('Prêt pour le service ?').replace('<em>?</em>', '?')}</h1>
+    <form id="f" class="stack" style="margin-top:22px" autocomplete="on">
+      <div><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" inputmode="email" required></div>
+      <div><label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div>
+      <div class="err" id="er">${esc(msg)}</div>
+      <button class="btn full" id="go">Se connecter</button>
+    </form>
+    <p class="mut" style="text-align:center;font-size:13px">Accès sur invitation du gérant uniquement.</p></div>`;
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault(); $('#go').disabled = true;
+    const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value } });
+    $('#go').disabled = false;
+    if (!j.ok) { $('#er').textContent = j.error + (j.hours ? ' ' + j.hours : ''); return; }
+    init();
+  };
+}
+function viewInvite(token) {
+  app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg" alt="Pizza Mudio"><p class="mut" id="who">Vérification du lien…</p></div>`;
+  api('invite_info', { q: { token } }).then((j) => {
+    if (!j.ok) { app.innerHTML = `<div class="enter">${head()}<h1>Lien <em>invalide</em></h1><p class="mut">${esc(j.error)} Demande une nouvelle invitation au gérant.</p></div>`; return; }
+    app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg" alt="Pizza Mudio">
+      <div class="eyebrow">${IC.flame}<span>Bienvenue ${esc(j.name)}</span></div><h1>Crée ton <em>accès</em></h1>
+      <form id="f" class="stack" style="margin-top:22px"><div><label>E-mail</label><input value="${esc(j.email)}" disabled></div>
+      <div><label for="pw">Choisis un mot de passe</label><input id="pw" type="password" autocomplete="new-password" minlength="8" required></div>
+      <div class="err" id="er"></div><button class="btn full">Créer mon compte</button></form></div>`;
+    $('#f').onsubmit = async (e) => {
+      e.preventDefault();
+      const r = await api('accept_invite', { body: { token, password: $('#pw').value } });
+      if (!r.ok) { $('#er').textContent = r.error; return; }
+      history.replaceState(null, '', '/'); viewLogin('Compte créé. Connecte-toi.');
+    };
+  });
+}
+function viewClosed(hours) {
+  stopPoll(); st.view = 'closed';
+  app.innerHTML = `<div class="enter">${head()}<div class="eyebrow">${IC.flame}<span>Accès fermé</span></div>
+    <h1>Reviens à l'heure du <em>service</em></h1>
+    <p class="mut">L'application n'est ouverte que pendant les heures de service.</p>
+    <div class="banner">${esc(hours || st.hours)}</div>
+    <div class="stack" style="margin-top:18px"><button class="btn" id="re">Réessayer</button><button class="btn ghost" id="lo">Me déconnecter</button></div></div>`;
+  $('#re').onclick = init; $('#lo').onclick = logout;
+}
+async function logout() { stopPoll(); await api('logout', { body: {} }); st.user = null; viewLogin(); }
+
+// ---------- choix de la pizzeria ----------
+function viewSites() {
+  stopPoll(); st.view = 'sites';
+  const hr = new Date().getHours();
+  app.innerHTML = `<div class="enter">${head()}<div class="eyebrow">${IC.flame}<span>Bonjour ${esc(st.user.name)}</span></div>
+    <h1>Où es-tu ce <em>${hr < 16 ? 'midi' : 'soir'} ?</em></h1>
+    <div class="stack" style="margin-top:22px">${Object.entries(st.sites).map(([k, s]) => `<button class="site" data-k="${esc(k)}"><b>${esc(s.name)}</b><span>${esc(s.place)}</span></button>`).join('')}</div>
+    <p class="mut" style="font-size:13px">Tu pourras changer de pizzeria à tout moment.</p>
+    ${st.user.role === 'admin' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Ouvrir la gestion</a>' : ''}
+    <div class="spacer"></div><button class="btn ghost small" id="lo">Me déconnecter</button></div>`;
+  app.querySelectorAll('.site').forEach((b) => b.onclick = () => { st.site = b.dataset.k; localStorage.setItem('site', st.site); viewService(); });
+  $('#lo').onclick = logout;
+}
+
+// ---------- service ----------
+function nav(on) {
+  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button><button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Températures</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
+}
+function bindNav() {
+  app.querySelectorAll('.nav button').forEach((b) => b.onclick = () => {
+    const n = b.dataset.n;
+    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'sites') viewSites(); else logout();
+  });
+}
+async function viewService(silent) {
+  st.view = 'service';
+  if (!silent) { app.innerHTML = `<div class="enter">${head(st.sites[st.site].name)}<p class="mut">Chargement…</p></div>`; }
+  const j = await api('service', { q: { site: st.site } });
+  if (st.view !== 'service') return;
+  if (guard(j)) return;
+  if (!j.ok) { app.innerHTML = `<div>${head()}<p class="err">${esc(j.error)}</p><button class="btn" onclick="viewService()">Réessayer</button></div>`; return; }
+  D = j; renderService();
+  if (!st.timer) st.timer = setInterval(() => { if (st.view === 'service' && !busy && !document.hidden) viewService(true); }, 12000);
+}
+function renderService() {
+  const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, all = total > 0 && D.done === total;
+  const s = st.sites[st.site];
+  app.innerHTML = `<div>${head(s.name)}
+    <div class="eyebrow">${IC.flame}<span>${esc(s.place)}</span></div>
+    <h1>${lastWordOrange('Service du ' + D.svc)}</h1>
+    <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+    <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
+    ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
+    <div class="stack" style="margin-top:10px">${D.tasks.map((t, i) => `
+      <div class="task ${t.done ? 'done' : ''}">
+        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px" ${D.closed ? 'disabled' : ''}>
+          <span class="box">${t.done ? IC.check : ''}</span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+        </button>
+        ${t.photo_req && !t.done && !D.closed ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
+        ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
+      </div>`).join('')}</div>
+    ${total === 0 ? '<p class="mut">Aucune tâche pour ce service.</p>' : ''}
+    ${!D.closed && total ? `<button class="btn ${all ? 'ok' : ''} full" id="close" style="margin-top:18px" ${all ? '' : 'disabled'}>Valider la fin de service</button>` : ''}
+    <div style="height:20px"></div>${nav('service')}</div>`;
+  bindNav();
+  app.querySelectorAll('.main').forEach((b) => b.onclick = () => tap(+b.dataset.i));
+  app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => tap(+b.dataset.p));
+  app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
+  const c = $('#close'); if (c) c.onclick = closeService;
+}
+function sheet(title, bodyHtml) {
+  const el = document.createElement('div'); el.className = 'sheet';
+  el.innerHTML = `<div><div class="eyebrow">${IC.flame}<span>${esc(title)}</span></div><p style="margin:0;white-space:pre-wrap">${bodyHtml}</p><button class="btn ghost">Fermer</button></div>`;
+  el.onclick = (e) => { if (e.target === el || e.target.tagName === 'BUTTON') el.remove(); };
+  document.body.appendChild(el);
+}
+async function tap(i) {
+  if (busy || D.closed) return;
+  const t = D.tasks[i];
+  if (t.done) return send({ task_id: t.id, done: 0 });
+  if (!t.photo_req) return send({ task_id: t.id, done: 1 });
+  const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment');
+  f.onchange = () => { if (f.files[0]) send({ task_id: t.id, done: 1 }, f.files[0]); };
+  f.click();
+}
+async function send(data, photo) {
+  busy = true;
+  const fd = new FormData(); fd.append('site', st.site);
+  Object.entries(data).forEach(([k, v]) => fd.append(k, v));
+  if (photo) fd.append('photo', photo);
+  app.style.opacity = '.7';
+  const j = await api('check', { body: fd });
+  app.style.opacity = ''; busy = false;
+  if (guard(j)) return;
+  if (!j.ok) alert(j.error);
+  viewService(true);
+}
+async function closeService() {
+  busy = true; $('#close').disabled = true;
+  const fd = new FormData(); fd.append('site', st.site);
+  const j = await api('close', { body: fd });
+  busy = false;
+  if (guard(j)) return;
+  if (!j.ok) { alert(j.error); return viewService(true); }
+  celebrate();
+}
+function celebrate() {
+  const ph = ['Belle équipe, à demain !', 'Cuisine impeccable. Merci !', 'Du travail propre, bravo.', 'Tout brille. Bonne soirée !'];
+  const o = document.createElement('div'); o.className = 'over';
+  o.innerHTML = `<div class="eyebrow">${IC.flame}<span>Service clôturé</span></div><h1>Tout est <em>OK !</em></h1>
+    <svg width="96" height="96" viewBox="0 0 96 96" fill="none"><circle cx="48" cy="48" r="44" stroke="#2fbf68" stroke-width="6"/><path d="M28 50l14 14 28-32" stroke="#2fbf68" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="90" stroke-dashoffset="90"><animate attributeName="stroke-dashoffset" to="0" dur=".6s" fill="freeze"/></path></svg>
+    <p style="font-size:18px;font-weight:700">${ph[Math.floor(Math.random() * ph.length)]}</p><button class="btn" id="end">Terminer</button>`;
+  document.body.appendChild(o);
+  for (let i = 0; i < 26; i++) { const e = document.createElement('i'); e.className = 'flame'; e.style.left = Math.random() * 100 + '%'; e.style.animationDelay = Math.random() * 1.5 + 's'; e.style.background = Math.random() > .5 ? '#ff6a26' : '#f2b740'; o.appendChild(e); }
+  $('#end').onclick = () => { o.remove(); viewService(true); };
+}
+
+// ---------- températures ----------
+async function viewTemps() {
+  stopPoll(); st.view = 'temps';
+  app.innerHTML = `<div class="enter">${head(st.sites[st.site].name)}<p class="mut">Chargement…</p></div>`;
+  const j = await api('temps', { q: { site: st.site } });
+  if (guard(j)) return;
+  if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nav('temps')}`; bindNav(); return; }
+  app.innerHTML = `<div>${head(st.sites[st.site].name)}<div class="eyebrow">${IC.flame}<span>Contrôle du jour</span></div>
+    <h1>${'Relevés de<br>'}<em>températures</em></h1><div class="stack" style="margin-top:18px">
+    ${j.equips.map((e) => `<div class="card temp stack" data-id="${e.id}" data-min="${e.tmin}" data-max="${e.tmax}">
+      <div class="row"><b class="grow" style="font-size:17px">${esc(e.name)}</b><span class="mut" style="font-size:13px;font-weight:700">${e.tmin}° à ${e.tmax}°C</span></div>
+      ${e.last ? `<div class="row"><span class="val ${e.last.ok ? 'ok' : 'no'}">${e.last.val}°C</span><span class="tag ${e.last.ok ? 'g' : 'o'}">${e.last.ok ? 'OK' : 'HORS LIMITE'}</span><span class="mut" style="font-size:13px">à ${esc(e.last.at)}</span></div>` : '<span class="mut" style="font-size:14px">Pas encore relevé aujourd\'hui</span>'}
+      <div class="row"><input class="v" inputmode="decimal" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"><button class="icon cam" aria-label="Photo (facultative)">${IC.cam}</button></div>
+      <select class="act" style="display:none"><option value="">Action corrective…</option>${st.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
+      <div class="err"></div><button class="btn small save">Enregistrer</button></div>`).join('')}
+    </div><div style="height:20px"></div>${nav('temps')}</div>`;
+  bindNav();
+  app.querySelectorAll('.temp').forEach((c) => {
+    const min = +c.dataset.min, max = +c.dataset.max, inp = $('.v', c), act = $('.act', c); let photo = null;
+    const bad = () => { const v = parseFloat(inp.value.replace(',', '.')); return !isNaN(v) && (v < min || v > max); };
+    inp.oninput = () => { const b = bad(); act.style.display = b ? '' : 'none'; c.classList.toggle('bad', b); };
+    $('.cam', c).onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = () => { photo = f.files[0]; $('.cam', c).classList.add('on'); }; f.click(); };
+    $('.save', c).onclick = async () => {
+      const er = $('.err', c); er.textContent = '';
+      if (!inp.value.trim()) { er.textContent = 'Saisis la température.'; return; }
+      if (bad() && !act.value) { er.textContent = 'Choisis l\'action corrective.'; return; }
+      const fd = new FormData(); fd.append('site', st.site); fd.append('equip_id', c.dataset.id); fd.append('val', inp.value); fd.append('action', act.value);
+      if (photo) fd.append('photo', photo);
+      const r = await api('temp_save', { body: fd });
+      if (guard(r)) return;
+      if (!r.ok) { er.textContent = r.error; return; }
+      viewTemps();
+    };
+  });
+}
+
+window.viewService = viewService;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && st.view === 'service' && !busy) viewService(true); });
+init();

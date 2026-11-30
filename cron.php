@@ -1,0 +1,35 @@
+<?php
+// À appeler toutes les 15 minutes : tâche planifiée OVH ou https://equipe.pizzamudio.re/cron.php?key=CODE
+require __DIR__ . '/lib.php';
+if (PHP_SAPI !== 'cli' && !hash_equals(CRON_KEY, $_GET['key'] ?? '')) { http_response_code(403); exit('Accès refusé.'); }
+global $SITES;
+$out = [];
+$dow = (string)date('w'); $h = hours()[$dow] ?? [];
+// Services non clôturés après l'heure limite (seulement les jours/plages d'ouverture)
+foreach (['midi' => 'deadline_midi', 'soir' => 'deadline_soir'] as $svc => $k) {
+  $deadline = setting($k, $svc === 'midi' ? '14:45' : '23:15');
+  if (time() < hm_ts($deadline)) continue;
+  // le service doit avoir une plage d'ouverture ce jour-là
+  $open = false;
+  foreach ($h as $w) { $mid = (hm_ts($w[0]) + hm_ts($w[1])) / 2; if (($svc === 'midi') === ((int)date('G', (int)$mid) < 16)) $open = true; }
+  if (!$open) continue;
+  foreach ($SITES as $code => $s) {
+    $sv = service_row($code, $svc, false);
+    if ($sv && ($sv['closed_at'] || $sv['alerted'])) continue;
+    if (!$sv) { // personne n'a rien coché
+      q('INSERT INTO services(site,svc,day,created_at,alerted) VALUES(?,?,?,?,1)', [$code, $svc, today(), now()]);
+    } else q('UPDATE services SET alerted=1 WHERE id=?', [$sv['id']]);
+    new_alert('service', $code, "Service du $svc non clôturé à $deadline.");
+    $out[] = "alerte $code $svc";
+  }
+}
+// Purge des photos > PHOTO_DAYS jours
+$limit = time() - PHOTO_DAYS * 86400; $n = 0;
+foreach (glob(DATA_DIR . '/photos/*/*.jpg') ?: [] as $f) if (filemtime($f) < $limit) { @unlink($f); $n++; }
+if ($n) {
+  $old = date('Y-m-d H:i:s', $limit);
+  q('UPDATE checks SET photo=NULL WHERE done_at<?', [$old]); q('UPDATE temps SET photo=NULL WHERE created_at<?', [$old]);
+}
+// Nettoyage des tentatives de connexion
+q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);
+echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n]);

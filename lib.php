@@ -1,0 +1,280 @@
+<?php
+require_once __DIR__ . '/config.php';
+date_default_timezone_set('Indian/Reunion');
+
+const CORRECTIVE = [
+  'Porte mal fermée, refermée',
+  'Produits déplacés dans un autre frigo',
+  'Dégivrage en cours',
+  'Gérant prévenu',
+  'Autre action',
+];
+const DAYS_FR = ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
+
+function db(): PDO {
+  static $pdo = null;
+  if (!$pdo) {
+    $pdo = new PDO(DB_DSN, DB_USER, $GLOBALS['DB_PASS_OVERRIDE'] ?? DB_PASS, [
+      PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+      PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    ]);
+  }
+  return $pdo;
+}
+function q(string $sql, array $p = []): PDOStatement { $s = db()->prepare($sql); $s->execute($p); return $s; }
+function row(string $sql, array $p = []) { return q($sql, $p)->fetch() ?: null; }
+function rows(string $sql, array $p = []): array { return q($sql, $p)->fetchAll(); }
+function now(): string { return date('Y-m-d H:i:s'); }
+function today(): string { return date('Y-m-d'); }
+
+function jout($d, int $code = 200): void {
+  http_response_code($code);
+  header('Content-Type: application/json; charset=utf-8');
+  header('Cache-Control: no-store');
+  echo json_encode($d, JSON_UNESCAPED_UNICODE);
+  exit;
+}
+function fail(string $msg, int $code = 400, array $extra = []): void { jout(['ok' => false, 'error' => $msg] + $extra, $code); }
+
+function start_session(): void {
+  if (session_status() === PHP_SESSION_ACTIVE) return;
+  session_name('eq');
+  session_set_cookie_params([
+    'lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
+    'secure' => !empty($_SERVER['HTTPS']),
+  ]);
+  session_start();
+}
+function me(): ?array {
+  start_session();
+  if (empty($_SESSION['uid'])) return null;
+  $u = row('SELECT id,email,name,role,active FROM users WHERE id=?', [$_SESSION['uid']]);
+  if (!$u || !$u['active']) { $_SESSION = []; return null; }
+  return $u;
+}
+function is_admin(?array $u): bool { return $u && $u['role'] === 'admin'; }
+
+// ---------- réglages ----------
+function setting(string $k, $default = null) {
+  $r = row('SELECT v FROM settings WHERE k=?', [$k]);
+  return $r ? $r['v'] : $default;
+}
+function set_setting(string $k, string $v): void {
+  if (row('SELECT k FROM settings WHERE k=?', [$k])) q('UPDATE settings SET v=? WHERE k=?', [$v, $k]);
+  else q('INSERT INTO settings(k,v) VALUES(?,?)', [$k, $v]);
+}
+function default_hours(): array {
+  $w = [['10:30','14:00'], ['17:30','22:30']];
+  return ['0' => [], '1' => $w, '2' => $w, '3' => $w, '4' => $w, '5' => $w, '6' => [['17:30','22:00']]];
+}
+function hours(): array {
+  $h = json_decode(setting('hours', ''), true);
+  return is_array($h) ? $h : default_hours();
+}
+function grace(): int { return (int)setting('grace', 30); }
+function hm_ts(string $hm, ?int $base = null): int {
+  [$h, $m] = array_map('intval', explode(':', $hm));
+  return mktime($h, $m, 0, (int)date('n', $base ?? time()), (int)date('j', $base ?? time()), (int)date('Y', $base ?? time()));
+}
+function hours_text(): string {
+  $out = [];
+  foreach ([1,2,3,4,5,6,0] as $d) {
+    $w = hours()[(string)$d] ?? [];
+    $out[] = ucfirst(DAYS_FR[$d]) . ' : ' . ($w ? implode(' et ', array_map(fn($x) => str_replace(':', 'h', $x[0]) . '–' . str_replace(':', 'h', $x[1]), $w)) : 'fermé');
+  }
+  return implode(' · ', $out);
+}
+// Retourne [accès ok ?, fenêtre courante ou null]
+function in_window(?int $at = null): ?array {
+  $at = $at ?? time();
+  foreach (hours()[(string)date('w', $at)] ?? [] as $w) {
+    if ($at >= hm_ts($w[0], $at) && $at <= hm_ts($w[1], $at)) return $w;
+  }
+  return null;
+}
+function access_ok(?array $u): bool {
+  if (!$u) return false;
+  if (is_admin($u) || $u['role'] === 'manager') return true; // gérant et responsables : à toute heure
+  if (in_window()) return true;
+  // tolérance : déjà connecté pendant une plage, on laisse grace() minutes après la fin
+  $login = $_SESSION['login_ts'] ?? 0;
+  if ($login) {
+    foreach (hours()[(string)date('w')] ?? [] as $w) {
+      $s = hm_ts($w[0]); $e = hm_ts($w[1]);
+      if ($login >= $s && $login <= $e && time() <= $e + grace() * 60) return true;
+    }
+  }
+  return false;
+}
+function current_svc(): string { return (int)date('G') < 16 ? 'midi' : 'soir'; }
+
+// ---------- services ----------
+function service_row(string $site, string $svc, bool $create = true): ?array {
+  $r = row('SELECT * FROM services WHERE site=? AND svc=? AND day=?', [$site, $svc, today()]);
+  if (!$r && $create) {
+    q('INSERT INTO services(site,svc,day,created_at) VALUES(?,?,?,?)', [$site, $svc, today(), now()]);
+    $r = row('SELECT * FROM services WHERE site=? AND svc=? AND day=?', [$site, $svc, today()]);
+  }
+  return $r;
+}
+function tasks_for(string $site, string $svc): array {
+  return rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
+}
+
+// ---------- photos ----------
+function save_photo(array $file, string $prefix): ?string {
+  if (empty($file['tmp_name']) || $file['error'] !== UPLOAD_ERR_OK || $file['size'] > 15 * 1024 * 1024) return null;
+  $info = @getimagesize($file['tmp_name']);
+  if (!$info) return null;
+  $src = match ($info[2]) { IMAGETYPE_JPEG => @imagecreatefromjpeg($file['tmp_name']), IMAGETYPE_PNG => @imagecreatefrompng($file['tmp_name']), IMAGETYPE_WEBP => @imagecreatefromwebp($file['tmp_name']), default => false };
+  if (!$src) return null;
+  if ($info[2] === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
+    $ex = @exif_read_data($file['tmp_name']);
+    $o = $ex['Orientation'] ?? 1;
+    if ($o == 3) $src = imagerotate($src, 180, 0);
+    elseif ($o == 6) $src = imagerotate($src, -90, 0);
+    elseif ($o == 8) $src = imagerotate($src, 90, 0);
+  }
+  $w = imagesx($src); $h = imagesy($src); $max = 1280;
+  if (max($w, $h) > $max) {
+    $r = $max / max($w, $h);
+    $dst = imagecreatetruecolor((int)($w * $r), (int)($h * $r));
+    imagecopyresampled($dst, $src, 0, 0, 0, 0, (int)($w * $r), (int)($h * $r), $w, $h);
+    $src = $dst;
+  }
+  $dir = DATA_DIR . '/photos/' . date('Y-m');
+  if (!is_dir($dir)) mkdir($dir, 0755, true);
+  $name = date('Y-m') . '/' . $prefix . '_' . bin2hex(random_bytes(6)) . '.jpg';
+  imagejpeg($src, DATA_DIR . '/photos/' . $name, 78);
+  return $name;
+}
+function del_photo(?string $name): void {
+  if ($name && preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $name)) @unlink(DATA_DIR . '/photos/' . $name);
+}
+
+// ---------- alertes, mail, push ----------
+function mail_owner(string $subject, string $body): void {
+  $h = "From: " . MAIL_FROM . "\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+  @mail(OWNER_MAIL, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $h);
+}
+function new_alert(string $kind, string $site, string $msg): void {
+  global $SITES;
+  q('INSERT INTO alerts(kind,site,msg,created_at) VALUES(?,?,?,?)', [$kind, $site, $msg, now()]);
+  $label = $SITES[$site]['name'] ?? $site;
+  mail_owner("⚠ $label : alerte", "$msg\n\nÀ confirmer avec « OK » dans le panneau : " . BASE_URL . "/admin.html");
+  push_admins("⚠ $label", $msg, '/admin.html#alertes');
+}
+function b64u(string $s): string { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
+function b64ud(string $s): string { return base64_decode(strtr($s, '-_', '+/')); }
+function vapid_pem(): string {
+  $d = bin2hex(b64ud(VAPID_PRIVATE)); $pub = bin2hex(b64ud(VAPID_PUBLIC));
+  $der = hex2bin('30770201010420' . $d . 'a00a06082a8648ce3d030107a144034200' . $pub);
+  return "-----BEGIN EC PRIVATE KEY-----\n" . chunk_split(base64_encode($der), 64, "\n") . "-----END EC PRIVATE KEY-----\n";
+}
+function vapid_jwt(string $aud): string {
+  $h = b64u(json_encode(['typ' => 'JWT', 'alg' => 'ES256']));
+  $c = b64u(json_encode(['aud' => $aud, 'exp' => time() + 12 * 3600, 'sub' => 'mailto:' . MAIL_FROM]));
+  openssl_sign("$h.$c", $der, vapid_pem(), OPENSSL_ALGO_SHA256);
+  // DER -> r||s (64 octets)
+  $o = 3; $rl = ord($der[$o]); $r = substr($der, $o + 1, $rl); $o += 1 + $rl + 1; $sl = ord($der[$o]); $s = substr($der, $o + 1, $sl);
+  $r = str_pad(ltrim($r, "\0"), 32, "\0", STR_PAD_LEFT); $s = str_pad(ltrim($s, "\0"), 32, "\0", STR_PAD_LEFT);
+  return "$h.$c." . b64u($r . $s);
+}
+function push_one(string $endpoint): int {
+  $p = parse_url($endpoint);
+  $aud = $p['scheme'] . '://' . $p['host'];
+  $ch = curl_init($endpoint);
+  curl_setopt_array($ch, [
+    CURLOPT_POST => true, CURLOPT_POSTFIELDS => '', CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+    CURLOPT_HTTPHEADER => ['TTL: 86400', 'Urgency: high', 'Content-Length: 0',
+      'Authorization: vapid t=' . vapid_jwt($aud) . ', k=' . VAPID_PUBLIC],
+  ]);
+  curl_exec($ch);
+  $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+  curl_close($ch);
+  return $code;
+}
+// Le contenu de la notification est lu par le service worker (api.php?a=latest) : push sans charge utile.
+function push_admins(string $title, string $body, string $url): void {
+  set_setting('latest_push', json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
+  $subs = rows('SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.role=? AND u.active=1', ['admin']);
+  foreach ($subs as $s) {
+    $code = push_one($s['endpoint']);
+    if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
+  }
+}
+
+// ---------- schéma ----------
+function ensure_schema(): void {
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  $t = [
+    "CREATE TABLE IF NOT EXISTS users(id $ai, email VARCHAR(190) UNIQUE, name VARCHAR(100), pass_hash VARCHAR(255) NULL, role VARCHAR(10) DEFAULT 'staff', active TINYINT DEFAULT 1, invite_token VARCHAR(64) NULL, created_at VARCHAR(19))$tail",
+    "CREATE TABLE IF NOT EXISTS tasks(id $ai, site VARCHAR(10), service VARCHAR(10), title VARCHAR(200), info TEXT NULL, photo_req TINYINT DEFAULT 0, pos INT DEFAULT 0, active TINYINT DEFAULT 1)$tail",
+    "CREATE TABLE IF NOT EXISTS services(id $ai, site VARCHAR(10), svc VARCHAR(10), day VARCHAR(10), closed_at VARCHAR(19) NULL, closed_by VARCHAR(200) NULL, created_at VARCHAR(19), alerted TINYINT DEFAULT 0, reviewed TINYINT DEFAULT 0, UNIQUE(site,svc,day))$tail",
+    "CREATE TABLE IF NOT EXISTS checks(id $ai, service_id INT, task_id INT, task_title VARCHAR(200), user_id INT, user_name VARCHAR(100), done_at VARCHAR(19), photo VARCHAR(100) NULL, UNIQUE(service_id,task_id))$tail",
+    "CREATE TABLE IF NOT EXISTS equips(id $ai, site VARCHAR(10), name VARCHAR(100), tmin REAL, tmax REAL, pos INT DEFAULT 0, active TINYINT DEFAULT 1)$tail",
+    "CREATE TABLE IF NOT EXISTS temps(id $ai, site VARCHAR(10), equip_id INT, equip_name VARCHAR(100), val REAL, tmin REAL, tmax REAL, ok TINYINT, action VARCHAR(200) NULL, user_id INT, user_name VARCHAR(100), photo VARCHAR(100) NULL, created_at VARCHAR(19), day VARCHAR(10))$tail",
+    "CREATE TABLE IF NOT EXISTS alerts(id $ai, kind VARCHAR(20), site VARCHAR(10), msg TEXT, created_at VARCHAR(19), acked_at VARCHAR(19) NULL)$tail",
+    "CREATE TABLE IF NOT EXISTS settings(k VARCHAR(50) PRIMARY KEY, v TEXT)$tail",
+    "CREATE TABLE IF NOT EXISTS push_subs(id $ai, user_id INT, h CHAR(40) UNIQUE, endpoint TEXT, created_at VARCHAR(19))$tail",
+    "CREATE TABLE IF NOT EXISTS attempts(id $ai, ip VARCHAR(45), at_ts INT)$tail",
+  ];
+  foreach ($t as $sql) db()->exec($sql);
+  if (!row('SELECT id FROM tasks LIMIT 1')) {
+    foreach (['400', 'ldb'] as $site) {
+      $soir = [['Nettoyer le plan de travail', 0], ['Laver les bacs à garniture', 0], ['Nettoyer le four à pizza', 1], ['Laver le sol de la cuisine', 0], ['Sortir les poubelles', 0]];
+      foreach ($soir as $i => $t) q('INSERT INTO tasks(site,service,title,photo_req,pos) VALUES(?,?,?,?,?)', [$site, 'soir', $t[0], $t[1], $i]);
+      foreach ([['Nettoyer le plan de travail', 0], ['Vider les bacs à garniture', 0], ['Laver le sol de la cuisine', 0]] as $i => $t)
+        q('INSERT INTO tasks(site,service,title,photo_req,pos) VALUES(?,?,?,?,?)', [$site, 'midi', $t[0], $t[1], $i]);
+      foreach ([['Frigo cuisine', 0, 4], ['Congélateur', -25, -18], ['Chambre froide', 0, 4]] as $i => $e)
+        q('INSERT INTO equips(site,name,tmin,tmax,pos) VALUES(?,?,?,?,?)', [$site, $e[0], $e[1], $e[2], $i]);
+    }
+  }
+}
+
+// ---------- mise à jour depuis GitHub (bouton dans Réglages) ----------
+const UPDATE_REPO = 'pizzamudio/equipe';
+const UPDATE_SKIP = '~^(config\.php|install\.php|reset\.php|data/|\.git|README|.*\.md$)~i';
+
+function run_update(): array {
+  $zipf = tempnam(sys_get_temp_dir(), 'upd');
+  $ch = curl_init('https://codeload.github.com/' . UPDATE_REPO . '/zip/refs/heads/main');
+  $fh = fopen($zipf, 'w');
+  curl_setopt_array($ch, [CURLOPT_FILE => $fh, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 60, CURLOPT_USERAGENT => 'equipe-updater']);
+  curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); fclose($fh);
+  if ($code !== 200) { @unlink($zipf); return ['ok' => false, 'error' => "Téléchargement impossible (code $code)."]; }
+  $r = apply_zip($zipf); @unlink($zipf); return $r;
+}
+function apply_zip(string $zipf): array {
+  if (!class_exists('ZipArchive')) return ['ok' => false, 'error' => 'ZipArchive indisponible sur ce serveur.'];
+  $z = new ZipArchive();
+  if ($z->open($zipf) !== true) return ['ok' => false, 'error' => 'Fichier .zip illisible.'];
+  $files = [];
+  for ($i = 0; $i < $z->numFiles; $i++) {
+    $n = $z->getNameIndex($i);
+    $rel = preg_replace('~^[^/]+/~', '', $n);
+    if ($rel === '' || substr($n, -1) === '/' || strpos($rel, '..') !== false || $rel[0] === '/' || preg_match(UPDATE_SKIP, $rel)) continue;
+    $files[$rel] = $z->getFromIndex($i);
+  }
+  $z->close();
+  if (!$files) return ['ok' => false, 'error' => 'Le zip ne contient aucun fichier utile.'];
+  foreach ($files as $rel => $src) { // contrôle de syntaxe avant d'écrire quoi que ce soit
+    if (substr($rel, -4) === '.php') {
+      try { token_get_all($src, TOKEN_PARSE); } catch (Throwable $e) { return ['ok' => false, 'error' => "Erreur de code dans $rel, mise à jour annulée."]; }
+    }
+  }
+  $bk = DATA_DIR . '/backup/' . date('Ymd-His');
+  $changed = [];
+  foreach ($files as $rel => $src) {
+    $dst = __DIR__ . '/' . $rel;
+    if (is_file($dst) && md5_file($dst) === md5($src)) continue;
+    if (is_file($dst)) { @mkdir($bk . '/' . dirname($rel), 0775, true); @copy($dst, $bk . '/' . $rel); }
+    @mkdir(dirname($dst), 0775, true);
+    if (file_put_contents($dst . '.new', $src) === false || !rename($dst . '.new', $dst)) return ['ok' => false, 'error' => "Écriture impossible : $rel"];
+    $changed[] = $rel;
+  }
+  set_setting('last_update', now());
+  return ['ok' => true, 'changed' => $changed];
+}

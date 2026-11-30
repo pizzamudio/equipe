@@ -1,0 +1,280 @@
+<?php
+require __DIR__ . '/lib.php';
+$a = $_GET['a'] ?? '';
+$isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
+if ($isPost && ($_SERVER['HTTP_X_EQ'] ?? '') !== '1') fail('Requête refusée', 403);
+$in = $_POST;
+if ($isPost && !$in && str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) $in = json_decode(file_get_contents('php://input'), true) ?: [];
+$u = me();
+$site = $in['site'] ?? ($_GET['site'] ?? '');
+function need_site(string $s): void { global $SITES; if (!isset($SITES[$s])) fail('Pizzeria inconnue'); }
+function need_admin(): void { global $u; if (!is_admin($u)) fail('Réservé au gérant', 403); }
+function need_staff(): void {
+  global $u;
+  if (!$u) fail('Connexion requise', 401, ['code' => 'login']);
+  if (!access_ok($u)) fail("L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => hours_text()]);
+}
+function norm_task(array $t, array $checks): array {
+  $c = $checks[$t['id']] ?? null;
+  return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'],
+          'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo'])];
+}
+
+switch ($a) {
+  // ---------- public ----------
+  case 'state':
+    jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role']] : null,
+          'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
+
+  case 'login': {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+    q('DELETE FROM attempts WHERE at_ts<?', [time() - 900]);
+    if ((int)row('SELECT COUNT(*) c FROM attempts WHERE ip=?', [$ip])['c'] >= 10) fail('Trop d\'essais. Réessayez dans 15 minutes.', 429);
+    $usr = row('SELECT * FROM users WHERE email=?', [strtolower(trim($in['email'] ?? ''))]);
+    if (!$usr || !$usr['active'] || !$usr['pass_hash'] || !password_verify($in['password'] ?? '', $usr['pass_hash'])) {
+      q('INSERT INTO attempts(ip,at_ts) VALUES(?,?)', [$ip, time()]);
+      fail('E-mail ou mot de passe incorrect.', 401);
+    }
+    if (!in_array($usr['role'], ['admin', 'manager']) && !in_window())
+      fail("L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => hours_text()]);
+    start_session(); session_regenerate_id(true);
+    $_SESSION['uid'] = (int)$usr['id']; $_SESSION['login_ts'] = time();
+    jout(['ok' => true, 'user' => ['name' => $usr['name'], 'role' => $usr['role']]]);
+  }
+  case 'logout': start_session(); $_SESSION = []; session_destroy(); jout(['ok' => true]);
+
+  case 'invite_info': {
+    $r = row('SELECT name,email FROM users WHERE invite_token=? AND invite_token<>?', [$_GET['token'] ?? 'x', '']);
+    if (!$r) fail('Lien invalide ou déjà utilisé.', 404);
+    jout(['ok' => true] + $r);
+  }
+  case 'accept_invite': {
+    $r = row('SELECT id FROM users WHERE invite_token=? AND active=1', [$in['token'] ?? 'x']);
+    if (!$r) fail('Lien invalide ou déjà utilisé.', 404);
+    $pw = $in['password'] ?? '';
+    if (strlen($pw) < 8) fail('Mot de passe : 8 caractères minimum.');
+    q('UPDATE users SET pass_hash=?, invite_token=NULL WHERE id=?', [password_hash($pw, PASSWORD_DEFAULT), $r['id']]);
+    jout(['ok' => true]);
+  }
+  case 'latest': { // lu par le service worker après un push
+    need_admin();
+    jout(['ok' => true] + (json_decode(setting('latest_push', '{}'), true) ?: []));
+  }
+
+  // ---------- employés ----------
+  case 'service': {
+    need_staff(); need_site($site);
+    $svc = current_svc();
+    $sv = service_row($site, $svc);
+    $checks = [];
+    foreach (rows('SELECT * FROM checks WHERE service_id=?', [$sv['id']]) as $c) $checks[$c['task_id']] = $c;
+    $tasks = array_map(fn($t) => norm_task($t, $checks), tasks_for($site, $svc));
+    jout(['ok' => true, 'svc' => $svc, 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks,
+          'done' => count(array_filter($tasks, fn($t) => $t['done']))]);
+  }
+  case 'check': {
+    need_staff(); need_site($site);
+    $svc = current_svc(); $sv = service_row($site, $svc);
+    if ($sv['closed_at']) fail('Service déjà clôturé.');
+    $t = row("SELECT * FROM tasks WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [(int)($in['task_id'] ?? 0), $site, $svc]);
+    if (!$t) fail('Tâche introuvable.', 404);
+    $old = row('SELECT * FROM checks WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]);
+    $done = !in_array($in['done'] ?? '1', ['0', 0, false, 'false'], true);
+    if (!$done) {
+      if ($old) { del_photo($old['photo']); q('DELETE FROM checks WHERE id=?', [$old['id']]); }
+      jout(['ok' => true]);
+    }
+    $photo = !empty($_FILES['photo']) ? save_photo($_FILES['photo'], 's' . $sv['id']) : null;
+    if ($t['photo_req'] && !$photo && !($old && $old['photo'])) fail('Une photo est obligatoire pour cette tâche.', 422, ['code' => 'photo_required']);
+    if ($old) {
+      if ($photo) { del_photo($old['photo']); q('UPDATE checks SET photo=? WHERE id=?', [$photo, $old['id']]); }
+    } else {
+      q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo) VALUES(?,?,?,?,?,?,?)',
+        [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo]);
+    }
+    jout(['ok' => true]);
+  }
+  case 'close': {
+    need_staff(); need_site($site);
+    $svc = current_svc(); $sv = service_row($site, $svc);
+    if ($sv['closed_at']) jout(['ok' => true, 'already' => true]);
+    $tasks = tasks_for($site, $svc);
+    $done = rows('SELECT user_name,task_id FROM checks WHERE service_id=?', [$sv['id']]);
+    $ids = array_column($done, 'task_id');
+    foreach ($tasks as $t) if (!in_array($t['id'], $ids)) fail('Il reste des tâches à cocher.', 422);
+    $names = array_values(array_unique(array_column($done, 'user_name')));
+    q('UPDATE services SET closed_at=?, closed_by=? WHERE id=? AND closed_at IS NULL', [now(), implode(', ', $names), $sv['id']]);
+    global $SITES;
+    push_admins($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé',
+                count($tasks) . ' tâches · ' . implode(', ', $names), '/admin.html#rapport-' . $sv['id']);
+    jout(['ok' => true]);
+  }
+  case 'temps': {
+    need_staff(); need_site($site);
+    $out = [];
+    foreach (rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$site]) as $e) {
+      $last = row('SELECT val,ok,action,created_at FROM temps WHERE equip_id=? AND day=? ORDER BY id DESC', [$e['id'], today()]);
+      $out[] = ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'],
+                'last' => $last ? ['val' => (float)$last['val'], 'ok' => (bool)$last['ok'], 'at' => substr($last['created_at'], 11, 5)] : null];
+    }
+    jout(['ok' => true, 'equips' => $out]);
+  }
+  case 'temp_save': {
+    need_staff(); need_site($site);
+    $e = row('SELECT * FROM equips WHERE id=? AND site=? AND active=1', [(int)($in['equip_id'] ?? 0), $site]);
+    if (!$e) fail('Appareil introuvable.', 404);
+    $raw = str_replace(',', '.', trim((string)($in['val'] ?? '')));
+    if ($raw === '' || !is_numeric($raw)) fail('Température invalide.');
+    $val = (float)$raw; if ($val < -60 || $val > 100) fail('Température invalide.');
+    $ok = $val >= $e['tmin'] && $val <= $e['tmax'];
+    $action = trim((string)($in['action'] ?? ''));
+    if (!$ok && $action === '') fail('Choisissez l\'action corrective.', 422, ['code' => 'action_required']);
+    $photo = !empty($_FILES['photo']) ? save_photo($_FILES['photo'], 't') : null;
+    q('INSERT INTO temps(site,equip_id,equip_name,val,tmin,tmax,ok,action,user_id,user_name,photo,created_at,day) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [$site, $e['id'], $e['name'], $val, $e['tmin'], $e['tmax'], $ok ? 1 : 0, $ok ? null : $action, $u['id'], $u['name'], $photo, now(), today()]);
+    if (!$ok) new_alert('temp', $site, sprintf('%s : %s°C hors limite (%s à %s°C). Action : %s. Relevé par %s.',
+      $e['name'], rtrim(rtrim(number_format($val, 1, '.', ''), '0'), '.'), $e['tmin'], $e['tmax'], $action, $u['name']));
+    jout(['ok' => true, 'in_range' => $ok]);
+  }
+
+  // ---------- gérant ----------
+  case 'reports': {
+    need_admin();
+    $list = rows('SELECT s.*, (SELECT COUNT(*) FROM checks c WHERE c.service_id=s.id) n, (SELECT COUNT(*) FROM checks c WHERE c.service_id=s.id AND c.photo IS NOT NULL) p FROM services s ORDER BY s.day DESC, s.id DESC LIMIT 60');
+    jout(['ok' => true, 'reports' => $list, 'sites' => $SITES]);
+  }
+  case 'report': {
+    need_admin();
+    $s = row('SELECT * FROM services WHERE id=?', [(int)($_GET['id'] ?? 0)]);
+    if (!$s) fail('Introuvable', 404);
+    $checks = rows('SELECT * FROM checks WHERE service_id=? ORDER BY user_name, done_at', [$s['id']]);
+    $temps = rows('SELECT * FROM temps WHERE site=? AND day=? ORDER BY id', [$s['site'], $s['day']]);
+    jout(['ok' => true, 'service' => $s, 'checks' => $checks, 'temps' => $temps]);
+  }
+  case 'review': need_admin(); q('UPDATE services SET reviewed=1 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'photo': {
+    need_admin();
+    $f = $_GET['f'] ?? '';
+    if (!preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $f) || !is_file(DATA_DIR . '/photos/' . $f)) { http_response_code(404); exit; }
+    header('Content-Type: image/jpeg'); header('Cache-Control: private, max-age=86400');
+    readfile(DATA_DIR . '/photos/' . $f); exit;
+  }
+  case 'tasks_admin':
+    need_admin();
+    jout(['ok' => true, 'tasks' => rows('SELECT * FROM tasks WHERE active=1 ORDER BY site,service,pos,id'), 'sites' => $SITES]);
+  case 'task_save': {
+    need_admin(); need_site($site);
+    $title = trim($in['title'] ?? ''); $svc = in_array($in['service'] ?? '', ['midi', 'soir', 'both']) ? $in['service'] : 'both';
+    if ($title === '') fail('Nom de tâche requis.');
+    $info = trim($in['info'] ?? ''); $pr = empty($in['photo_req']) || $in['photo_req'] === 'false' ? 0 : 1;
+    if (!empty($in['id'])) q('UPDATE tasks SET site=?,service=?,title=?,info=?,photo_req=? WHERE id=?', [$site, $svc, $title, $info, $pr, (int)$in['id']]);
+    else {
+      $pos = (int)row('SELECT COALESCE(MAX(pos),0)+1 p FROM tasks WHERE site=?', [$site])['p'];
+      q('INSERT INTO tasks(site,service,title,info,photo_req,pos) VALUES(?,?,?,?,?,?)', [$site, $svc, $title, $info, $pr, $pos]);
+    }
+    jout(['ok' => true]);
+  }
+  case 'task_del': need_admin(); q('UPDATE tasks SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]); // l'historique est conservé
+  case 'task_move': {
+    need_admin();
+    $t = row('SELECT * FROM tasks WHERE id=?', [(int)($in['id'] ?? 0)]);
+    if (!$t) fail('Introuvable', 404);
+    $up = ($in['dir'] ?? '') === 'up';
+    $o = row('SELECT * FROM tasks WHERE site=? AND service=? AND active=1 AND ' . ($up ? '(pos<? OR (pos=? AND id<?)) ORDER BY pos DESC,id DESC' : '(pos>? OR (pos=? AND id>?)) ORDER BY pos,id'), [$t['site'], $t['service'], $t['pos'], $t['pos'], $t['id']]);
+    if ($o) {
+      $p1 = $t['pos']; $p2 = $o['pos'];
+      if ($p1 == $p2) { $p2 = $up ? $p1 - 1 : $p1 + 1; }
+      q('UPDATE tasks SET pos=? WHERE id=?', [$p2, $t['id']]); q('UPDATE tasks SET pos=? WHERE id=?', [$p1, $o['id']]);
+    }
+    jout(['ok' => true]);
+  }
+  case 'equips_admin': need_admin(); jout(['ok' => true, 'equips' => rows('SELECT * FROM equips WHERE active=1 ORDER BY site,pos,id'), 'sites' => $SITES]);
+  case 'equip_save': {
+    need_admin(); need_site($site);
+    $name = trim($in['name'] ?? ''); $min = str_replace(',', '.', (string)($in['tmin'] ?? '')); $max = str_replace(',', '.', (string)($in['tmax'] ?? ''));
+    if ($name === '' || !is_numeric($min) || !is_numeric($max) || $min > $max) fail('Nom et limites valides requis.');
+    if (!empty($in['id'])) q('UPDATE equips SET site=?,name=?,tmin=?,tmax=? WHERE id=?', [$site, $name, $min, $max, (int)$in['id']]);
+    else q('INSERT INTO equips(site,name,tmin,tmax,pos) VALUES(?,?,?,?,?)', [$site, $name, $min, $max, 99]);
+    jout(['ok' => true]);
+  }
+  case 'equip_del': need_admin(); q('UPDATE equips SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'temps_hist': need_admin(); jout(['ok' => true, 'temps' => rows('SELECT * FROM temps ORDER BY id DESC LIMIT 120')]);
+
+  case 'users': need_admin(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
+  case 'invite': {
+    need_admin();
+    $email = strtolower(trim($in['email'] ?? '')); $name = trim($in['name'] ?? '');
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $name === '') fail('Prénom et e-mail valides requis.');
+    $tok = bin2hex(random_bytes(20));
+    $role = ($in['role'] ?? '') === 'manager' ? 'manager' : 'staff';
+    $ex = row('SELECT id,role FROM users WHERE email=?', [$email]);
+    if ($ex && $ex['role'] === 'admin') fail('Cet e-mail est celui du gérant.');
+    if ($ex) q('UPDATE users SET name=?, invite_token=?, pass_hash=NULL, active=1, role=? WHERE id=?', [$name, $tok, $role, $ex['id']]);
+    else q('INSERT INTO users(email,name,role,active,invite_token,created_at) VALUES(?,?,?,?,?,?)', [$email, $name, $role, 1, $tok, now()]);
+    $link = BASE_URL . '/?invite=' . $tok;
+    @mail($email, '=?UTF-8?B?' . base64_encode('Ton accès équipe Pizza Mudio') . '?=',
+      "Salut $name,\n\nVoici ton lien pour créer ton compte (choisis ton mot de passe) :\n$link\n\nL'application est ouverte pendant les heures de service uniquement.\n",
+      'From: ' . MAIL_FROM . "\r\nContent-Type: text/plain; charset=UTF-8\r\n");
+    jout(['ok' => true, 'link' => $link]);
+  }
+  case 'user_role': { // donne ou retire l'accès à toute heure (responsable)
+    need_admin();
+    $role = ($in['role'] ?? '') === 'manager' ? 'manager' : 'staff';
+    q('UPDATE users SET role=? WHERE id=? AND role<>?', [$role, (int)($in['id'] ?? 0), 'admin']);
+    jout(['ok' => true]);
+  }
+  case 'user_active': {
+    need_admin();
+    $id = (int)($in['id'] ?? 0);
+    if ($id === (int)$u['id']) fail('Vous ne pouvez pas vous désactiver.');
+    q('UPDATE users SET active=? WHERE id=? AND role<>?', [empty($in['active']) || $in['active'] === 'false' ? 0 : 1, $id, 'admin']);
+    jout(['ok' => true]);
+  }
+  case 'user_del': {
+    need_admin();
+    q('DELETE FROM push_subs WHERE user_id=?', [(int)($in['id'] ?? 0)]);
+    q('DELETE FROM users WHERE id=? AND role<>?', [(int)($in['id'] ?? 0), 'admin']); // les relevés gardent le prénom
+    jout(['ok' => true]);
+  }
+  case 'settings_get': {
+    need_admin();
+    $h = hours(); $lines = [];
+    foreach ([1,2,3,4,5,6,0] as $d) $lines[] = ['day' => $d, 'name' => ucfirst(DAYS_FR[$d]), 'text' => implode(', ', array_map(fn($w) => $w[0] . '-' . $w[1], $h[(string)$d] ?? []))];
+    jout(['ok' => true, 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true]);
+  }
+  case 'settings_set': {
+    need_admin();
+    $h = [];
+    foreach ($in['hours'] ?? [] as $d => $txt) {
+      $w = [];
+      foreach (preg_split('/\s*,\s*/', trim((string)$txt), -1, PREG_SPLIT_NO_EMPTY) as $part) {
+        if (!preg_match('/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/', $part, $m)) fail("Format invalide : « $part » (ex. 10:30-14:00)");
+        $w[] = [sprintf('%02d:%02d', $m[1], $m[2]), sprintf('%02d:%02d', $m[3], $m[4])];
+      }
+      $h[(string)(int)$d] = $w;
+    }
+    set_setting('hours', json_encode($h));
+    set_setting('grace', (string)max(0, min(240, (int)($in['grace'] ?? 30))));
+    foreach (['deadline_midi', 'deadline_soir'] as $k) if (preg_match('/^\d{1,2}:\d{2}$/', $in[$k] ?? '')) set_setting($k, $in[$k]);
+    jout(['ok' => true]);
+  }
+  case 'alerts': need_admin(); jout(['ok' => true, 'alerts' => rows('SELECT * FROM alerts ORDER BY id DESC LIMIT 60'), 'sites' => $SITES]);
+  case 'alert_ack': need_admin(); q('UPDATE alerts SET acked_at=? WHERE id=? AND acked_at IS NULL', [now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'push_key': need_admin(); jout(['ok' => true, 'key' => VAPID_PUBLIC]);
+  case 'push_sub': {
+    need_admin();
+    $ep = $in['endpoint'] ?? '';
+    if (!preg_match('~^https://~', $ep)) fail('Abonnement invalide.');
+    $h = sha1($ep);
+    if (!row('SELECT id FROM push_subs WHERE h=?', [$h])) q('INSERT INTO push_subs(user_id,h,endpoint,created_at) VALUES(?,?,?,?)', [$u['id'], $h, $ep, now()]);
+    jout(['ok' => true]);
+  }
+  case 'test_push': need_admin(); push_admins('Pizza Mudio', 'Test : les notifications fonctionnent ✓', '/admin.html'); jout(['ok' => true, 'subs' => (int)row('SELECT COUNT(*) c FROM push_subs')['c']]);
+  case 'update_run': need_admin(); jout(run_update());
+  case 'pending': { // pastille « à vérifier »
+    need_admin();
+    jout(['ok' => true, 'alerts' => (int)row('SELECT COUNT(*) c FROM alerts WHERE acked_at IS NULL')['c'],
+          'reports' => (int)row('SELECT COUNT(*) c FROM services WHERE closed_at IS NOT NULL AND reviewed=0')['c']]);
+  }
+  default: fail('Action inconnue', 404);
+}

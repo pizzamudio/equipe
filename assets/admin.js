@@ -1,0 +1,208 @@
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const app = $('#app');
+const FLAME = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>';
+const SVCN = { midi: 'Service du midi', soir: 'Service du soir', both: 'Midi et soir' };
+let SITES = {}, tab = 'rapports', pend = { alerts: 0, reports: 0 }, tsite = '400';
+
+async function api(a, o = {}) {
+  const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
+  const init = { credentials: 'same-origin', headers: { 'X-EQ': '1' } };
+  if (o.body) { init.method = 'POST'; init.body = JSON.stringify(o.body); init.headers['Content-Type'] = 'application/json'; }
+  try { return await (await fetch(url, init)).json(); } catch (e) { return { ok: false, error: 'Pas de connexion.' }; }
+}
+const fdate = (d) => { const [y, m, j] = d.split('-'); const dt = new Date(+y, +m - 1, +j); return dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); };
+const hm = (s) => (s || '').slice(11, 16);
+function lightbox(src) {
+  const el = document.createElement('div'); el.className = 'sheet';
+  el.innerHTML = `<div><img src="${esc(src)}" alt="Photo"><button class="btn ghost">Fermer</button></div>`;
+  el.onclick = (e) => { if (e.target === el || e.target.tagName === 'BUTTON') el.remove(); };
+  document.body.appendChild(el);
+}
+function bindThumbs(root) { root.querySelectorAll('.thumbs img').forEach((i) => i.onclick = () => lightbox(i.src)); }
+
+async function boot() {
+  const s = await api('state');
+  if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
+  SITES = s.sites;
+  if (!s.user) return login();
+  if (s.user.role !== 'admin') { app.innerHTML = `<div class="top"><img class="logo" src="assets/logo.svg"></div><h1>Réservé au <em>gérant</em></h1><p class="mut">Cette page est protégée.</p><a class="btn" href="/">Retour</a>`; return; }
+  window.addEventListener('hashchange', route);
+  setInterval(refreshPending, 30000);
+  await refreshPending(); route();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+function login() {
+  app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg"><div class="eyebrow">${FLAME}<span>Gestion</span></div><h1>Accès <em>gérant</em></h1>
+    <form id="f" class="stack" style="margin-top:22px"><div><label>E-mail</label><input id="em" type="email" autocomplete="username" required></div>
+    <div><label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div><div class="err" id="er"></div><button class="btn full">Se connecter</button></form></div>`;
+  $('#f').onsubmit = async (e) => { e.preventDefault(); const j = await api('login', { body: { email: $('#em').value, password: $('#pw').value } }); if (!j.ok) { $('#er').textContent = j.error; return; } boot(); };
+}
+async function refreshPending() { const p = await api('pending'); if (p.ok) { pend = p; const t = $('#tabs'); if (t) renderTabs(); } }
+function route() {
+  const h = location.hash;
+  if (h.startsWith('#rapport-')) { tab = 'rapports'; shell(() => reportDetail(+h.slice(9))); }
+  else { if (h === '#alertes') tab = 'alertes'; shell(); }
+}
+function renderTabs() {
+  const T = [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
+  $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
+}
+function shell(custom) {
+  app.innerHTML = `<div><div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio"><div class="row"><a class="btn ghost small" href="/" style="white-space:nowrap">Mode service</a><button class="btn ghost small" id="lo">Quitter</button></div></div>
+    <div class="eyebrow">${FLAME}<span>Accès gérant</span></div><h1><em>Gestion</em></h1><div class="tabs" id="tabs" style="margin-top:14px"></div><div id="v"></div></div>`;
+  $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
+  renderTabs();
+  if (custom) return custom();
+  ({ rapports, alertes, taches, temps, equipe, reglages })[tab]();
+}
+const V = () => $('#v');
+
+// ---------- rapports ----------
+async function rapports() {
+  V().innerHTML = '<p class="mut">Chargement…</p>';
+  const j = await api('reports');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  if (!j.reports.length) { V().innerHTML = '<div class="banner">Aucun service pour l\'instant. Les rapports apparaîtront ici à chaque clôture.</div>'; return; }
+  V().innerHTML = `<div class="stack">${j.reports.map((r) => `<button class="site" data-id="${r.id}" style="padding:16px 18px"><div class="row"><b style="font-size:17px" class="grow">${esc(SITES[r.site]?.name || r.site)} · ${r.svc === 'midi' ? 'midi' : 'soir'}</b>
+    ${r.closed_at ? (r.reviewed == 1 ? '<span class="tag m">VÉRIFIÉ</span>' : '<span class="tag o">À VÉRIFIER</span>') : '<span class="tag y">EN COURS</span>'}</div>
+    <span>${esc(fdate(r.day))}${r.closed_at ? ' · clôturé à ' + hm(r.closed_at) : ''}</span><br><span>${r.n} tâches · ${r.p} photos${r.closed_by ? ' · ' + esc(r.closed_by) : ''}</span></button>`).join('')}</div>`;
+  V().querySelectorAll('.site').forEach((b) => b.onclick = () => { location.hash = 'rapport-' + b.dataset.id; });
+}
+async function reportDetail(id) {
+  V().innerHTML = '<p class="mut">Chargement…</p>';
+  const j = await api('report', { q: { id } });
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const s = j.service, by = {};
+  j.checks.forEach((c) => (by[c.user_name] = by[c.user_name] || []).push(c));
+  const photos = j.checks.filter((c) => c.photo).length;
+  V().innerHTML = `<button class="btn ghost small" id="back">← Rapports</button>
+    <div class="eyebrow" style="margin-top:14px">${FLAME}<span>Rapport de service</span></div>
+    <h1 style="font-size:30px">${esc(SITES[s.site]?.name || s.site)} · <em>${s.svc === 'midi' ? 'midi' : 'soir'}</em></h1>
+    <p class="mut" style="margin:6px 0">${esc(fdate(s.day))}${s.closed_at ? ' · clôturé à ' + hm(s.closed_at) : ' · non clôturé'}</p>
+    <div class="row" style="flex-wrap:wrap"><span class="tag g">${j.checks.length} TÂCHE${j.checks.length > 1 ? "S" : ""} FAITE${j.checks.length > 1 ? "S" : ""}</span><span class="tag y">${photos} PHOTO${photos > 1 ? "S" : ""}</span></div>
+    ${Object.entries(by).map(([n, cs]) => `<div class="person">${esc(n)}</div><div class="stack">${cs.map((c) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow">${esc(c.task_title)}</b><span class="mut" style="font-size:13px">${hm(c.done_at)}</span></div>
+      ${c.photo ? `<div class="thumbs"><img src="api.php?a=photo&f=${encodeURIComponent(c.photo)}" alt="Photo ${esc(c.task_title)}" loading="lazy"></div>` : ''}</div>`).join('')}</div>`).join('')}
+    ${j.temps.length ? `<h2>Températures du jour</h2><div class="stack">${j.temps.map((t) => `<div class="card row" style="padding:12px 14px"><b class="grow">${esc(t.equip_name)}</b><span class="tag ${t.ok == 1 ? 'g' : 'o'}">${t.val}°C</span><span class="mut" style="font-size:12px">${hm(t.created_at)} · ${esc(t.user_name)}</span></div>${t.ok == 1 ? '' : `<div class="banner">Action : ${esc(t.action)}</div>`}`).join('')}</div>` : ''}
+    ${s.closed_at && s.reviewed != 1 ? '<button class="btn full ok" id="rv" style="margin-top:20px">Marquer comme vérifié</button>' : ''}`;
+  $('#back').onclick = () => { history.replaceState(null, '', location.pathname); shell(); };
+  bindThumbs(V());
+  const rv = $('#rv'); if (rv) rv.onclick = async () => { await api('review', { body: { id } }); await refreshPending(); history.replaceState(null, '', location.pathname); shell(); };
+}
+
+// ---------- alertes ----------
+async function alertes() {
+  const j = await api('alerts');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  if (!j.alerts.length) { V().innerHTML = '<div class="banner">Aucune alerte. Tout va bien ✓</div>'; return; }
+  V().innerHTML = `<div class="stack">${j.alerts.map((a) => `<div class="card stack ${a.acked_at ? '' : 'temp bad'}"><div class="row"><span class="tag ${a.kind === 'temp' ? 'o' : 'y'}">${a.kind === 'temp' ? 'TEMPÉRATURE' : 'SERVICE'}</span><span class="mut grow" style="font-size:13px">${esc(SITES[a.site]?.name || a.site)} · ${esc(fdate(a.created_at.slice(0, 10)))} ${hm(a.created_at)}</span></div>
+    <div>${esc(a.msg)}</div>${a.acked_at ? `<span class="mut" style="font-size:13px">Confirmée à ${hm(a.acked_at)}</span>` : `<button class="btn small" data-id="${a.id}">OK, pris en compte</button>`}</div>`).join('')}</div>`;
+  V().querySelectorAll('button[data-id]').forEach((b) => b.onclick = async () => { await api('alert_ack', { body: { id: +b.dataset.id } }); await refreshPending(); alertes(); });
+}
+
+// ---------- tâches ----------
+async function taches(edit) {
+  const j = await api('tasks_admin');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const list = j.tasks.filter((t) => t.site === tsite);
+  const e = edit || { id: '', title: '', info: '', service: 'soir', photo_req: 0 };
+  V().innerHTML = `<div class="row" style="margin-bottom:6px">${Object.entries(SITES).map(([k, s]) => `<button class="btn small ${tsite === k ? '' : 'ghost'} grow" data-s="${k}">${esc(s.name)}</button>`).join('')}</div>
+    ${['midi', 'soir', 'both'].map((sv) => { const l = list.filter((t) => t.service === sv); return l.length ? `<h2>${SVCN[sv]}</h2><div class="stack">${l.map((t) => `<div class="card row" style="padding:8px 8px 8px 16px"><div class="grow"><b>${esc(t.title)}</b><br><small class="${t.photo_req == 1 ? '' : 'mut'}" style="${t.photo_req == 1 ? 'color:var(--gold)' : ''}">${t.photo_req == 1 ? 'Photo obligatoire' : 'Photo facultative'}</small></div>
+      <button class="icon bare" data-up="${t.id}" aria-label="Monter">↑</button><button class="icon bare" data-dn="${t.id}" aria-label="Descendre">↓</button><button class="icon bare" data-ed="${t.id}" aria-label="Modifier">✎</button><button class="icon bare" data-del="${t.id}" aria-label="Retirer" style="color:var(--or)">✕</button></div>`).join('')}</div>` : ''; }).join('')}
+    <h2>${e.id ? 'Modifier la tâche' : 'Nouvelle tâche'}</h2>
+    <form id="tf" class="card stack"><div><label>Nom</label><input id="tt" value="${esc(e.title)}" placeholder="Ex. Dégraisser la hotte" required></div>
+    <div><label>Service</label><select id="ts">${['soir', 'midi', 'both'].map((v) => `<option value="${v}" ${e.service === v ? 'selected' : ''}>${SVCN[v]}</option>`).join('')}</select></div>
+    <div><label>Consignes (bouton ⓘ pour l'employé)</label><textarea id="ti" placeholder="Facultatif">${esc(e.info)}</textarea></div>
+    <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="tp" type="checkbox" style="width:24px;min-height:24px" ${e.photo_req == 1 ? 'checked' : ''}> Photo obligatoire</label>
+    <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>
+    <p class="mut" style="font-size:13px">Retirer une tâche ne supprime pas les anciens rapports.</p>`;
+  V().querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { tsite = b.dataset.s; taches(); });
+  const act = (sel, fn) => V().querySelectorAll(sel).forEach((b) => b.onclick = () => fn(+b.dataset[Object.keys(b.dataset)[0]]));
+  act('[data-up]', async (id) => { await api('task_move', { body: { id, dir: 'up' } }); taches(); });
+  act('[data-dn]', async (id) => { await api('task_move', { body: { id, dir: 'down' } }); taches(); });
+  act('[data-ed]', (id) => { taches(j.tasks.find((t) => +t.id === id)); window.scrollTo(0, document.body.scrollHeight); });
+  act('[data-del]', async (id) => { if (confirm('Retirer cette tâche pour les prochains services ?')) { await api('task_del', { body: { id } }); taches(); } });
+  const cx = $('#cx'); if (cx) cx.onclick = () => taches();
+  $('#tf').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const r = await api('task_save', { body: { id: e.id, site: tsite, service: $('#ts').value, title: $('#tt').value, info: $('#ti').value, photo_req: $('#tp').checked } });
+    if (!r.ok) { $('#er').textContent = r.error; return; } taches();
+  };
+}
+
+// ---------- températures ----------
+async function temps(edit) {
+  const [j, h] = await Promise.all([api('equips_admin'), api('temps_hist')]);
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const e = edit || { id: '', name: '', tmin: '', tmax: '' };
+  V().innerHTML = `<div class="row" style="margin-bottom:6px">${Object.entries(SITES).map(([k, s]) => `<button class="btn small ${tsite === k ? '' : 'ghost'} grow" data-s="${k}">${esc(s.name)}</button>`).join('')}</div>
+    <h2>Appareils à relever</h2><div class="stack">${j.equips.filter((q) => q.site === tsite).map((q) => `<div class="card row" style="padding:8px 8px 8px 16px"><div class="grow"><b>${esc(q.name)}</b><br><small class="mut">${q.tmin}° à ${q.tmax}°C</small></div><button class="icon bare" data-ed="${q.id}">✎</button><button class="icon bare" data-del="${q.id}" style="color:var(--or)">✕</button></div>`).join('')}</div>
+    <h2>${e.id ? 'Modifier' : 'Ajouter un appareil'}</h2><form id="ef" class="card stack"><div><label>Nom</label><input id="en" value="${esc(e.name)}" required></div>
+    <div class="row"><div class="grow"><label>Min °C</label><input id="e1" inputmode="decimal" value="${esc(e.tmin)}" required></div><div class="grow"><label>Max °C</label><input id="e2" inputmode="decimal" value="${esc(e.tmax)}" required></div></div>
+    <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>
+    <h2>Derniers relevés</h2><div class="stack">${(h.temps || []).slice(0, 40).map((t) => `<div class="card row" style="padding:10px 14px"><div class="grow"><b>${esc(t.equip_name)}</b> <small class="mut">${esc(SITES[t.site]?.name || '')}</small><br><small class="mut">${esc(t.day)} ${hm(t.created_at)} · ${esc(t.user_name)}</small></div><span class="tag ${t.ok == 1 ? 'g' : 'o'}">${t.val}°C</span></div>`).join('') || '<div class="banner">Aucun relevé.</div>'}</div>`;
+  V().querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { tsite = b.dataset.s; temps(); });
+  V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => temps(j.equips.find((q) => q.id == b.dataset.ed)));
+  V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Retirer cet appareil ?')) { await api('equip_del', { body: { id: +b.dataset.del } }); temps(); } });
+  const cx = $('#cx'); if (cx) cx.onclick = () => temps();
+  $('#ef').onsubmit = async (ev) => { ev.preventDefault(); const r = await api('equip_save', { body: { id: e.id, site: tsite, name: $('#en').value, tmin: $('#e1').value, tmax: $('#e2').value } }); if (!r.ok) { $('#er').textContent = r.error; return; } temps(); };
+}
+
+// ---------- employés ----------
+async function equipe(link) {
+  const j = await api('users');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  V().innerHTML = `<h2>Équipe</h2><div class="stack">${j.users.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><div class="grow"><b>${esc(u.name)}</b>${u.role === 'admin' ? ' <span class="tag y">GÉRANT</span>' : u.role === 'manager' ? ' <span class="tag o">RESPONSABLE</span>' : ''}<br><small class="mut">${esc(u.email)}</small></div>
+    ${u.pending == 1 ? '<span class="tag y">INVITÉ</span>' : u.active == 1 ? '<span class="tag g">ACTIF</span>' : '<span class="tag m">BLOQUÉ</span>'}</div>
+    ${u.role === 'admin' ? '' : `<div class="row" style="flex-wrap:wrap">${u.pending == 1 ? `<button class="btn ghost small" data-lk="${esc(u.invite_token)}">Copier le lien</button>` : ''}<button class="btn ghost small" data-rl="${u.id}" data-v="${u.role === 'manager' ? 'staff' : 'manager'}">${u.role === 'manager' ? 'Retirer l\'accès à toute heure' : 'Accès à toute heure'}</button><button class="btn ghost small" data-ac="${u.id}" data-v="${u.active == 1 ? 0 : 1}">${u.active == 1 ? 'Retirer l\'accès' : 'Rétablir l\'accès'}</button><button class="btn ghost small" data-rm="${u.id}" style="color:var(--or)">Supprimer</button></div>`}</div>`).join('')}</div>
+    <h2>Inviter un employé</h2><form id="inv" class="card stack"><div><label>Prénom</label><input id="in" required></div><div><label>E-mail</label><input id="ie" type="email" required></div>
+    <div><label>Type de compte</label><select id="ir"><option value="staff">Employé (heures de service uniquement)</option><option value="manager">Responsable (accès à toute heure)</option></select></div>
+    <div class="err" id="er"></div><button class="btn">Envoyer l'invitation</button>${link ? `<div class="banner"><b>Invitation créée.</b> Un e-mail est parti. Lien à envoyer aussi par SMS si besoin :<br><span style="word-break:break-all">${esc(link)}</span><br><button type="button" class="btn small" id="cp" style="margin-top:10px">Copier le lien</button></div>` : ''}</form>`;
+  V().querySelectorAll('[data-ac]').forEach((b) => b.onclick = async () => { await api('user_active', { body: { id: +b.dataset.ac, active: +b.dataset.v } }); equipe(); });
+  V().querySelectorAll('[data-rl]').forEach((b) => b.onclick = async () => { await api('user_role', { body: { id: +b.dataset.rl, role: b.dataset.v } }); equipe(); });
+  V().querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer ce compte ? Les anciens rapports gardent son prénom.')) { await api('user_del', { body: { id: +b.dataset.rm } }); equipe(); } });
+  V().querySelectorAll('[data-lk]').forEach((b) => b.onclick = () => { navigator.clipboard?.writeText(location.origin + '/?invite=' + b.dataset.lk); b.textContent = 'Lien copié ✓'; });
+  const cp = $('#cp'); if (cp) cp.onclick = () => { navigator.clipboard?.writeText(link); cp.textContent = 'Copié ✓'; };
+  $('#inv').onsubmit = async (e) => { e.preventDefault(); const r = await api('invite', { body: { name: $('#in').value, email: $('#ie').value, role: $('#ir').value } }); if (!r.ok) { $('#er').textContent = r.error; return; } equipe(r.link); };
+}
+
+// ---------- réglages ----------
+const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+async function reglages() {
+  const j = await api('settings_get');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  V().innerHTML = `<h2>Notifications sur ce téléphone</h2><div class="card stack"><p style="margin:0" class="mut" id="pst">Reçois une notification à chaque fin de service et pour les alertes.</p>
+    ${ios && !standalone ? '<div class="banner"><b>iPhone :</b> ouvre ce site dans Safari, touche Partager puis « Sur l\'écran d\'accueil », ouvre l\'icône créée, puis reviens ici.</div>' : ''}
+    <div class="row"><button class="btn grow" id="pe">Activer les notifications</button><button class="btn ghost" id="pt">Tester</button></div></div>
+    <h2>Heures d'accès des employés</h2><form id="rf" class="card stack"><p class="mut" style="margin:0;font-size:13px">Format : 10:30-14:00, 17:30-22:30. Laisser vide = fermé.</p>
+    ${j.hours.map((d) => `<div class="row"><label style="margin:0;width:92px;flex:none">${d.name}</label><input data-d="${d.day}" value="${esc(d.text)}" placeholder="fermé"></div>`).join('')}
+    <div class="row"><label style="margin:0;flex:1">Tolérance après la fin (minutes)</label><input id="gr" inputmode="numeric" value="${j.grace}" style="width:90px"></div>
+    <div class="row"><label style="margin:0;flex:1">Alerte si midi non clôturé à</label><input id="dm" value="${esc(j.deadline_midi)}" style="width:90px"></div>
+    <div class="row"><label style="margin:0;flex:1">Alerte si soir non clôturé à</label><input id="ds" value="${esc(j.deadline_soir)}" style="width:90px"></div>
+    <div class="err" id="er"></div><button class="btn">Enregistrer</button></form>
+    <h2>Mise à jour de l'appli</h2><div class="card stack"><p class="mut" style="margin:0;font-size:13px" id="ust">Dernière mise à jour : ${j.last_update || 'jamais'}</p><button class="btn" id="ub">Mettre à jour maintenant</button></div>`;
+  $('#ub').onclick = async () => { $('#ub').disabled = true; $('#ust').textContent = 'Mise à jour…'; const r = await api('update_run', { body: {} }); $('#ub').disabled = false; $('#ust').textContent = r.ok ? (r.changed.length ? r.changed.length + ' fichier(s) mis à jour ✓ — recharge la page.' : 'Déjà à jour ✓') : r.error; };
+  $('#rf').onsubmit = async (e) => {
+    e.preventDefault(); const hours = {}; V().querySelectorAll('[data-d]').forEach((i) => hours[i.dataset.d] = i.value);
+    const r = await api('settings_set', { body: { hours, grace: $('#gr').value, deadline_midi: $('#dm').value, deadline_soir: $('#ds').value } });
+    $('#er').style.color = r.ok ? 'var(--ok)' : ''; $('#er').textContent = r.ok ? 'Enregistré ✓' : r.error;
+  };
+  $('#pe').onclick = async () => {
+    const out = $('#pst');
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) { out.textContent = 'Ce navigateur ne gère pas les notifications' + (ios ? ' (ajoute le site à l\'écran d\'accueil).' : '.'); return; }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { out.textContent = 'Notifications refusées dans le navigateur.'; return; }
+      const reg = await navigator.serviceWorker.ready;
+      const k = await api('push_key');
+      const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(k.key) }));
+      const r = await api('push_sub', { body: sub.toJSON() });
+      out.textContent = r.ok ? 'Notifications activées sur ce téléphone ✓' : r.error;
+    } catch (e) { out.textContent = 'Impossible d\'activer : ' + e.message; }
+  };
+  $('#pt').onclick = async () => { const r = await api('test_push', { body: {} }); $('#pst').textContent = r.ok ? `Test envoyé à ${r.subs} appareil(s).` : r.error; };
+}
+boot();
