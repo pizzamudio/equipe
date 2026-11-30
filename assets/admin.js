@@ -195,7 +195,7 @@ async function livraisons() {
   const j = await api('recep_hist');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   const KL = { frais: 'Frais', surgele: 'Surgelé', sec: 'Sec' };
-  V().innerHTML = `<h2>Livraisons reçues</h2><div class="stack">${j.items.map((i) => `<div class="card stack" style="padding:12px 14px"><div class="row"><div class="grow"><b>${esc(i.supplier)}</b> <small class="mut">${esc(KL[i.kind] || '')} · ${esc(j.sites[i.site]?.name || '')}</small><br><small class="mut">${esc(i.day)} ${hm(i.created_at)} · ${esc(i.user_name)}</small></div>${i.temp === null ? '<span class="tag m">SEC</span>' : `<span class="tag ${i.ok == 1 ? 'g' : 'r'}">${i.temp}°C</span>`}</div>
+  V().innerHTML = `<h2>Livraisons reçues</h2><div class="stack">${j.items.map((i) => `<div class="card stack" style="padding:12px 14px"><div class="row"><div class="grow"><b>${esc(i.supplier)}</b> <small class="mut">${esc(i.temp === null ? '' : (KL[i.kind] || '') + ' · ')}${esc(j.sites[i.site]?.name || '')}</small><br><small class="mut">${esc(i.day)} ${hm(i.created_at)} · ${esc(i.user_name)}</small></div>${i.temp === null ? '<span class="tag g">REÇUE</span>' : `<span class="tag ${i.ok == 1 ? 'g' : 'r'}">${i.temp}°C</span>`}</div>
     ${i.ok == 1 ? '' : `<small style="color:var(--bad)">Action : ${esc(i.action || '')}</small>`}
     ${i.photo ? `<div class="thumbs"><img src="api.php?a=photo&f=${encodeURIComponent(i.photo)}" alt="Bon de livraison" loading="lazy"></div>` : ''}</div>`).join('') || '<div class="banner">Aucune livraison enregistrée.</div>'}</div>`;
   bindThumbs(V());

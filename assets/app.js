@@ -298,41 +298,26 @@ async function viewTemps() {
 async function viewRecep() {
   stopPoll(); st.view = 'recep';
   app.innerHTML = `<div class="enter">${head(st.sites[st.site].name)}<p class="mut">Chargement…</p></div>`;
-  const [inf, td] = await Promise.all([api('recep_info'), api('recep_today', { q: { site: st.site } })]);
-  if (guard(inf) || guard(td)) return;
-  if (!inf.ok) { app.innerHTML = `<p class="err">${esc(inf.error)}</p>${nav('recep')}`; bindNav(); return; }
-  let kind = 'frais', photo = null;
+  const td = await api('recep_today', { q: { site: st.site } });
+  if (guard(td)) return;
+  if (!td.ok) { app.innerHTML = `<p class="err">${esc(td.error)}</p>${nav('recep')}`; bindNav(); return; }
+  let photo = null;
   app.innerHTML = `<div>${head(st.sites[st.site].name)}<div class="eyebrow">${IC.flame}<span>Réception</span></div>
     <h1>${'Livraison<br>'}<em>reçue</em></h1>
     <div class="card stack" id="rc" style="margin-top:18px">
       <div><label for="sup">Fournisseur</label><input id="sup" placeholder="Ex. Metro, boucherie…" autocomplete="off"></div>
-      <div class="seg" id="kd">${Object.entries(inf.kinds).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === kind ? 'on' : ''}">${esc(v.label.split(' ')[0])}</button>`).join('')}</div>
-      <div id="tw"><label for="tp">Température relevée (°C)</label><input id="tp" class="v" inputmode="decimal" placeholder="Ex. 3"><div class="hint" id="hn"></div></div>
-      <select id="ac" style="display:none"><option value="">Action menée…</option>${inf.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
       <button type="button" class="btn ghost" id="ph">${IC.cam} Photographier le bon de livraison</button>
       <div class="err" id="er"></div><button class="btn" id="sv">Enregistrer la livraison</button></div>
-    <h2>Aujourd'hui</h2><div class="stack">${td.items.map((i) => `<div class="card row" style="padding:10px 14px"><div class="grow"><b>${esc(i.supplier)}</b><br><small class="mut">${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small></div>${i.temp === null ? '<span class="tag m">SEC</span>' : `<span class="tag ${i.ok == 1 ? 'g' : 'r'}">${i.temp}°C</span>`}</div>`).join('') || '<p class="mut" style="font-size:14px">Aucune livraison enregistrée aujourd\'hui.</p>'}</div>
+    <h2>Aujourd'hui</h2><div class="stack">${td.items.map((i) => `<div class="card row" style="padding:10px 14px"><div class="grow"><b>${esc(i.supplier)}</b><br><small class="mut">${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small></div>${i.temp === null ? '<span class="tag g">REÇUE</span>' : `<span class="tag ${i.ok == 1 ? 'g' : 'r'}">${i.temp}°C</span>`}</div>`).join('') || '<p class="mut" style="font-size:14px">Aucune livraison enregistrée aujourd\'hui.</p>'}</div>
     <div style="height:20px"></div>${nav('recep')}</div>`;
   bindNav();
-  const tp = $('#tp'), ac = $('#ac'), hn = $('#hn');
-  const bad = () => { const m = inf.kinds[kind].max, v = parseFloat(tp.value.replace(',', '.')); return m !== null && !isNaN(v) && v > m; };
-  const refresh = () => {
-    const m = inf.kinds[kind].max, v = parseFloat(tp.value.replace(',', '.')), has = !isNaN(v), b = m !== null && has && v > m, g = m !== null && has && !b;
-    $('#tw').style.display = m === null ? 'none' : ''; ac.style.display = b ? '' : 'none';
-    tp.classList.toggle('bad', b); tp.classList.toggle('good', g); hn.className = 'hint' + (b ? ' bad' : g ? ' good' : '');
-    hn.textContent = b ? `✗ Trop chaud (maximum ${m}°C) — choisis l'action menée` : g ? '✓ Température conforme' : (m !== null ? `Limite : ${m}°C maximum` : '');
-  };
-  tp.oninput = refresh; refresh();
-  $('#kd').querySelectorAll('button').forEach((b) => b.onclick = () => { kind = b.dataset.k; $('#kd').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); tp.value = ''; refresh(); });
   $('#ph').onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = () => { photo = f.files[0]; if (photo) $('#ph').innerHTML = `${IC.cam} Bon photographié ✓`; }; f.click(); };
   $('#sv').onclick = async () => {
     const er = $('#er'); er.textContent = '';
     if (!$('#sup').value.trim()) { er.textContent = 'Indique le fournisseur.'; return; }
-    if (inf.kinds[kind].max !== null && !tp.value.trim()) { er.textContent = 'Saisis la température relevée.'; return; }
-    if (bad() && !ac.value) { er.textContent = 'Choisis l\'action menée.'; return; }
     if (!photo) { er.textContent = 'Photographie le bon de livraison.'; return; }
     $('#sv').disabled = true;
-    const fd = new FormData(); fd.append('site', st.site); fd.append('supplier', $('#sup').value); fd.append('kind', kind); fd.append('temp', tp.value); fd.append('action', ac.value); fd.append('photo', photo);
+    const fd = new FormData(); fd.append('site', st.site); fd.append('supplier', $('#sup').value); fd.append('kind', 'sec'); fd.append('photo', photo);
     const r = await api('recep_save', { body: fd }); $('#sv').disabled = false;
     if (guard(r)) return;
     if (!r.ok) { er.textContent = r.error; return; }
