@@ -24,9 +24,13 @@ function norm_task(array $t, array $checks): array {
 
 switch ($a) {
   // ---------- public ----------
-  case 'state':
-    jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role']] : null,
+  case 'state': {
+    $tour = false;
+    if ($u && $u['role'] !== 'admin') { ensure_user_cols(); $tr = row('SELECT tour_seen FROM users WHERE id=?', [$u['id']]); $tour = empty($tr['tour_seen']); }
+    jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role']] : null, 'tour' => $tour,
           'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
+  }
+  case 'tour_done': need_user(); ensure_user_cols(); q('UPDATE users SET tour_seen=1 WHERE id=?', [$u['id']]); jout(['ok' => true]);
 
   case 'login': {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';

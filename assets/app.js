@@ -76,15 +76,15 @@ async function init() {
   if (inv) return viewInvite(inv);
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
-  Object.assign(st, { user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access });
+  Object.assign(st, { user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);
   if (!(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate();
   route();
 }
 function route() {
-  if (!st.sites[st.site]) return viewSites();
-  viewService();
+  if (!st.sites[st.site]) viewSites(); else viewService();
+  if (st.tour) showTour();
 }
 
 // ---------- connexion ----------
@@ -138,6 +138,7 @@ function viewClosed(hours) {
     <div class="banner">${esc(hours || st.hours)}</div>
     <div class="stack" style="margin-top:18px"><button class="btn" id="pl">Voir mon planning</button><button class="btn ghost" id="re">Réessayer</button><button class="btn ghost" id="lo">Me déconnecter</button></div></div>`;
   $('#re').onclick = init; $('#lo').onclick = logout; $('#pl').onclick = () => viewPlanning();
+  if (st.tour) showTour();
 }
 async function logout() { stopPoll(); await api('logout', { body: {} }); st.user = null; viewLogin(); }
 
@@ -150,7 +151,8 @@ function viewSites() {
     <div class="stack" style="margin-top:22px">${Object.entries(st.sites).map(([k, s]) => `<button class="site" data-k="${esc(k)}"><b>${esc(s.name)}</b><span>${esc(s.place)}</span></button>`).join('')}</div>
     <p class="mut" style="font-size:13px">Tu pourras changer de pizzeria à tout moment.</p>
     ${st.user.role === 'admin' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Ouvrir la gestion</a>' : st.user.role === 'manager' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Vérifier les fins de service</a>' : ''}
-    <div class="spacer"></div><button class="btn ghost small" id="lo">Me déconnecter</button></div>`;
+    <div class="spacer"></div><button class="btn ghost small" id="tr">Revoir le tutoriel</button><button class="btn ghost small" id="lo">Me déconnecter</button></div>`;
+  $('#tr').onclick = () => showTour(true);
   app.querySelectorAll('.site').forEach((b) => b.onclick = () => { st.site = b.dataset.k; localStorage.setItem('site', st.site); viewService(); });
   $('#lo').onclick = logout;
 }
@@ -422,6 +424,38 @@ async function viewPlanning(mine) {
     <div style="height:20px"></div>${nv}</div>`;
   if (st.access) bindNav(); else $('#bk').onclick = init;
   app.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => viewPlanning(b.dataset.m === '1'));
+}
+// ---------- tutoriel de première ouverture ----------
+function tourSlides(role) {
+  const sl = [
+    ['👋', 'Bienvenue sur l\'appli de <em>l\'équipe</em>', 'À utiliser à <b>chaque service</b> : c\'est obligatoire pour l\'hygiène et pour être en règle avec la loi. On te montre tout en 1 minute.'],
+    ['✅', 'Les <em>tâches</em> du service', 'Coche chaque tâche de nettoyage et de rangement <b>une fois qu\'elle est faite</b>. Certaines demandent une photo : touche l\'appareil photo.'],
+    ['🌡️', 'Les <em>températures</em>', 'Relève chaque frigo, le congélateur et la chambre froide. <b>Vert</b> = conforme, <b>rouge</b> = hors limite : tu choisis alors l\'action menée. Les relevés sont <b>obligatoires</b> avant de fermer le service.'],
+    ['🚚', 'Les <em>livraisons</em>', 'Quand une livraison arrive : écris le fournisseur et photographie le ou les <b>bons de livraison</b> (tu peux en choisir plusieurs d\'un coup).'],
+    ['🍟', 'L\'huile de <em>friture</em>', 'Quand tu changes l\'huile et nettoies la friteuse, touche le bouton dans l\'écran <b>Températures</b> et prends une photo. L\'huile doit être changée <b>tous les 7 jours maximum</b>.'],
+    ['🔒', 'Valider la <em>fin de service</em>', 'Quand tout est fait, touche <b>« Valider la fin de service »</b>. Tant que ce n\'est pas validé, le service n\'est pas terminé et le gérant est prévenu.'],
+    ['📅', 'Ton <em>planning</em>', 'Retrouve tes horaires de la semaine et ton total d\'heures. Tu reçois une <b>notification</b> dès que ton planning change.'],
+  ];
+  if (role === 'manager') sl.push(['🧾', 'Côté <em>responsable</em>', 'Depuis « Vérifier les fins de service », tu contrôles les rapports et les livraisons, et tu peux modifier le planning de l\'équipe.']);
+  sl.push(['🔔', 'Notifications et <em>raccourci</em>', 'Garde les <b>notifications</b> activées (obligatoire) et ajoute l\'appli à ton <b>écran d\'accueil</b> pour l\'ouvrir en un clic. Elle n\'est ouverte que pendant les heures de service, sauf le planning.']);
+  return sl;
+}
+function showTour(replay) {
+  if (document.getElementById('tour')) return;
+  const sl = tourSlides(st.user && st.user.role); let i = 0;
+  const o = document.createElement('div'); o.id = 'tour'; o.className = 'tour'; document.body.appendChild(o);
+  const end = async () => { o.remove(); if (!replay && st.tour) { st.tour = false; await api('tour_done', { body: {} }); } };
+  const draw = () => {
+    const [em, t, tx] = sl[i], last = i === sl.length - 1;
+    o.innerHTML = `<div class="row"><span class="mut" style="font-size:13px;font-weight:800">${i + 1} / ${sl.length}</span><span class="grow"></span>${last ? '' : '<button class="btn ghost small" id="ts">Passer</button>'}</div>
+      <div class="sl" key="${i}"><div class="em">${em}</div><h1 style="font-size:30px">${t}</h1><p>${tx}</p></div>
+      <div class="dots">${sl.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="row">${i ? '<button class="btn ghost" id="tb" style="flex:0 0 auto">Retour</button>' : ''}<button class="btn grow" id="tn">${last ? 'C\'est parti !' : 'Suivant'}</button></div>`;
+    $('#tn').onclick = () => { if (last) end(); else { i++; draw(); } };
+    const tb = $('#tb'); if (tb) tb.onclick = () => { i--; draw(); };
+    const ts = $('#ts'); if (ts) ts.onclick = end;
+  };
+  draw();
 }
 window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
