@@ -561,6 +561,14 @@ switch ($a) {
   }
   case 'user_tempnotify': need_admin(); ensure_user_cols();
     q('UPDATE users SET temp_notify=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); jout(['ok' => true]);
+  case 'user_rename': {
+    need_admin(); ensure_planning();
+    $uid = (int)($in['id'] ?? 0); $nm = trim((string)($in['name'] ?? ''));
+    if ($nm === '' || mb_strlen($nm) > 100) fail('Nom invalide.');
+    $tu = row('SELECT id FROM users WHERE id=?', [$uid]); if (!$tu) fail('Personne introuvable.');
+    q('UPDATE users SET name=? WHERE id=?', [$nm, $uid]); q('UPDATE shifts SET name=? WHERE user_id=?', [$nm, $uid]);
+    jout(['ok' => true]);
+  }
   case 'user_role': { // donne ou retire l'accès à toute heure (responsable)
     need_admin();
     $role = ($in['role'] ?? '') === 'manager' ? 'manager' : 'staff';
