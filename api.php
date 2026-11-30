@@ -178,16 +178,15 @@ switch ($a) {
   // ---------- planning ----------
   case 'planning': {
     need_user(); ensure_planning();
-    $from = week_monday($_GET['from'] ?? ''); $to = date('Y-m-d', strtotime($from . ' 12:00:00') + 6 * 86400);
-    $sh = rows('SELECT s.id,s.site,s.day,s.t_from,s.t_to,s.user_id,s.name,s.note,s.changed_at,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id WHERE s.day>=? AND s.day<=? ORDER BY s.day,s.t_from,s.id', [$from, $to]);
-    foreach ($sh as &$x) { if (!empty($x['uname'])) $x['name'] = $x['uname']; unset($x['uname']); } unset($x);
-    $out = ['ok' => true, 'from' => $from, 'to' => $to, 'me' => (int)$u['id'], 'shifts' => $sh, 'sites' => $SITES, 'can_edit' => in_array($u['role'], ['admin', 'manager']), 'today' => today()];
+    $sh = rows('SELECT s.id,s.site,s.day,s.t_from,s.t_to,s.user_id,s.name,s.note,s.changed_at,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.day,s.t_from,s.id');
+    foreach ($sh as &$x) { if (!empty($x['uname'])) $x['name'] = $x['uname']; unset($x['uname']); $x['day'] = (string)$x['day']; } unset($x);
+    $out = ['ok' => true, 'me' => (int)$u['id'], 'shifts' => $sh, 'sites' => $SITES, 'can_edit' => in_array($u['role'], ['admin', 'manager']), 'today' => (int)date('N')];
     if ($out['can_edit']) $out['people'] = rows('SELECT id,name FROM users WHERE active=1 ORDER BY name');
     jout($out);
   }
   case 'shift_save': {
     need_mgr(); ensure_planning(); need_site($site);
-    $day = (string)($in['day'] ?? ''); if (!preg_match('~^\d{4}-\d{2}-\d{2}$~', $day) || !strtotime($day)) fail('Jour invalide.');
+    $day = (string)($in['day'] ?? ''); if (!in_array($day, ['1', '2', '3', '4', '5', '6'], true)) fail('Jour invalide (lundi à samedi).');
     $f = (string)($in['from'] ?? ''); $t = (string)($in['to'] ?? '');
     if (!preg_match('~^([01]\d|2[0-3]):[0-5]\d$~', $f) || !preg_match('~^([01]\d|2[0-3]):[0-5]\d$~', $t)) fail('Heures invalides.');
     if ($t <= $f) fail("L'heure de fin doit être après l'heure de début.");
@@ -201,16 +200,6 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'shift_del': need_mgr(); ensure_planning(); q('DELETE FROM shifts WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
-  case 'shift_copy': { // copie la semaine « from » vers la semaine suivante
-    need_mgr(); ensure_planning();
-    $from = week_monday($in['from'] ?? ''); $next = date('Y-m-d', strtotime($from . ' 12:00:00') + 7 * 86400); $nend = date('Y-m-d', strtotime($next . ' 12:00:00') + 6 * 86400);
-    if (row('SELECT id FROM shifts WHERE day>=? AND day<=?', [$next, $nend])) fail('La semaine suivante contient déjà des services. Supprime-les d\'abord.');
-    $src = rows('SELECT * FROM shifts WHERE day>=? AND day<=?', [$from, date('Y-m-d', strtotime($from . ' 12:00:00') + 6 * 86400)]);
-    if (!$src) fail('Cette semaine est vide, rien à copier.');
-    foreach ($src as $r)
-      q('INSERT INTO shifts(site,day,t_from,t_to,user_id,name,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [$r['site'], date('Y-m-d', strtotime($r['day'] . ' 12:00:00') + 7 * 86400), $r['t_from'], $r['t_to'], $r['user_id'], $r['name'], $r['note'], $u['name'], now()]);
-    jout(['ok' => true, 'copied' => count($src)]);
-  }
   case 'oil_info': {
     need_staff(); need_site($site); ensure_oil();
     $items = rows('SELECT kind,user_name,created_at FROM oil_log WHERE site=? ORDER BY id DESC LIMIT 5', [$site]);

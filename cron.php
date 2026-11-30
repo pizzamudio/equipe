@@ -54,7 +54,6 @@ if ($n) {
   try { ensure_recep(); q('UPDATE receptions SET photo=NULL WHERE created_at<?', [$old]); } catch (Throwable $e) {}
   try { ensure_oil(); q('UPDATE oil_log SET photo=NULL WHERE created_at<?', [$old]); } catch (Throwable $e) {}
 }
-try { ensure_planning(); q('DELETE FROM shifts WHERE day<?', [date('Y-m-d', time() - 120 * 86400)]); } catch (Throwable $e) {}
 // Nettoyage des tentatives de connexion
 q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n]);

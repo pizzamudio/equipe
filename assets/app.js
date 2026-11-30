@@ -376,29 +376,27 @@ async function viewRecep() {
   if (ios) setTimeout(() => show('<b>Ajoute l\'appli à l\'écran d\'accueil :</b> touche le bouton <b>Partager</b> (le carré avec une flèche vers le haut), puis <b>« Sur l\'écran d\'accueil »</b>.', null), 2500);
 })();
 // ---------- planning ----------
-const DJ = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
-const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const dsh = (s) => { const d = new Date(s + 'T12:00:00'); return DJ[d.getDay()].slice(0, 3) + ' ' + d.getDate(); };
+const DN = { 1: 'Lundi', 2: 'Mardi', 3: 'Mercredi', 4: 'Jeudi', 5: 'Vendredi', 6: 'Samedi' };
 const hfr = (t) => t.replace(':', 'h');
 const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 const dur = (m) => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
 const recent = (ts) => ts && Date.now() - new Date(ts.replace(' ', 'T')).getTime() < 48 * 3600000;
 // une carte par personne : jours de la semaine, horaires midi / soir, total en dessous
 function planCards(j, o = {}) {
-  const days = [...Array(7)].map((_, i) => addDays(j.from, i));
+  const days = Object.keys(DN);
   const by = new Map();
   j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!by.has(k)) by.set(k, { name: x.name, me: x.user_id === j.me && !!x.user_id, shifts: [] }); by.get(k).shifts.push(x); });
   let people = [...by.values()].sort((a, b) => (b.me - a.me) || a.name.localeCompare(b.name, 'fr'));
   if (o.mine) people = people.filter((p) => p.me);
   const multi = Object.keys(j.sites).length > 1;
-  if (!people.length) return '<div class="banner">Aucun service prévu cette semaine.</div>';
+  if (!people.length) return '<div class="banner">Aucun horaire enregistré pour le moment.</div>';
   return people.map((p) => {
     const tot = p.shifts.reduce((a, x) => a + Math.max(0, mins(x.t_to) - mins(x.t_from)), 0);
     return `<div class="card stack" style="padding:12px 14px;${p.me ? 'border-color:var(--or)' : ''}">
       <div class="row"><b class="grow" style="font-size:17px">${esc(p.name)}</b>${p.me ? '<span class="tag o">MOI</span>' : ''}</div>
       ${days.map((d) => {
-        const l = p.shifts.filter((x) => x.day === d).sort((a, b) => a.t_from.localeCompare(b.t_from));
-        return `<div class="row" style="gap:8px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--bd);${d === j.today ? 'background:rgba(255,255,255,.04)' : ''}"><span style="min-width:54px;font-weight:800;text-transform:capitalize;color:${l.length ? '#fff' : 'var(--mut)'}">${esc(dsh(d))}</span>
+        const l = p.shifts.filter((x) => String(x.day) === d).sort((a, b) => a.t_from.localeCompare(b.t_from));
+        return `<div class="row" style="gap:8px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--bd);${+d === j.today ? 'background:rgba(255,255,255,.05)' : ''}"><span style="min-width:84px;font-weight:800;color:${l.length ? '#fff' : 'var(--mut)'}">${esc(DN[d])}</span>
         <div class="grow" style="display:flex;flex-wrap:wrap;gap:6px">${l.map((x) => {
           const inner = `<b>${x.t_from < '16:00' ? 'Midi' : 'Soir'}</b> ${esc(hfr(x.t_from))} – ${esc(hfr(x.t_to))}${multi ? ` <small class="mut">${esc(x.site.toUpperCase())}</small>` : ''}${recent(x.changed_at) ? ' <span class="tag o">MODIFIÉ</span>' : ''}${x.note ? ` <small class="mut">· ${esc(x.note)}</small>` : ''}`;
           const cs = 'border:1px solid var(--bd);border-radius:10px;padding:5px 9px;font-size:14px;background:var(--s1);color:#fff';
@@ -408,25 +406,21 @@ function planCards(j, o = {}) {
       <div class="row" style="border-top:2px solid var(--bd);padding-top:8px"><b class="grow">Total de la semaine</b><b style="font-size:20px;color:var(--or)">${esc(dur(tot))}</b></div></div>`;
   }).join('');
 }
-async function viewPlanning(from, mine) {
+async function viewPlanning(mine) {
   stopPoll(); st.view = 'plan';
-  if (from !== undefined) st.pf = from; if (mine !== undefined) st.pm = mine;
+  if (mine !== undefined) st.pm = mine;
   app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
-  const j = await api('planning', { q: { from: st.pf || '' } });
+  const j = await api('planning');
   if (j && j.code === 'login') { st.user = null; return viewLogin(); }
   const nv = st.access ? nav('plan') : '<button class="btn ghost" id="bk" style="margin-top:14px">Retour</button>';
   if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nv}`; if (st.access) bindNav(); else $('#bk').onclick = init; return; }
-  st.pf = j.from;
-  const lab = (a, b) => { const x = a.split('-'), y = b.split('-'); return `${x[2]}/${x[1]} au ${y[2]}/${y[1]}`; };
   app.innerHTML = `<div>${head()}<div class="eyebrow">${IC.flame}<span>Emploi du temps</span></div><h1>Planning de la <em>semaine</em></h1>
-    <div class="row" style="margin-top:14px"><button class="btn ghost small" id="pp" aria-label="Semaine précédente">‹</button><b class="grow" style="text-align:center">Semaine du ${esc(lab(j.from, j.to))}</b><button class="btn ghost small" id="pn" aria-label="Semaine suivante">›</button></div>
-    <div class="seg" style="margin:12px 0"><button data-m="0" class="${st.pm ? '' : 'on'}">Toute l'équipe</button><button data-m="1" class="${st.pm ? 'on' : ''}">Mes horaires</button></div>
+    <div class="seg" style="margin:14px 0"><button data-m="0" class="${st.pm ? '' : 'on'}">Toute l'équipe</button><button data-m="1" class="${st.pm ? 'on' : ''}">Mes horaires</button></div>
     <div class="stack">${planCards(j, { mine: st.pm })}</div>
     <p class="mut" style="font-size:13px">Les horaires modifiés ces 2 derniers jours sont marqués « MODIFIÉ ».</p>
     <div style="height:20px"></div>${nv}</div>`;
   if (st.access) bindNav(); else $('#bk').onclick = init;
-  $('#pp').onclick = () => viewPlanning(addDays(j.from, -7)); $('#pn').onclick = () => viewPlanning(addDays(j.from, 7));
-  app.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => viewPlanning(j.from, b.dataset.m === '1'));
+  app.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => viewPlanning(b.dataset.m === '1'));
 }
 window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
