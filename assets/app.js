@@ -268,9 +268,11 @@ async function viewTemps() {
       <div class="err"></div><button class="btn small save">Enregistrer</button></div>`).join('')}
     </div>${oil.ok ? (() => {
       const lc = oil.last_change ? new Date(oil.last_change.replace(' ', 'T')) : null, hrs = lc ? (Date.now() - lc.getTime()) / 3600000 : null;
-      const left = lc ? Math.ceil(7 - hrs / 24) : null, locked = lc && hrs < 24;
+      const locked = lc && hrs < 24;
+      const rem = lc ? 7 * 86400000 - (Date.now() - lc.getTime()) : 0;
+      const cdt = (ms) => { const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mn = m % 60; return `${d} j ${h} h ${String(mn).padStart(2, '0')} min`; };
       const fr = (d) => d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      const msg = !lc ? '<span class="tag m">AUCUN CHANGEMENT ENREGISTRÉ</span>' : left > 0 ? `<span class="tag ${left <= 2 ? 'r' : 'g'}">${left <= 2 ? '⚠ ' : '✓ '}Prochain changement dans ${left} jour${left > 1 ? 's' : ''} (7 jours maximum)</span>` : '<span class="tag r">⚠ HUILE À CHANGER MAINTENANT (plus de 7 jours)</span>';
+      const msg = !lc ? '<span class="tag m">AUCUN CHANGEMENT ENREGISTRÉ</span>' : rem > 0 ? `<span class="tag ${rem <= 2 * 86400000 ? 'r' : 'g'}">${rem <= 2 * 86400000 ? '⚠ ' : '✓ '}Prochain changement dans <span id="cd" data-t="${lc.getTime()}">${cdt(rem)}</span> (7 jours maximum)</span>` : '<span class="tag r">⚠ HUILE À CHANGER MAINTENANT (plus de 7 jours)</span>';
       return `<h2>Huile de friture</h2><div class="card stack" id="oil">
       ${locked ? `<div class="banner"><b>✓ Huile propre, parfait !</b><br><small>Changée et friteuse nettoyée le ${esc(fr(lc))} par ${esc(oil.items[0] ? oil.items[0].user_name : '')}.</small></div>` : (lc ? `<div class="mut" style="font-size:14px">Dernier changement : ${esc(fr(lc))}</div>` : '')}
       <div>${msg}</div>
@@ -279,6 +281,8 @@ async function viewTemps() {
       ${oil.items.map((i) => `<small class="mut">${esc(oil.labels[i.kind] || '')} · ${esc(i.created_at.slice(8, 10) + '/' + i.created_at.slice(5, 7))} ${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small>`).join('')}</div>`;
     })() : ''}<div style="height:20px"></div>${nav('temps')}</div>`;
   bindNav();
+  const cd = $('#cd');
+  if (cd) { const tick = () => { const el = $('#cd'); if (!el || st.view !== 'temps') return clearInterval(iv); const m = Math.max(0, Math.floor((7 * 86400000 - (Date.now() - +el.dataset.t)) / 60000)); el.textContent = `${Math.floor(m / 1440)} j ${Math.floor((m % 1440) / 60)} h ${String(m % 60).padStart(2, '0')} min`; }; var iv = setInterval(tick, 30000); }
   app.querySelectorAll('[data-o]').forEach((b) => b.onclick = () => {
     $('#oe').textContent = '';
     const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment');
