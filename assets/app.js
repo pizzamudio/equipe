@@ -428,16 +428,16 @@ async function viewPlanning(mine) {
 // ---------- tutoriel de première ouverture ----------
 function tourSlides(role) {
   const sl = [
-    ['👋', 'Bienvenue sur l\'appli de <em>l\'équipe</em>', 'À utiliser à <b>chaque service</b> : c\'est obligatoire pour l\'hygiène et pour être en règle avec la loi. On te montre tout en 1 minute.'],
-    ['✅', 'Les <em>tâches</em> du service', 'Coche chaque tâche de nettoyage et de rangement <b>une fois qu\'elle est faite</b>. Certaines demandent une photo : touche l\'appareil photo.'],
-    ['🌡️', 'Les <em>températures</em>', 'Relève chaque frigo, le congélateur et la chambre froide. <b>Vert</b> = conforme, <b>rouge</b> = hors limite : tu choisis alors l\'action menée. Les relevés sont <b>obligatoires</b> avant de fermer le service.'],
-    ['🚚', 'Les <em>livraisons</em>', 'Quand une livraison arrive : écris le fournisseur et photographie le ou les <b>bons de livraison</b> (tu peux en choisir plusieurs d\'un coup).'],
-    ['🍟', 'L\'huile de <em>friture</em>', 'Quand tu changes l\'huile et nettoies la friteuse, touche le bouton dans l\'écran <b>Températures</b> et prends une photo. L\'huile doit être changée <b>tous les 7 jours maximum</b>.'],
-    ['🔒', 'Valider la <em>fin de service</em>', 'Quand tout est fait, touche <b>« Valider la fin de service »</b>. Tant que ce n\'est pas validé, le service n\'est pas terminé et le gérant est prévenu.'],
-    ['📅', 'Ton <em>planning</em>', 'Retrouve tes horaires de la semaine et ton total d\'heures. Tu reçois une <b>notification</b> dès que ton planning change.'],
+    ['🍕🔥', 'Yo <em>l\'équipe</em> !', 'Nouvelle appli Pizza Mudio ! À chaque service, on la lance et on déroule : c\'est ce qui nous garde <b>nickel côté hygiène et loi</b>. 1 minute chrono pour tout capter 👇'],
+    ['✅', 'Check, check, <em>check</em>', 'Une tâche faite = tu la coches. Nettoyage, rangement, tout y est. Certaines veulent une photo : clique sur l\'appareil 📸 et c\'est réglé.'],
+    ['🌡️', 'Les <em>températures</em>, c\'est ici', 'Tu relèves les frigos et le congel. Ça passe au <b>vert</b> ? Parfait 😎 Ça passe au <b>rouge</b> ? Pas de panique, tu choisis ce que tu as fait. <b>Obligatoire</b> avant de fermer le service.'],
+    ['🚚', 'Livraison <em>en vue</em> !', 'Un livreur débarque ? Tu notes le fournisseur et tu prends en photo le bon de livraison (ou plusieurs d\'un coup). 10 secondes, c\'est plié.'],
+    ['🍟', 'Huile fraîche, friteuse <em>clean</em>', 'Tu changes l\'huile ? Un clic + une photo dans <b>Températures</b>. Y\'a un compte à rebours : <b>7 jours max</b>, après c\'est huile à changer !'],
+    ['🏁', 'La ligne <em>d\'arrivée</em>', 'Tout est coché ? Tu valides la fin de service. Pas validé = service pas fini, et le chef reçoit l\'alerte. <b>Zéro stress, juste zéro oubli.</b>'],
+    ['📅', 'Ton planning <em>dans la poche</em>', 'Tes horaires de la semaine et ton total d\'heures, toujours sous la main. Un changement ? Tu reçois une notif direct 🔔'],
   ];
-  if (role === 'manager') sl.push(['🧾', 'Côté <em>responsable</em>', 'Depuis « Vérifier les fins de service », tu contrôles les rapports et les livraisons, et tu peux modifier le planning de l\'équipe.']);
-  sl.push(['🔔', 'Notifications et <em>raccourci</em>', 'Garde les <b>notifications</b> activées (obligatoire) et ajoute l\'appli à ton <b>écran d\'accueil</b> pour l\'ouvrir en un clic. Elle n\'est ouverte que pendant les heures de service, sauf le planning.']);
+  if (role === 'manager') sl.push(['🧑‍🍳', 'Mode <em>responsable</em>', 'T\'as les clés : tu vérifies les fins de service et les livraisons, et tu gères le planning de la team.']);
+  sl.push(['📲🔔', 'Dernier <em>truc</em> !', 'Active les <b>notifications</b> (obligatoire) et ajoute l\'appli à ton <b>écran d\'accueil</b> : un tap et t\'es dedans. Elle s\'ouvre pendant les services (le planning, lui, tout le temps).']);
   return sl;
 }
 function showTour(replay) {
@@ -450,7 +450,7 @@ function showTour(replay) {
     o.innerHTML = `<div class="row"><span class="mut" style="font-size:13px;font-weight:800">${i + 1} / ${sl.length}</span><span class="grow"></span>${last ? '' : '<button class="btn ghost small" id="ts">Passer</button>'}</div>
       <div class="sl" key="${i}"><div class="em">${em}</div><h1 style="font-size:30px">${t}</h1><p>${tx}</p></div>
       <div class="dots">${sl.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
-      <div class="row">${i ? '<button class="btn ghost" id="tb" style="flex:0 0 auto">Retour</button>' : ''}<button class="btn grow" id="tn">${last ? 'C\'est parti !' : 'Suivant'}</button></div>`;
+      <div class="row">${i ? '<button class="btn ghost" id="tb" style="flex:0 0 auto">Retour</button>' : ''}<button class="btn grow" id="tn">${last ? 'Let\'s go 🚀' : 'Suivant'}</button></div>${last ? [...Array(22)].map((_, k) => `<span class="cf" style="left:${(k * 47) % 100}%;animation-delay:${(k % 8) * 0.22}s;animation-duration:${2.6 + (k % 5) * 0.5}s">${['🍕', '🔥', '🎉', '⭐', '🍅', '🧀'][k % 6]}</span>`).join('') : ''}`;
     $('#tn').onclick = () => { if (last) end(); else { i++; draw(); } };
     const tb = $('#tb'); if (tb) tb.onclick = () => { i--; draw(); };
     const ts = $('#ts'); if (ts) ts.onclick = end;

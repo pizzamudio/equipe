@@ -100,3 +100,14 @@ label{font-size:11px;font-weight:700;letter-spacing:1.3px;color:var(--mut);text-
 .tour .dots{display:flex;gap:6px;justify-content:center;margin:18px 0}
 .tour .dots i{display:block;width:8px;height:8px;border-radius:99px;background:var(--bd)}
 .tour .dots i.on{background:var(--or);width:24px}
+
+.tour{background:radial-gradient(130% 55% at 50% 0%,rgba(255,106,38,.34),transparent 62%),radial-gradient(90% 40% at 100% 100%,rgba(242,183,64,.16),transparent 60%),var(--bg)}
+.tour .em{font-size:92px;display:inline-block;animation:pop .6s cubic-bezier(.2,1.6,.4,1) both,wob 2.4s ease-in-out .6s infinite;transform-origin:50% 80%}
+.tour h1{font-size:36px!important;line-height:1.02;animation:slidein .45s ease both}
+.tour p{animation:slidein .55s ease .08s both}
+.tour .sl{animation:none}
+.tour .cf{position:absolute;top:-30px;font-size:26px;pointer-events:none;animation:fall linear infinite}
+@keyframes pop{0%{transform:scale(.3) rotate(-18deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}
+@keyframes wob{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-4px)}}
+@keyframes slidein{0%{transform:translateX(26px);opacity:0}100%{transform:none;opacity:1}}
+@keyframes fall{0%{transform:translateY(0) rotate(0);opacity:1}100%{transform:translateY(112vh) rotate(360deg);opacity:.9}}
