@@ -128,6 +128,7 @@ switch ($a) {
     $old = row('SELECT * FROM checks WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]);
     $done = !in_array($in['done'] ?? '1', ['0', 0, false, 'false'], true);
     if (!$done) {
+      if ($u['role'] !== 'admin') fail('Une tâche validée ne peut plus être décochée.', 403);
       if ($old) { del_photos($old['photo']); q('DELETE FROM checks WHERE id=?', [$old['id']]); }
       if ($chore && $chore['last_done'] === today()) q('UPDATE chores SET next_day=?, last_done=NULL WHERE id=?', [today(), $chore['id']]);
       jout(['ok' => true]);

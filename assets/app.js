@@ -232,7 +232,7 @@ function sheet(title, bodyHtml) {
 async function tap(i) {
   if (busy || D.closed) return;
   const t = D.tasks[i];
-  if (t.done) return send({ task_id: t.id, done: 0 });
+  if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); return; }
   if (!t.photo_req) return send({ task_id: t.id, done: 1 });
   const need = Math.max(1, t.photos_needed || 1), got = [];
   const snap = () => {
