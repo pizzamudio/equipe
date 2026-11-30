@@ -300,3 +300,14 @@ function apply_zip(string $zipf): array {
   set_setting('last_update', now());
   return ['ok' => true, 'changed' => $changed];
 }
+
+// ---------- livraisons (réception des marchandises) ----------
+const RECEP_KINDS = ['frais' => ['Frais', null, 4.0], 'surgele' => ['Surgelé', null, -15.0], 'sec' => ['Sec (sans température)', null, null]];
+const RECEP_ACTIONS = ['Marchandise refusée', 'Acceptée avec réserve, gérant prévenu', 'Mise de côté en attendant le gérant', 'Autre action'];
+function ensure_recep(): void {
+  static $done = false; if ($done) return; $done = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS receptions(id $ai, site VARCHAR(10), day VARCHAR(10), supplier VARCHAR(100), kind VARCHAR(10), temp REAL NULL, ok TINYINT, action VARCHAR(200) NULL, user_id INT, user_name VARCHAR(100), photo VARCHAR(100) NULL, created_at VARCHAR(19))$tail");
+}

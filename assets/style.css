@@ -63,8 +63,8 @@ label{font-size:11px;font-weight:700;letter-spacing:1.3px;color:var(--mut);text-
 .sheet>div{width:100%;max-width:480px;background:var(--s1);border-radius:24px 24px 0 0;padding:22px 20px max(24px,env(safe-area-inset-bottom));border:1px solid var(--bd);display:flex;flex-direction:column;gap:12px}
 .sheet img{width:100%;border-radius:12px}
 .temp.bad{border-color:var(--bad);animation:pulsered 2s infinite}.temp.good{border-color:var(--ok)}
-.temp .v.good{border:2px solid var(--ok);color:var(--ok);font-weight:900;font-size:20px}.temp .v.bad{border:2px solid var(--bad);color:var(--bad);font-weight:900;font-size:20px}
-.temp .v.good:focus{outline-color:var(--ok)}.temp .v.bad:focus{outline-color:var(--bad)}
+.v.good{border:2px solid var(--ok);color:var(--ok);font-weight:900;font-size:20px}.v.bad{border:2px solid var(--bad);color:var(--bad);font-weight:900;font-size:20px}
+.v.good:focus{outline-color:var(--ok)}.v.bad:focus{outline-color:var(--bad)}
 .hint{font-size:13px;font-weight:800;min-height:0}.hint.good{color:var(--ok)}.hint.bad{color:var(--bad)}
 @keyframes pulsered{0%,100%{box-shadow:0 0 0 0 rgba(255,59,59,.5)}50%{box-shadow:0 0 0 8px rgba(255,59,59,0)}}
 .temp .val{font-size:30px;font-weight:900}
@@ -87,3 +87,6 @@ label{font-size:11px;font-weight:700;letter-spacing:1.3px;color:var(--mut);text-
 @keyframes enter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .enter>*{animation:enter .45s both}.enter>*:nth-child(2){animation-delay:.06s}.enter>*:nth-child(3){animation-delay:.12s}.enter>*:nth-child(4){animation-delay:.18s}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.seg{display:flex;gap:6px}.seg button{flex:1;min-height:48px;border:1px solid var(--bd);border-radius:999px;background:var(--s1);color:var(--mut);font-weight:800;font-size:14px}.seg button.on{background:var(--or);border-color:var(--or);color:var(--on)}
+.nav button{font-size:12px;padding:0 4px}

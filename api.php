@@ -137,6 +137,34 @@ switch ($a) {
     jout(['ok' => true, 'in_range' => $ok]);
   }
 
+  case 'recep_info': need_staff(); jout(['ok' => true, 'kinds' => array_map(fn($k) => ['label' => $k[0], 'max' => $k[2]], RECEP_KINDS), 'actions' => RECEP_ACTIONS]);
+  case 'recep_today': {
+    need_staff(); need_site($site); ensure_recep();
+    jout(['ok' => true, 'items' => rows('SELECT id,supplier,kind,temp,ok,user_name,created_at FROM receptions WHERE site=? AND day=? ORDER BY id DESC', [$site, today()])]);
+  }
+  case 'recep_save': {
+    need_staff(); need_site($site); ensure_recep();
+    $sup = trim((string)($in['supplier'] ?? '')); if ($sup === '' || mb_strlen($sup) > 100) fail('Indique le fournisseur.');
+    $kind = $in['kind'] ?? ''; if (!isset(RECEP_KINDS[$kind])) fail('Type de produit invalide.');
+    $max = RECEP_KINDS[$kind][2]; $temp = null; $ok = 1;
+    if ($max !== null) {
+      $raw = str_replace(',', '.', trim((string)($in['temp'] ?? '')));
+      if ($raw === '' || !is_numeric($raw)) fail('Saisis la température relevée.');
+      $temp = (float)$raw; if ($temp < -60 || $temp > 100) fail('Température invalide.');
+      $ok = $temp <= $max ? 1 : 0;
+    }
+    $action = trim((string)($in['action'] ?? ''));
+    if (!$ok && $action === '') fail('Choisis l\'action menée.', 422);
+    if (empty($_FILES['photo'])) fail('Photographie le bon de livraison.');
+    $photo = save_photo($_FILES['photo'], 'r');
+    if (!$photo) fail('Photo illisible, réessaie.');
+    q('INSERT INTO receptions(site,day,supplier,kind,temp,ok,action,user_id,user_name,photo,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      [$site, today(), $sup, $kind, $temp, $ok, $ok ? null : $action, $u['id'], $u['name'], $photo, now()]);
+    if (!$ok) new_alert('temp', $site, sprintf('Livraison %s (%s) : %s°C, limite %s°C. Action : %s. Reçu par %s.', $sup, RECEP_KINDS[$kind][0], rtrim(rtrim(number_format($temp, 1, '.', ''), '0'), '.'), $max, $action, $u['name']));
+    jout(['ok' => true, 'in_range' => (bool)$ok]);
+  }
+  case 'recep_hist': need_admin(); ensure_recep(); jout(['ok' => true, 'items' => rows('SELECT * FROM receptions ORDER BY id DESC LIMIT 80'), 'sites' => $SITES]);
+
   // ---------- gérant ----------
   case 'reports': {
     need_admin();

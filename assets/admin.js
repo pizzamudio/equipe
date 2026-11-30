@@ -46,7 +46,7 @@ function route() {
   else { if (h === '#alertes') tab = 'alertes'; shell(); }
 }
 function renderTabs() {
-  const T = [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['livraisons', 'Livraisons'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
 }
@@ -56,7 +56,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  ({ rapports, alertes, taches, temps, equipe, reglages })[tab]();
+  ({ rapports, alertes, taches, temps, livraisons, equipe, reglages })[tab]();
 }
 const V = () => $('#v');
 
@@ -148,6 +148,17 @@ async function temps(edit) {
   V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (confirm('Retirer cet appareil ?')) { await api('equip_del', { body: { id: +b.dataset.del } }); temps(); } });
   const cx = $('#cx'); if (cx) cx.onclick = () => temps();
   $('#ef').onsubmit = async (ev) => { ev.preventDefault(); const r = await api('equip_save', { body: { id: e.id, site: tsite, name: $('#en').value, tmin: $('#e1').value, tmax: $('#e2').value } }); if (!r.ok) { $('#er').textContent = r.error; return; } temps(); };
+}
+
+// ---------- livraisons ----------
+async function livraisons() {
+  const j = await api('recep_hist');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const KL = { frais: 'Frais', surgele: 'Surgelé', sec: 'Sec' };
+  V().innerHTML = `<h2>Livraisons reçues</h2><div class="stack">${j.items.map((i) => `<div class="card stack" style="padding:12px 14px"><div class="row"><div class="grow"><b>${esc(i.supplier)}</b> <small class="mut">${esc(KL[i.kind] || '')} · ${esc(j.sites[i.site]?.name || '')}</small><br><small class="mut">${esc(i.day)} ${hm(i.created_at)} · ${esc(i.user_name)}</small></div>${i.temp === null ? '<span class="tag m">SEC</span>' : `<span class="tag ${i.ok == 1 ? 'g' : 'r'}">${i.temp}°C</span>`}</div>
+    ${i.ok == 1 ? '' : `<small style="color:var(--bad)">Action : ${esc(i.action || '')}</small>`}
+    ${i.photo ? `<div class="thumbs"><img src="api.php?a=photo&f=${encodeURIComponent(i.photo)}" alt="Bon de livraison" loading="lazy"></div>` : ''}</div>`).join('') || '<div class="banner">Aucune livraison enregistrée.</div>'}</div>`;
+  bindThumbs(V());
 }
 
 // ---------- employés ----------
