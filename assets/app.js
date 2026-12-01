@@ -26,7 +26,7 @@ async function api(a, o = {}) {
   const r0 = await api0(a, o); if (r0 && r0.ver) checkVer(r0.ver); return r0;
 }
 async function api0(a, o = {}) {
-  if (st.demo && !['state', 'login', 'logout'].includes(a)) return demoApi(a, o);
+  if (st.demo && !['state', 'login', 'logout', 'photo_ai'].includes(a)) return demoApi(a, o); // photo_ai : vrai avis de l'IA même en essai (rien n'est enregistré)
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
   const init = { credentials: 'same-origin', headers: { 'X-EQ': '1' } };
   if (o.body) {
@@ -857,7 +857,7 @@ async function demoApi(a, o = {}) {
   const err = (error, code) => ({ ok: false, error, code });
   const miss = () => (st.user && st.user.tacc ? DM.equips.filter((e) => !e.last).map((e) => e.name) : []);
   switch (a) {
-    case 'service': return { ok: true, assign: true, svc: DM.svc || 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
+    case 'service': return { ok: true, ai: !!(DM.src && DM.src.ai), assign: true, svc: DM.svc || 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
     case 'check': {
       if (DM.closed) return err('Service déjà clôturé.');
       const t = DM.tasks.find((x) => x.id === +g('task_id')); if (!t) return err('Tâche introuvable.');

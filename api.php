@@ -65,7 +65,7 @@ switch ($a) {
       $eq = array_map(fn($e) => ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'], 'last' => null], rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$sk]));
       $out[$sk] = ['tasks' => array_map(fn($t) => norm_task($t, [], $u), $ts), 'equips' => $eq];
     }
-    jout(['ok' => true, 'svc' => $svc, 'sites' => $out]);
+    jout(['ok' => true, 'ai' => setting('gemini_key', '') !== '', 'svc' => $svc, 'sites' => $out]);
   }
   case 'demo_start': { // un employé lance le mode essai : le gérant est prévenu (une fois par 10 min et par personne)
     need_user();
