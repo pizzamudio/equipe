@@ -863,5 +863,6 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('focus', () => { if (st.view === 'service' && !busy) viewService(true); });
 window.addEventListener('pageshow', () => { if (st.view === 'service' && !busy) viewService(true); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st.user && !st.demo) api('state'); });
+setInterval(() => { if (!document.hidden && st.user && !st.demo && st.view !== 'service') api('state'); }, 90000); // hors écran Service (qui interroge déjà le serveur) : vérifie quand même s'il y a une nouvelle version
 window.addEventListener('online', () => { if (st.view === 'service' && !busy) viewService(true); });
 init();
