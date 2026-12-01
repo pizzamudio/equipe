@@ -164,7 +164,7 @@ function viewSites() {
 
 // ---------- service ----------
 function nav(on) {
-  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button><button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button><button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
+  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button>${st.user && st.user.tacc ? `<button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button>` : ''}<button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
 }
 function bindNav() {
   app.querySelectorAll('.nav button').forEach((b) => b.onclick = () => {
@@ -180,7 +180,7 @@ async function viewService(silent) {
   if (guard(j)) return;
   if (!j.ok) { app.innerHTML = `<div>${head()}<p class="err">${esc(j.error)}</p><button class="btn" onclick="viewService()">Réessayer</button></div>`; return; }
   D = j;
-  if (!silent && !D.closed && (D.temps_missing || []).length && D.done === 0 && st.tgo !== st.site + D.svc) { st.tgo = st.site + D.svc; return viewTemps(); } // début de service : les températures d'abord
+  if (!silent && !D.closed && st.user && st.user.tacc && (D.temps_missing || []).length && D.done === 0 && st.tgo !== st.site + D.svc) { st.tgo = st.site + D.svc; return viewTemps(); } // début de service : les températures d'abord
   renderService();
   if (!st.timer) st.timer = setInterval(() => { if (st.view === 'service' && !busy && !document.hidden) viewService(true); }, 12000);
 }

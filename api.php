@@ -11,6 +11,12 @@ function need_site(string $s): void { global $SITES; if (!isset($SITES[$s])) fai
 function need_user(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); }
 function need_mgr(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); if (!in_array($u['role'], ['admin', 'manager'])) fail('Réservé au gérant et aux responsables', 403); }
 function need_admin(): void { global $u; if (!is_admin($u)) fail('Réservé au gérant', 403); }
+function need_temp(): void {
+  global $u; need_staff();
+  if ($u['role'] === 'admin') return;
+  ensure_user_cols(); $r = row('SELECT temp_access FROM users WHERE id=?', [$u['id']]);
+  if (empty($r['temp_access'])) fail('Les relevés de températures sont réservés à certaines personnes.', 403);
+}
 function need_staff(): void {
   global $u;
   if (!$u) fail('Connexion requise', 401, ['code' => 'login']);
@@ -35,7 +41,7 @@ switch ($a) {
   case 'state': {
     $tour = false;
     if ($u && $u['role'] !== 'admin') { ensure_user_cols(); $tr = row('SELECT tour_seen FROM users WHERE id=?', [$u['id']]); $tour = empty($tr['tour_seen']); }
-    jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role']] : null, 'tour' => $tour,
+    jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
           'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
   }
   case 'demo_start': { // un employé lance le mode essai : le gérant est prévenu (une fois par 10 min et par personne)
@@ -183,7 +189,7 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'temps': {
-    need_staff(); need_site($site);
+    need_temp(); need_site($site);
     $out = [];
     foreach (rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$site]) as $e) {
       $sv = current_svc(); $from = today() . ($sv === 'midi' ? ' 00:00:00' : ' 16:00:00'); $to = today() . ($sv === 'midi' ? ' 15:59:59' : ' 23:59:59');
@@ -194,7 +200,7 @@ switch ($a) {
     jout(['ok' => true, 'equips' => $out]);
   }
   case 'temp_save': {
-    need_staff(); need_site($site);
+    need_temp(); need_site($site);
     $e = row('SELECT * FROM equips WHERE id=? AND site=? AND active=1', [(int)($in['equip_id'] ?? 0), $site]);
     if (!$e) fail('Appareil introuvable.', 404);
     $raw = str_replace(',', '.', trim((string)($in['val'] ?? '')));
@@ -563,7 +569,7 @@ switch ($a) {
   case 'temps_hist': need_admin(); jout(['ok' => true, 'temps' => rows('SELECT * FROM temps ORDER BY id DESC LIMIT 120')]);
 
   case 'login_log': need_admin(); ensure_security(); jout(['ok' => true, 'items' => rows('SELECT l.email,l.ip,l.ok,l.note,l.at,l.ua,(SELECT name FROM users u WHERE u.email=l.email) name FROM login_log l ORDER BY l.id DESC LIMIT 60')]);
-  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,phone,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
+  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,temp_access,phone,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
   case 'invite': {
     need_admin();
     $email = strtolower(trim($in['email'] ?? '')); $name = trim($in['name'] ?? '');
@@ -581,6 +587,8 @@ switch ($a) {
   }
   case 'user_tempnotify': need_admin(); ensure_user_cols();
     q('UPDATE users SET temp_notify=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); jout(['ok' => true]);
+  case 'user_tempaccess': need_admin(); ensure_user_cols();
+    q('UPDATE users SET temp_access=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); jout(['ok' => true]);
   case 'user_stats_reset': { // remet à zéro les compteurs du Suivi d'une personne (l'historique et les rapports restent)
     need_admin(); ensure_user_cols();
     $uid = (int)($in['id'] ?? 0); if (!row('SELECT id FROM users WHERE id=? AND role<>?', [$uid, 'admin'])) fail('Personne introuvable.');
