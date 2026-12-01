@@ -220,7 +220,7 @@ switch ($a) {
         usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
       } catch (Throwable $e) {}
     }
-    jout(['ok' => true, 'readonly' => $u['role'] === 'manager', 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
+    jout(['ok' => true, 'ai' => setting('gemini_key', '') !== '', 'readonly' => $u['role'] === 'manager', 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
           'notices' => notices_for((int)$u['id']),
@@ -244,6 +244,26 @@ switch ($a) {
     $nn = row('SELECT COUNT(*) c, COALESCE(MAX(id),0) m FROM notices'); $x[] = $nn['c'] . '.' . $nn['m'];
     jout(['ok' => true, 'h' => md5(implode('|', $x) . '|' . ($sv['closed_at'] ?? ''))]);
   }
+  case 'photo_ai': { // l'IA regarde la photo avant l'envoi (formule gratuite Gemini) ; en cas de doute ou de panne la photo passe
+    need_staff(); need_site($site);
+    if (setting('gemini_key', '') === '') jout(['ok' => true, 'ai' => false]);
+    $f = $_FILES['photo'] ?? null; if (!$f || $f['error'] !== UPLOAD_ERR_OK || $f['size'] > 2 * 1024 * 1024) jout(['ok' => true, 'ai' => true, 'verdict' => null]);
+    $kk = 'ain_' . date('YmdHi'); $n = (int)setting($kk, '0'); if ($n >= 10) jout(['ok' => true, 'ai' => true, 'verdict' => null]); set_setting($kk, (string)($n + 1)); // la formule gratuite limite les requêtes par minute
+    $title = mb_substr(trim((string)($in['title'] ?? '')), 0, 120); $info = mb_substr(trim((string)($in['info'] ?? '')), 0, 200);
+    $prompt = 'Tu contrôles la photo de preuve prise par un employé de pizzeria pour valider la tâche : « ' . $title . ' »' . ($info !== '' ? ' (' . $info . ')' : '') . '. Réponds uniquement en JSON {"ok": true ou false, "why": "une courte phrase en français"}. Mets ok=false SEULEMENT si tu es certain que la photo ne peut pas servir de preuve : elle ne montre pas la zone ou l\'objet de la tâche (mur, plafond, doigt, personne, écran, image noire ou illisible, sans rapport avec la cuisine). Un sol ou une surface unie, propre ou brillante est normal. Ne juge pas la propreté fine : en cas de doute, ok=true. Dans why, dis ce que tu vois et ce qui manque, pour que l\'employé sache quoi reprendre.';
+    [$v, $why, $err] = gemini_ask($prompt, $f['tmp_name']);
+    if ($v === null && $err !== '') { set_setting('gemini_err', now() . ' ' . $err); }
+    jout(['ok' => true, 'ai' => true, 'verdict' => $v, 'why' => $why]);
+  }
+  case 'gemini_set': {
+    need_admin(); $k = trim((string)($in['key'] ?? ''));
+    if ($k === '') { set_setting('gemini_key', ''); jout(['ok' => true, 'on' => false]); }
+    if (!preg_match('~^[A-Za-z0-9_\-]{20,100}$~', $k)) fail('Clé invalide : copie-la entièrement depuis Google AI Studio.');
+    set_setting('gemini_key', $k);
+    [$v, $why, $err] = gemini_ask('Réponds uniquement en JSON {"ok": true, "why": "test"}');
+    if ($v === null) { set_setting('gemini_key', ''); fail('La clé ne marche pas : ' . ($err ?: 'pas de réponse') . '.'); }
+    set_setting('gemini_err', ''); jout(['ok' => true, 'on' => true]);
+  }
   case 'check': {
     need_staff(); need_site($site);
     if ($u['role'] === 'manager' && empty($in['clean'])) fail('Active « Je fais du nettoyage » pour cocher une tâche.', 403);
@@ -265,7 +285,7 @@ switch ($a) {
       if ($chore && $chore['last_done'] === today()) q('UPDATE chores SET next_day=?, last_done=NULL WHERE id=?', [today(), $chore['id']]);
       jout(['ok' => true]);
     }
-    ensure_check_photos();
+    ensure_check_photos(); ensure_ai_cols(); $ainote = mb_substr(trim((string)($in['ai_note'] ?? '')), 0, 210) ?: null;
     $files = [];
     if (!empty($_FILES['photos']['tmp_name']) && is_array($_FILES['photos']['tmp_name'])) {
       foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) $files[] = ['tmp_name' => $tmp, 'error' => $_FILES['photos']['error'][$i], 'size' => $_FILES['photos']['size'][$i]];
@@ -281,10 +301,10 @@ switch ($a) {
       try { ensure_assign(); $ow = row('SELECT user_id FROM svc_assign WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]); if ($ow && (int)$ow['user_id'] !== (int)$u['id']) q('INSERT INTO help_log(helper_id,owner_id,task_id,day,at) VALUES(?,?,?,?,?)', [(int)$u['id'], (int)$ow['user_id'], (int)$t['id'], today(), now()]); } catch (Throwable $e) {}
     }
     if ($old) {
-      if ($photo) { del_photos($old['photo']); q('UPDATE checks SET photo=? WHERE id=?', [$photo, $old['id']]); }
+      if ($photo) { del_photos($old['photo']); q('UPDATE checks SET photo=?, ai_note=? WHERE id=?', [$photo, $ainote, $old['id']]); }
     } else {
-      q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo) VALUES(?,?,?,?,?,?,?)',
-        [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo]);
+      q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo,ai_note) VALUES(?,?,?,?,?,?,?,?)',
+        [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo, $ainote]);
     }
     if ($chore && $chore['last_done'] !== today()) q('UPDATE chores SET last_done=?, next_day=?, notified_day=NULL WHERE id=?', [today(), chore_next_after_done($chore), $chore['id']]);
     jout(['ok' => true, 'closed' => try_close($site, $svc, $sv)]);
@@ -686,7 +706,7 @@ switch ($a) {
     need_mgr(); ensure_review_cols();
     $s = row('SELECT * FROM services WHERE id=?', [(int)($_GET['id'] ?? 0)]);
     if (!$s) fail('Introuvable', 404);
-    $checks = rows('SELECT * FROM checks WHERE service_id=? ORDER BY user_name, done_at', [$s['id']]);
+    ensure_ai_cols(); $checks = rows('SELECT * FROM checks WHERE service_id=? ORDER BY user_name, done_at', [$s['id']]);
     $temps = rows('SELECT * FROM temps WHERE site=? AND day=? ORDER BY id', [$s['site'], $s['day']]);
     ensure_finish();
     jout(['ok' => true, 'service' => $s, 'checks' => $checks, 'temps' => $temps, 'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$s['id']])]);
@@ -820,7 +840,7 @@ switch ($a) {
     need_admin();
     $h = hours(); $lines = [];
     foreach ([1,2,3,4,5,6,0] as $d) $lines[] = ['day' => $d, 'name' => ucfirst(DAYS_FR[$d]), 'text' => implode(', ', array_map(fn($w) => $w[0] . '-' . $w[1], $h[(string)$d] ?? []))];
-    jout(['ok' => true, 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '']);
+    jout(['ok' => true, 'gemini_on' => setting('gemini_key', '') !== '', 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '']);
   }
   case 'settings_set': {
     need_admin();

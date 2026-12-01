@@ -345,6 +345,33 @@ function ensure_check_photos(): void {
   static $d = false; if ($d) return; $d = true;
   if (db()->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite' && !setting('checks_photo_text')) { try { db()->exec('ALTER TABLE checks MODIFY photo TEXT NULL'); set_setting('checks_photo_text', '1'); } catch (Throwable $e) {} }
 }
+function ensure_ai_cols(): void {
+  static $d = false; if ($d) return; $d = true;
+  if (!setting('checks_ai_col')) { try { db()->exec('ALTER TABLE checks ADD COLUMN ai_note VARCHAR(220) NULL'); } catch (Throwable $e) {} set_setting('checks_ai_col', '1'); }
+}
+// appel à Gemini (formule gratuite de Google). Retourne [ok(bool|null), pourquoi, erreur]. null = pas de verdict (panne, quota, clé absente) : on laisse passer.
+function gemini_ask(string $prompt, ?string $jpegPath = null): array {
+  $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, '', 'pas de clé'];
+  $parts = [['text' => $prompt]];
+  if ($jpegPath) { $b = @file_get_contents($jpegPath); if ($b === false) return [null, '', 'photo illisible']; $parts[] = ['inline_data' => ['mime_type' => 'image/jpeg', 'data' => base64_encode($b)]]; }
+  $body = json_encode(['contents' => [['parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 120, 'responseMimeType' => 'application/json']]);
+  $err = '';
+  foreach (['gemini-2.5-flash-lite', 'gemini-2.5-flash'] as $model) {
+    $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4,
+      CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
+    $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    $j = json_decode((string)$res, true);
+    if ($code === 200 && isset($j['candidates'][0]['content']['parts'][0]['text'])) {
+      $t = json_decode($j['candidates'][0]['content']['parts'][0]['text'], true);
+      if (is_array($t) && array_key_exists('ok', $t)) return [(bool)$t['ok'], mb_substr((string)($t['why'] ?? ''), 0, 160), ''];
+      return [null, '', 'réponse inattendue'];
+    }
+    $err = 'HTTP ' . $code . (isset($j['error']['message']) ? ' : ' . mb_substr((string)$j['error']['message'], 0, 140) : '');
+    if ($code !== 404 && $code !== 400) break; // modèle inconnu : on essaie le suivant ; sinon (quota, clé…) inutile
+  }
+  return [null, '', $err];
+}
 function del_photo(?string $name): void {
   if ($name && preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $name)) @unlink(DATA_DIR . '/photos/' . $name);
 }

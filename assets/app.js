@@ -57,15 +57,15 @@ async function api0(a, o = {}) {
   return { ok: false, net: true, error: 'Pas de connexion. Réessaie.' };
 }
 // réduit les photos (1280 px, JPEG) avant l'envoi : 3 photos de téléphone brutes peuvent dépasser la limite du serveur et ne rien enregistrer
-async function shrinkImg(f) {
+async function shrinkImg(f, maxPx, qual) {
   try {
-    if (!f || !/^image\//.test(f.type || 'image/jpeg') || f.size < 350000) return f;
+    if (!f || !/^image\//.test(f.type || 'image/jpeg') || (!maxPx && f.size < 350000)) return f;
     let bmp; try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { bmp = null; }
     if (!bmp) { bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(f); }); }
-    const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight, k = Math.min(1, 1280 / Math.max(w, h));
+    const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight, k = Math.min(1, (maxPx || 1280) / Math.max(w, h));
     const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const b = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.8));
+    const b = await new Promise((res) => c.toBlob(res, 'image/jpeg', qual || 0.8));
     return b && b.size < f.size ? new File([b], 'photo.jpg', { type: 'image/jpeg' }) : f;
   } catch (e) { return f; }
 }
@@ -387,13 +387,27 @@ function photoWarn(b) {
     $('#pwr').onclick = () => { o.remove(); res(false); }; $('#pwk').onclick = () => { o.remove(); res(true); };
   });
 }
+// l'IA (Gemini, formule gratuite) regarde la photo : retourne { v: true|false|null, why } ou null si l'IA n'est pas activée / ne répond pas à temps
+async function photoAI(file, t) {
+  if (!D.ai) return null;
+  const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:75;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:24px';
+  o.innerHTML = '<div class="card" style="max-width:320px;width:100%;padding:22px"><div style="font-size:40px">🤖</div><b style="font-size:18px">Vérification de la photo…</b><div class="bar" style="margin:14px 0 4px"><i style="width:60%"></i></div><small class="mut">2 à 4 secondes</small></div>';
+  document.body.appendChild(o);
+  try {
+    const small = await shrinkImg(file, 768, 0.7);
+    const fd = new FormData(); fd.append('site', st.site); fd.append('title', t.title || ''); fd.append('info', t.info || ''); fd.append('photo', small);
+    const r = await Promise.race([api('photo_ai', { body: fd }), new Promise((res) => setTimeout(() => res(null), 10000))]);
+    if (r && r.ok && r.ai && typeof r.verdict === 'boolean') return { v: r.verdict, why: r.why || '' };
+    return null;
+  } catch (e) { return null; } finally { o.remove(); }
+}
 async function tap(i) {
   if (busy || D.closed) return;
   const t = D.tasks[i];
   if (!t.done && D.assign && t.assignee && !t.mine_task && !(await askHelp(t.assignee))) return;
   if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); return; }
   if (!t.photo_req) return send({ task_id: t.id, done: 1 });
-  const need = Math.max(1, t.photos_needed || 1), got = [];
+  const need = Math.max(1, t.photos_needed || 1), got = [], notes = [];
   const snap = () => {
     document.querySelectorAll('input.snapin').forEach((x) => x.remove());
     const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.className = 'snapin'; f.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0;width:1px;height:1px';
@@ -402,8 +416,11 @@ async function tap(i) {
       if (!f.files || !f.files[0] || f.dataset.used) return; f.dataset.used = '1';
       const file = f.files[0], bad = await photoCheck(file, /sol|serpill|balai|lave|mop|carrel/i.test(t.title || ''));
       if (bad && !(await photoWarn(bad))) { f.remove(); return snap(); } // « Reprendre » : on relance l'appareil photo
+      let ai = await photoAI(file, t);
+      if (ai && ai.v === false) { if (!(await photoWarn({ ico: '🤖', t: 'Cette photo ne semble pas bonne', m: ai.why || 'Elle ne montre pas ce qu\'il faut pour cette tâche.' }))) { f.remove(); return snap(); } ai = { note: 'Gardée malgré l\'avis de l\'IA : ' + (ai.why || '') }; }
+      if (ai && ai.note) notes.push(ai.note);
       got.push(file); f.remove();
-      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send({ task_id: t.id, done: 1 }, got); } else ask();
+      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send(Object.assign({ task_id: t.id, done: 1 }, notes.length ? { ai_note: notes.join(' | ').slice(0, 200) } : {}), got); } else ask();
     };
     f.addEventListener('change', got1); f.addEventListener('input', got1);
     f.click();
