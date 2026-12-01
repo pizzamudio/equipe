@@ -837,7 +837,7 @@ window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { st.hiddenAt = Date.now(); return; }
-  if (st.user && st.user.role === 'staff' && !st.demo && st.hiddenAt && Date.now() - st.hiddenAt > 30 * 60 * 1000 && !busy && st.view !== 'login') { try { sessionStorage.removeItem('pc'); } catch (e) {} st.hiddenAt = 0; return viewSites(); } // retour après une longue pause : on redemande la pizzeria
+  if (st.user && st.user.role === 'staff' && !st.demo && st.hiddenAt && Date.now() - st.hiddenAt > 4 * 3600 * 1000 && !busy && st.view !== 'login') { try { sessionStorage.removeItem('pc'); } catch (e) {} st.hiddenAt = 0; return viewSites(); } // retour après une longue pause : on redemande la pizzeria
   if (st.view === 'service' && !busy) viewService(true);
 });
 window.addEventListener('focus', () => { if (st.view === 'service' && !busy) viewService(true); });

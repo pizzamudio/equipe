@@ -52,7 +52,7 @@ switch ($a) {
     $tour = false;
     if ($u && $u['role'] !== 'admin') { ensure_user_cols(); $tr = row('SELECT tour_seen FROM users WHERE id=?', [$u['id']]); $tour = empty($tr['tour_seen']); }
     jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
-          'planned' => $u ? (function () use ($u) { try { ensure_planning(); $sv = current_svc(); foreach (rows('SELECT site,t_from FROM shifts WHERE day=? AND user_id=?', [(string)date('N'), $u['id']]) as $r) if (($sv === 'midi') === ($r['t_from'] < '16:00')) return $r['site']; } catch (Throwable $e) {} return null; })() : null,
+          'planned' => $u ? (function () use ($u) { try { ensure_planning(); $sv = current_svc(); foreach (rows('SELECT site,t_from FROM shifts WHERE day=? AND user_id=? AND COALESCE(note,\'\')<>\'École\'', [(string)date('N'), $u['id']]) as $r) if (($sv === 'midi') === ($r['t_from'] < '16:00')) return $r['site']; } catch (Throwable $e) {} return null; })() : null,
           'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
   }
   case 'demo_data': { // contenu réel des tâches pour le mode essai : mêmes tâches qu'au vrai service + tous les grands nettoyages du service
@@ -142,7 +142,7 @@ switch ($a) {
       $exp = [];
       try {
         ensure_planning();
-        foreach (rows("SELECT s.user_id,s.t_from FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.site=? AND s.day=? AND s.user_id IS NOT NULL AND uu.active=1 AND uu.role='staff'", [$site, (string)date('N')]) as $sh) {
+        foreach (rows("SELECT s.user_id,s.t_from FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.site=? AND s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND uu.active=1 AND uu.role='staff'", [$site, (string)date('N')]) as $sh) {
           if (($svc === 'midi') !== ($sh['t_from'] < '16:00')) continue;
           if (time() <= strtotime(today() . ' ' . $sh['t_from'] . ':00') + 1800) $exp[] = (int)$sh['user_id'];
         }
@@ -184,7 +184,7 @@ switch ($a) {
           }
         }
         $plan = [];
-        foreach (rows("SELECT s.user_id,s.site,s.t_from,uu.name FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND uu.active=1 AND uu.role='staff'", [(string)date('N')]) as $sh)
+        foreach (rows("SELECT s.user_id,s.site,s.t_from,uu.name FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND uu.active=1 AND uu.role='staff'", [(string)date('N')]) as $sh)
           if (($svc === 'midi') === ($sh['t_from'] < '16:00')) $plan[(int)$sh['user_id']] = $sh;
         foreach (array_unique(array_merge(array_keys($pres), array_keys($plan))) as $uid) {
           $p = $pres[$uid] ?? null; $pl = $plan[$uid] ?? null;

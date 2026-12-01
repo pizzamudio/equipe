@@ -55,7 +55,7 @@ foreach ($h as $w) {
 try {
   ensure_planning(); ensure_assign();
   $tn = (string)date('N');
-  foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL', [$tn]) as $sh) {
+  foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,\'\')<>\'École\'', [$tn]) as $sh) {
     if (!(int)$sh['ua']) continue;
     $t0 = strtotime(today() . ' ' . $sh['t_from'] . ':00');
     if (time() < $t0 || time() > $t0 + 40 * 60) continue;
@@ -73,7 +73,7 @@ try {
 try {
   ensure_planning(); ensure_assign();
   $miss = [];
-  foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND u.role=\'staff\'', [(string)date('N')]) as $sh) {
+  foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,\'\')<>\'École\' AND u.role=\'staff\'', [(string)date('N')]) as $sh) {
     if (!(int)$sh['ua']) continue;
     $t2 = strtotime(today() . ' ' . $sh['t_from'] . ':00') + 7200;
     if (time() < $t2 || time() > $t2 + 45 * 60) continue;
@@ -106,7 +106,7 @@ q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);
 try {
   ensure_planning(); ensure_oil(); ensure_recep(); ensure_finish();
   $tn = (string)date('N');
-  foreach (rows('SELECT * FROM shifts WHERE day=? AND user_id IS NOT NULL', [$tn]) as $sh) {
+  foreach (rows('SELECT * FROM shifts WHERE day=? AND user_id IS NOT NULL AND COALESCE(note,\'\')<>\'École\'', [$tn]) as $sh) {
     $t0 = strtotime(today() . ' ' . $sh['t_from'] . ':00'); $t1 = strtotime(today() . ' ' . $sh['t_to'] . ':00');
     if (time() < $t1 || time() > $t1 + 3 * 3600) continue;
     $ki = 'ia_' . $sh['id'] . '_' . today();
