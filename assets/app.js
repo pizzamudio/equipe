@@ -94,9 +94,10 @@ document.addEventListener('click', async (e) => { // « voir comme » (gérant u
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-sw]'); if (!b || busy || document.getElementById('swp')) return;
   const o = document.createElement('div'); o.id = 'swp'; o.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px';
-  o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0;text-align:center">Tu es à quelle pizzeria ?</h2>${Object.entries(st.sites).map(([k, x]) => `<button class="site" data-k="${esc(k)}" style="${k === st.site ? 'outline:2px solid var(--or)' : ''}"><b>${esc(x.name)}</b><span>${esc(x.place)}${k === st.site ? ' · ici' : ''}</span></button>`).join('')}<button class="btn ghost" id="swx">Annuler</button></div>`;
+  o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0;text-align:center">Tu es à quelle pizzeria ?</h2>${Object.entries(st.sites).map(([k, x]) => `<button class="site" data-k="${esc(k)}" style="${k === st.site ? 'outline:2px solid var(--or)' : ''}"><b>${esc(x.name)}</b><span>${esc(x.place)}${k === st.site ? ' · ici' : ''}</span></button>`).join('')}${st.demo || st.as ? '' : '<button class="btn ghost small" id="swd">🧪 Mode essai : tester l\'appli</button>'}<button class="btn ghost" id="swx">Annuler</button></div>`;
   document.body.appendChild(o);
   o.onclick = (ev) => { if (ev.target === o || ev.target.id === 'swx') o.remove(); };
+  const sd = o.querySelector('#swd'); if (sd) sd.onclick = () => { o.remove(); startDemo(); };
   o.querySelectorAll('.site').forEach((x) => x.onclick = () => { o.remove(); if (x.dataset.k === st.site) return; st.site = x.dataset.k; localStorage.setItem('site', st.site); try { sessionStorage.setItem('pc', '1'); } catch (e) {} st.svcShown = ''; viewService(); });
 });
 function lastWordOrange(t) { const w = t.split(' '); const l = w.pop(); return (w.length ? esc(w.join(' ')) + ' ' : '') + `<em>${esc(l)}</em>`; }
