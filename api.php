@@ -188,7 +188,7 @@ switch ($a) {
         foreach (array_unique(array_merge(array_keys($pres), array_keys($plan))) as $uid) {
           $p = $pres[$uid] ?? null; $pl = $plan[$uid] ?? null;
           $board[] = ['name' => $p['name'] ?? $pl['name'], 'here' => (bool)$p, 'at' => $p ? substr($p['at'], 11, 5) : null,
-                      'where' => $p ? ($SITES[$p['site']]['name'] ?? $p['site']) : null, 'plan' => $pl['t_from'] ?? null, 'plan_where' => $pl ? ($SITES[$pl['site']]['name'] ?? $pl['site']) : null,
+                      'where' => $p ? ($SITES[$p['site']]['name'] ?? $p['site']) : null, 'wk' => $p ? strtoupper($p['site']) : null, 'pk' => $pl ? strtoupper($pl['site']) : null, 'plan' => $pl['t_from'] ?? null, 'plan_where' => $pl ? ($SITES[$pl['site']]['name'] ?? $pl['site']) : null,
                       'wrong' => $p && $pl && $p['site'] !== $pl['site'], 'left' => $p['left'] ?? [], 'fin' => $p['fin'] ?? 0, 'did' => $p['did'] ?? 0];
         }
         usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
