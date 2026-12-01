@@ -126,7 +126,7 @@ function route() {
   else { if (h.startsWith('#verif')) { tab = 'verif'; VF = +h.slice(7) || 0; } else if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'tour';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -137,7 +137,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  return ({ tour, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  return ({ tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -485,6 +485,26 @@ async function tour() {
     </div>`;
   }).join('')}</div>${ROLE === 'admin' ? `<a class="btn ghost" style="margin-top:14px;display:block;text-align:center" href="api.php?a=export&month=${new Date().toISOString().slice(0, 7)}" target="_blank">📄 Rapport HACCP du mois (PDF)</a>` : ''}`;
   V().querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { tab = b.dataset.go; history.replaceState(null, '', location.pathname); shell(); });
+}
+
+// ---------- assistant IA ----------
+let AST = [];
+function assistant() {
+  const ex = ROLE === 'admin' ? ['Qui n\'a pas fait la hotte cette semaine ?', 'Quel appareil a eu le plus de températures hors limites ?', 'Qui était présent hier soir à la 400 ?', 'Combien de photos ont été refusées par l\'IA ?'] : ['Qui était présent ce soir ?', 'Y a-t-il eu des températures hors limites ?', 'Quelles tâches n\'ont pas été faites ?'];
+  V().innerHTML = `<div class="banner" style="margin-bottom:12px">🤖 Pose une question sur les services, les photos, les températures, les livraisons et le planning. Je regarde les <b>${ROLE === 'admin' ? '30 derniers jours' : '24 dernières heures'}</b> et je ne modifie rien.</div>
+    <div id="ach" class="stack"></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin:12px 0">${ex.map((e) => `<button class="btn ghost small" data-ex="${esc(e)}">${esc(e)}</button>`).join('')}</div>
+    <form id="af" class="row" style="gap:8px"><input id="aq" class="grow" placeholder="Ta question…" maxlength="400" autocomplete="off"><button class="btn" id="ab">Envoyer</button></form>`;
+  const draw = () => { $('#ach').innerHTML = AST.map((m) => `<div class="card" style="padding:12px 14px;${m.me ? 'background:rgba(255,106,38,.14);margin-left:34px' : 'margin-right:34px'}${m.err ? ';border-color:var(--bad)' : ''}"><span style="white-space:pre-wrap">${esc(m.t)}</span></div>`).join(''); window.scrollTo(0, document.body.scrollHeight); };
+  const ask = async (q) => {
+    if (!q.trim()) return; AST.push({ me: 1, t: q }); AST.push({ t: '… je regarde les données…', wait: 1 }); draw(); $('#ab').disabled = true; $('#aq').value = '';
+    const hist = []; for (let i = 0; i < AST.length - 2; i++) if (AST[i].me && AST[i + 1] && !AST[i + 1].me && !AST[i + 1].err) hist.push([AST[i].t, AST[i + 1].t]);
+    const r = await api('assistant_ask', { body: { q, hist: hist.slice(-3) } }); AST.pop();
+    AST.push(r.ok ? { t: r.answer } : { t: r.error || 'Erreur', err: 1 }); if ($('#ab')) { $('#ab').disabled = false; draw(); }
+  };
+  $('#af').onsubmit = (e) => { e.preventDefault(); ask($('#aq').value); };
+  V().querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => ask(b.dataset.ex));
+  draw();
 }
 
 // ---------- export mensuel ----------

@@ -723,3 +723,50 @@ function build_backup(): string {
   $z->close(); @unlink($sqlf); @unlink($tmp);
   return $zf;
 }
+
+// ---------- assistant IA (gérant + responsables) : répond à des questions à partir des données de l'appli ----------
+function gemini_text(string $prompt): array { // [texte|null, erreur]
+  $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, 'L\'IA n\'est pas activée (clé Gemini manquante dans Réglages).'];
+  $body = json_encode(['contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]], 'generationConfig' => ['temperature' => 0.2, 'maxOutputTokens' => 1200]]);
+  $models = array_filter([setting('gemini_model', '')]) ?: array_slice(gemini_models($key), 0, 3); $err = 'aucun modèle disponible';
+  foreach ($models as $model) {
+    $urls = ['https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent'];
+    if (strncmp($key, 'AQ.', 3) === 0) $urls[] = 'https://aiplatform.googleapis.com/v1/publishers/google/models/' . $model . ':generateContent';
+    foreach ($urls as $url) {
+      $ch = curl_init($url);
+      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 40, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
+      $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); $j = json_decode((string)$res, true);
+      if ($code === 200 && isset($j['candidates'][0]['content']['parts'][0]['text'])) { set_setting('gemini_model', $model); return [trim((string)$j['candidates'][0]['content']['parts'][0]['text']), '']; }
+      $err = 'HTTP ' . $code . (isset($j['error']['message']) ? ' : ' . mb_substr((string)$j['error']['message'], 0, 140) : '');
+      if (in_array($code, [401, 403], true)) continue; break;
+    }
+  }
+  return [null, 'L\'IA ne répond pas pour le moment (' . $err . ').'];
+}
+function assistant_context(bool $admin): string {
+  ensure_ai_cols(); ensure_assign(); ensure_planning(); ensure_recep();
+  $since = $admin ? date('Y-m-d H:i:s', strtotime('-30 days')) : date('Y-m-d H:i:s', strtotime('-24 hours'));
+  $days = $admin ? '30 derniers jours' : '24 dernières heures';
+  $o = "PÉRIODE DES DONNÉES : $days (jusqu'à maintenant : " . date('d/m/Y H:i') . ", heure de La Réunion).\n";
+  $o .= "\nTÂCHES FAITES (jour | pizzeria | service | personne | tâche | heure | photo | note IA) :\n";
+  foreach (rows('SELECT v.day,v.site,v.svc,c.user_name,c.task_title,c.done_at,c.photo,c.ai_note FROM checks c JOIN services v ON v.id=c.service_id WHERE c.done_at>=? ORDER BY c.done_at DESC LIMIT 1500', [$since]) as $r)
+    $o .= $r['day'] . ' | ' . $r['site'] . ' | ' . $r['svc'] . ' | ' . $r['user_name'] . ' | ' . $r['task_title'] . ' | ' . substr((string)$r['done_at'], 11, 5) . ' | ' . ($r['photo'] ? 'photo' : 'sans photo') . ($r['ai_note'] ? ' | IA : ' . $r['ai_note'] : '') . "\n";
+  $o .= "\nRELEVÉS DE TEMPÉRATURE (jour heure | pizzeria | appareil | valeur | conforme | personne) :\n";
+  foreach (rows('SELECT created_at,site,equip_name,val,ok,action,user_name FROM temps WHERE created_at>=? ORDER BY created_at DESC LIMIT 600', [$since]) as $r)
+    $o .= substr((string)$r['created_at'], 0, 16) . ' | ' . $r['site'] . ' | ' . $r['equip_name'] . ' | ' . $r['val'] . '°C | ' . ($r['ok'] ? 'ok' : 'HORS LIMITES' . ($r['action'] ? ' (' . $r['action'] . ')' : '')) . ' | ' . $r['user_name'] . "\n";
+  $o .= "\nPRÉSENCES (jour | pizzeria | service | personne | heure de connexion) :\n";
+  foreach (rows('SELECT v.day,v.site,v.svc,u.name,p.at FROM svc_presence p JOIN services v ON v.id=p.service_id JOIN users u ON u.id=p.user_id WHERE p.at>=? ORDER BY p.at DESC LIMIT 600', [$since]) as $r)
+    $o .= $r['day'] . ' | ' . $r['site'] . ' | ' . $r['svc'] . ' | ' . $r['name'] . ' | ' . substr((string)$r['at'], 11, 5) . "\n";
+  $o .= "\nLIVRAISONS (jour | pizzeria | fournisseur | type | température | conforme | personne) :\n";
+  foreach (rows('SELECT day,site,supplier,kind,temp,ok,user_name FROM receptions WHERE created_at>=? ORDER BY created_at DESC LIMIT 200', [$since]) as $r)
+    $o .= $r['day'] . ' | ' . $r['site'] . ' | ' . $r['supplier'] . ' | ' . $r['kind'] . ' | ' . ($r['temp'] ?? '-') . ' | ' . ($r['ok'] ? 'ok' : 'NON CONFORME') . ' | ' . $r['user_name'] . "\n";
+  if ($admin) {
+    $o .= "\nALERTES (date | type | pizzeria | message | confirmée) :\n";
+    foreach (rows('SELECT created_at,kind,site,msg,acked_at FROM alerts WHERE created_at>=? ORDER BY id DESC LIMIT 100', [$since]) as $r)
+      $o .= substr((string)$r['created_at'], 0, 16) . ' | ' . $r['kind'] . ' | ' . $r['site'] . ' | ' . $r['msg'] . ' | ' . ($r['acked_at'] ? 'oui' : 'non') . "\n";
+  }
+  $o .= "\nPLANNING HABITUEL (jour de la semaine 1=lundi…6=samedi | pizzeria | de | à | personne | note) :\n";
+  foreach (rows('SELECT day,site,t_from,t_to,name,note FROM shifts ORDER BY day,site,t_from') as $r)
+    $o .= $r['day'] . ' | ' . $r['site'] . ' | ' . $r['t_from'] . ' | ' . $r['t_to'] . ' | ' . $r['name'] . ($r['note'] ? ' | ' . $r['note'] : '') . "\n";
+  return $o;
+}
