@@ -10,6 +10,7 @@ Réponds toujours en français, simplement, sans jargon.
 - Alertes réservées au propriétaire ; notifications obligatoires ; « Rester connecté » ; photo par tâche ; limites de température ; look de marque Pizza Mudio.
 - Photos refusées par l'IA : pas de « garder quand même ». L'employé choisit Jérôme ou Emmanuel, qui valide ou refuse (avec raison) depuis la notification. Jérôme ne voit que 24 h d'historique, l'admin voit tout.
 - Je ne saisis jamais de mot de passe, code ou clé : Emmanuel se connecte lui-même (OVH, Google, cron-job.org, admin).
+- **Ne jamais supprimer ou remplacer une option déjà demandée sans prévenir Emmanuel avant** (dire clairement « ça va retirer X »). Avant de déployer, vérifier avec `git diff` qu'aucune fonction existante n'a disparu par accident.
 - Après chaque nouveauté, vérifier en local, puis déployer et contrôler.
 
 ## Structure
