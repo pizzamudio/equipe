@@ -227,6 +227,15 @@ switch ($a) {
           'me_done' => (bool)row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]),
           'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$sv['id']])]);
   }
+  case 'where': { // l'appli de l'employé indique l'écran où il se trouve (pour le « voir comme » du gérant)
+    need_user(); $v = preg_replace('~[^a-z]~', '', strtolower((string)($in['v'] ?? ''))); if ($v === '' || strlen($v) > 12) fail('?');
+    set_setting('view_u' . (int)$u['id'], json_encode(['v' => $v, 'at' => time()])); jout(['ok' => true]);
+  }
+  case 'view_of': { // en « voir comme » : l'écran actuel de l'employé
+    need_user(); if (empty($u['_as'])) fail('Réservé au mode « voir comme ».', 403);
+    $d = json_decode(setting('view_u' . (int)$u['id'], '{}'), true) ?: [];
+    jout(['ok' => true, 'v' => $d['v'] ?? null, 'ago' => isset($d['at']) ? time() - (int)$d['at'] : null]);
+  }
   case 'pulse': { // empreinte légère de l'état du service : l'appli ne recharge tout que si ça a changé (arrivée d'un collègue, tâche cochée, répartition…)
     need_staff(); need_site($site); ensure_assign(); ensure_notices();
     $sv = service_row($site, current_svc(), false);

@@ -84,7 +84,7 @@ function guard(j) {
 }
 function stopPoll() { clearInterval(st.timer); st.timer = null; }
 function head(chip) {
-  return `${st.as ? `<div class="banner" style="border-color:var(--gold);margin-bottom:10px;display:flex;align-items:center;gap:10px"><span class="grow">👁️ Tu vois l'appli comme <b>${esc(st.as)}</b> (lecture seule)</span><button class="btn ghost small" onclick="asPicker()">Changer</button><button class="btn small" data-vas="1">Quitter</button></div>` : ''}<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
+  return `${st.as ? `<div class="banner" style="border-color:var(--gold);margin-bottom:10px;display:flex;align-items:center;gap:10px"><span class="grow">👁️ Tu vois l'appli comme <b>${esc(st.as)}</b> (lecture seule)<br><small class="mut" id="asw">connexion à son écran…</small></span><button class="btn ghost small" onclick="asPicker()">Changer</button><button class="btn small" data-vas="1">Quitter</button></div>` : ''}<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
 }
 // un clic sur le nom de la pizzeria en haut propose de changer de pizzeria
 document.addEventListener('click', async (e) => { // « voir comme » (gérant uniquement)
@@ -889,3 +889,20 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 setInterval(() => { if (!document.hidden && st.user && !st.demo && st.view !== 'service') api('state'); }, 90000); // hors écran Service (qui interroge déjà le serveur) : vérifie quand même s'il y a une nouvelle version
 window.addEventListener('online', () => { if (st.view === 'service' && !busy) viewService(true); });
 init();
+
+// ---------- « voir comme » : suivre l'écran de l'employé ----------
+let lastWhere = '', lastWhereAt = 0, lastRemote = null;
+setInterval(async () => {
+  if (document.hidden || !st.user || st.demo) return;
+  if (st.as) { // le gérant suit l'écran de l'employé
+    const r = await api('view_of'); if (!r.ok) return;
+    const w = $('#asw'); if (w) w.textContent = r.ago == null ? 'écran inconnu' : r.ago > 90 ? 'hors ligne (vu il y a ' + (r.ago > 3600 ? Math.round(r.ago / 3600) + ' h' : Math.round(r.ago / 60) + ' min') + ')' : '🟢 en direct · écran : ' + (r.v || '?');
+    if (r.v && r.ago != null && r.ago <= 90 && r.v !== lastRemote) {
+      const go = { service: () => viewService(), temps: () => viewTemps(), recep: () => viewRecep(), plan: () => viewPlanning(), suivi: () => viewSuivi(), detente: () => viewDetente(), sites: () => viewSites() }[r.v];
+      lastRemote = r.v; if (go && r.v !== st.view && !busy) go();
+    } else if (r.v) lastRemote = r.v;
+    return;
+  }
+  if (st.user.role === 'admin' || !st.view || st.view === 'login') return;
+  if (st.view !== lastWhere || Date.now() - lastWhereAt > 20000) { lastWhere = st.view; lastWhereAt = Date.now(); api('where', { body: { v: st.view } }); }
+}, 4000);
