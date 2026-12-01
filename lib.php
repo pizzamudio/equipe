@@ -467,7 +467,7 @@ function push_closure(string $title, string $body, string $url): void {
 }
 // relevés de températures obligatoires pour chaque service (midi : avant 16h, soir : à partir de 16h)
 function missing_temps(string $site, string $svc): array {
-  $from = today() . ($svc === 'midi' ? ' 00:00:00' : ' 16:00:00'); $to = today() . ($svc === 'midi' ? ' 15:59:59' : ' 23:59:59');
+  $from = today() . ' 00:00:00'; $to = today() . ' 23:59:59'; // un relevé fait le matin vaut pour toute la journée
   $m = [];
   foreach (rows('SELECT id,name FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$site]) as $e)
     if (!row('SELECT id FROM temps WHERE equip_id=? AND created_at>=? AND created_at<=?', [$e['id'], $from, $to])) $m[] = $e['name'];

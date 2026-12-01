@@ -308,7 +308,7 @@ switch ($a) {
     need_temp(); need_site($site);
     $out = [];
     foreach (rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$site]) as $e) {
-      $sv = current_svc(); $from = today() . ($sv === 'midi' ? ' 00:00:00' : ' 16:00:00'); $to = today() . ($sv === 'midi' ? ' 15:59:59' : ' 23:59:59');
+      $from = today() . ' 00:00:00'; $to = today() . ' 23:59:59';
       $last = row('SELECT val,ok,action,created_at FROM temps WHERE equip_id=? AND created_at>=? AND created_at<=? ORDER BY id DESC', [$e['id'], $from, $to]);
       $out[] = ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'],
                 'last' => $last ? ['val' => (float)$last['val'], 'ok' => (bool)$last['ok'], 'at' => substr($last['created_at'], 11, 5)] : null];

@@ -410,13 +410,14 @@ async function viewTemps() {
   if (guard(j) || guard(oil)) return;
   if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nav('temps')}`; bindNav(); return; }
   app.innerHTML = `<div>${head(st.sites[st.site].name)}<div class="eyebrow">${IC.flame}<span>Contrôle du jour</span></div>
-    <h1>${'Relevés de<br>'}<em>températures</em></h1><div class="stack" style="margin-top:18px">
+    <h1>${'Relevés de<br>'}<em>températures</em></h1>
+    ${j.equips.length && j.equips.every((e) => e.last && e.last.ok) ? '<div class="banner" style="border-color:var(--ok);margin-top:14px;text-align:center"><div style="font-size:44px">🧊</div><b style="font-size:20px;color:var(--ok)">Tout est frais !</b><br>Les relevés du jour sont faits : plus rien à faire pour aujourd\'hui, midi comme soir.</div>' : ''}<div class="stack" style="margin-top:18px">
     ${j.equips.map((e) => `<div class="card temp stack" data-id="${e.id}" data-min="${e.tmin}" data-max="${e.tmax}">
       <div class="row"><b class="grow" style="font-size:17px">${esc(e.name)}</b><span class="mut" style="font-size:13px;font-weight:700">${e.tmin}° à ${e.tmax}°C</span></div>
       ${e.last ? `<div class="row"><span class="val ${e.last.ok ? 'ok' : 'no'}">${e.last.val}°C</span><span class="tag ${e.last.ok ? 'g' : 'r'}">${e.last.ok ? 'OK' : 'HORS LIMITE'}</span><span class="mut" style="font-size:13px">à ${esc(e.last.at)}</span></div>` : '<span class="mut" style="font-size:14px">Pas encore relevé pour ce service</span>'}
-       <div class="row"><input class="v grow" inputmode="decimal" autocomplete="off" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"><button type="button" class="btn ghost small sg" aria-label="Mettre le signe moins" style="min-width:56px;font-size:20px;font-weight:800">± −</button></div>
+      ${e.last && e.last.ok ? '' : `       <div class="row"><input class="v grow" inputmode="decimal" autocomplete="off" placeholder="Température °C" aria-label="Température de ${esc(e.name)}"><button type="button" class="btn ghost small sg" aria-label="Mettre le signe moins" style="min-width:56px;font-size:20px;font-weight:800">± −</button></div>
       <div class="hint"></div><select class="act" style="display:none"><option value="">Action corrective…</option>${st.actions.map((a) => `<option>${esc(a)}</option>`).join('')}</select>
-      <div class="err"></div><button class="btn small save">Enregistrer</button></div>`).join('')}
+      <div class="err"></div><button class="btn small save">Enregistrer</button>`}</div>`).join('')}
     </div>${oil.ok ? (() => {
       const lc = oil.last_change ? new Date(oil.last_change.replace(' ', 'T')) : null, hrs = lc ? (Date.now() - lc.getTime()) / 3600000 : null;
       const locked = lc && hrs < 24;
@@ -447,6 +448,7 @@ async function viewTemps() {
     f.click();
   });
   app.querySelectorAll('.temp').forEach((c) => {
+    if (!$('.v', c)) return; // relevé déjà fait et conforme : rien à saisir
     const min = +c.dataset.min, max = +c.dataset.max, inp = $('.v', c), act = $('.act', c); let photo = null;
     $('.sg', c).onclick = () => { const t = inp.value.trim().replace('−', '-'); inp.value = t.startsWith('-') ? t.slice(1) : '-' + t; inp.focus(); inp.oninput(); };
     const val = () => parseFloat(inp.value.replace(',', '.').replace('−', '-'));
