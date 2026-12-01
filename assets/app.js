@@ -442,8 +442,19 @@ function planCards(j, o = {}) {
       <div class="row" style="border-top:2px solid var(--bd);padding-top:8px"><b class="grow">Total de la semaine</b><b style="font-size:20px;color:var(--or)">${esc(dur(tot))}</b></div></div>`;
   }).join('');
 }
+const DEMO_NO = {
+  plan: ['Pourquoi tu veux ton planning alors que tu es en mode test ? 🧐', 'Le planning, c\'est pour les vrais services. Là, tu t\'entraînes, tranquille 😄', 'En mode test, tu travailles quand tu veux. Même pas besoin de planning 😎', 'Mode test activé : le planning est parti en vacances 🏖️'],
+  suivi: ['Ton suivi en mode test ? Tu as 100 % de réussite, c\'est du faux 😂', 'Pas de stats en mode test : tes exploits imaginaires ne comptent pas 🏆', 'Mode test : même le meilleur employé du monde n\'a aucun point ici 🤷'],
+  signal: ['Signaler un vrai problème en mode test ? Le gérant va recevoir une fausse alerte 🚨😅', 'Tout va bien en mode test, y\'a rien à signaler (sauf ton enthousiasme) 🎉']
+};
+function demoNo(kind) {
+  const L = DEMO_NO[kind], m = L[Math.floor(Math.random() * L.length)];
+  app.innerHTML = `<div class="enter">${head()}<div style="text-align:center;padding:36px 8px"><div style="font-size:64px">🧪</div><h1>Mode <em>test</em></h1><p style="font-size:17px;line-height:1.5">${esc(m)}</p><p class="mut">Pour la vraie version, quitte le mode test avec la bannière en haut.</p></div>${nav(kind === 'plan' ? 'plan' : kind === 'suivi' ? 'suivi' : '')}</div>`;
+  bindNav();
+}
 async function viewPlanning(mine) {
   stopPoll(); st.view = 'plan';
+  if (st.demo) return demoNo('plan');
   if (mine !== undefined) st.pm = mine;
   app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
   const j = await api('planning');
@@ -545,7 +556,8 @@ function viewDetente(tab) {
 }
 
 async function viewSignal(tab) {
-  stopPoll(); st.view = 'signal'; st.sgTab = tab || st.sgTab || 'new';
+  stopPoll(); st.view = 'signal';
+  if (st.demo) return demoNo('signal'); st.sgTab = tab || st.sgTab || 'new';
   app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
   const j = await api('report_list', { q: { site: st.site } });
   if (j && j.code === 'login') { st.user = null; return viewLogin(); }
@@ -580,6 +592,7 @@ async function viewSignal(tab) {
 const IVL = { entretien: ['Entretien', 'var(--gold)'], positif: ['Point positif', 'var(--ok)'], amelioration: ['À améliorer', 'var(--or)'], autre: ['Note', '#aaa'] };
 async function viewSuivi(month) {
   stopPoll(); st.view = 'suivi'; if (month) st.fm = month;
+  if (st.demo) return demoNo('suivi');
   app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
   const j = await api('my_follow', { q: st.fm ? { month: st.fm } : {} });
   if (j && j.code === 'login') { st.user = null; return viewLogin(); }
