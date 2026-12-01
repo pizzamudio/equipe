@@ -107,7 +107,7 @@ q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);
 try {
   ensure_planning(); ensure_oil(); ensure_recep(); ensure_finish();
   $tn = (string)date('N');
-  foreach (rows('SELECT * FROM shifts WHERE day=? AND user_id IS NOT NULL AND COALESCE(note,\'\')<>\'École\'', [$tn]) as $sh) {
+  foreach (rows('SELECT s.* FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,\'\')<>\'École\' AND u.role=\'staff\'', [$tn]) as $sh) { // employés seulement : plus d'alerte pour Jérôme (responsable)
     $t0 = strtotime(today() . ' ' . $sh['t_from'] . ':00'); $t1 = strtotime(today() . ' ' . $sh['t_to'] . ':00');
     if (time() < $t1 || time() > $t1 + 3 * 3600) continue;
     $ki = 'ia_' . $sh['id'] . '_' . today();
