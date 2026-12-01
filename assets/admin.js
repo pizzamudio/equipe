@@ -21,7 +21,7 @@ function checkVer(v) {
   try { if (sessionStorage.getItem('av') === v) return; sessionStorage.setItem('av', v); } catch (e) {}
   location.reload();
 }
-const LIVE = ['rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
+const LIVE = ['semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
 function liveRefresh() {
   if (document.hidden || !idle() || !LIVE.includes(tab) || location.hash.startsWith('#rapport-')) return;
   const y = window.scrollY; Promise.resolve(shell()).then(() => window.scrollTo(0, y));
@@ -102,7 +102,7 @@ function route() {
   else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'rapports';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -113,7 +113,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  return ({ rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  return ({ semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -423,6 +423,24 @@ async function suivi() {
         <span><b>${u.deliveries}</b> <span class="mut">livraison${u.deliveries > 1 ? 's' : ''}</span></span><span><b>${u.oil}</b> <span class="mut">huile</span></span></div>
       <small class="mut">Planning : ${u.plan_min ? dmin(u.plan_min) + ' par semaine' : 'aucun horaire enregistré'}</small></div>`).join('') || '<div class="banner">Aucun employé.</div>'}</div>`;
   $('#mp').onclick = () => { SM = shift(-1); suivi(); }; $('#mn').onclick = () => { SM = shift(1); suivi(); };
+}
+
+// ---------- rapport de la semaine ----------
+async function semaine() {
+  const j = await api('week_report');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const dm = (d) => d.slice(8, 10) + '/' + d.slice(5, 7);
+  const cnt = (o) => Object.entries(o || {}).map(([n, c]) => `${esc(n)} (${c})`).join(', ');
+  V().innerHTML = `<p class="mut" style="margin:0 0 10px">Du ${dm(j.from)} au ${dm(j.to)} (7 derniers jours)</p>
+    ${j.sites.map((s) => `<div class="card stack" style="padding:14px;margin-bottom:12px"><b style="font-size:17px">${esc(s.name)}</b>
+      <div>🍕 <b>${s.closed}</b> service${s.closed > 1 ? 's' : ''} clôturé${s.closed > 1 ? 's' : ''} sur ${s.services}${s.unclosed ? ` · <span style="color:var(--bad)">${s.unclosed} non clôturé${s.unclosed > 1 ? 's' : ''}</span>` : ''}${s.avg_close ? ` · fin moyenne ${esc(s.avg_close)}` : ''}</div>
+      <div>🌡️ <b>${s.temps_total}</b> relevé${s.temps_total > 1 ? 's' : ''} · ${s.temps_nc.length ? `<span style="color:var(--bad)">${s.temps_nc.length} hors limites</span> : ${s.temps_nc.map((t) => esc(dm(t.day) + ' ' + t.equip_name + ' ' + t.val + '°')).join(', ')}` : '<span style="color:var(--ok)">tout est conforme</span>'}</div>
+      <div>⚠️ <b>${s.reports}</b> signalement${s.reports > 1 ? 's' : ''}</div></div>`).join('')}
+    <div class="card stack" style="padding:14px"><b>👥 Équipe</b>
+      <div>🏆 Plus de tâches : ${(j.top || []).map((t, i) => ['🥇', '🥈', '🥉'][i] + ' ' + esc(t.n) + ' (' + t.c + ')').join(' · ') || '—'}</div>
+      <div>🤝 Entraide : ${(j.help || []).map((t) => esc(t.n) + ' (' + t.c + ')').join(' · ') || 'pas encore de données'}</div>
+      <div>⏰ Retards (plus de 15 min) : ${cnt(j.late) || 'aucun'}</div>
+      <div>🚫 Jamais connectés à un service prévu : ${cnt(j.absent) || 'aucun'}</div></div>`;
 }
 
 // ---------- entretiens (privé) ----------

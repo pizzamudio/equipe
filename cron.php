@@ -146,7 +146,7 @@ try {
     $rp = (int)(row("SELECT COUNT(*) c FROM reports WHERE status='open'")['c'] ?? 0);
     $top = row("SELECT user_name n, COUNT(*) c FROM checks WHERE done_at>=? GROUP BY user_name ORDER BY c DESC LIMIT 1", [$t0]);
     $msg = $sv . ' services clôturés' . ($sx ? ', ' . $sx . ' non clôturé(s)' : '') . ' · ' . $al . ' alerte(s) · ' . $rp . ' signalement(s) en attente' . ($top ? ' · 🏆 ' . $top['n'] . ' (' . $top['c'] . ' tâches)' : '');
-    push_admins('📊 Récap de la semaine', $msg, '/admin.html');
+    push_admins('📊 Récap de la semaine', $msg . ' · détail dans l\'onglet Semaine', '/admin.html');
     $out[] = 'recap';
   }
 } catch (Throwable $e) {}

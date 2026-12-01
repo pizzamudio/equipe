@@ -438,6 +438,37 @@ switch ($a) {
   case 'notice_del': need_mgr(); ensure_notices(); q('UPDATE notices SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
 
   // ---------- suivi par employé (gérant) ----------
+  case 'week_report': { // rapport de la semaine (7 derniers jours) pour le gérant et les responsables
+    need_mgr(); ensure_reports(); ensure_assign(); ensure_planning(); ensure_finish(); ensure_check_photos();
+    $d0 = date('Y-m-d', strtotime(today() . ' 12:00:00 -6 days')); $t0 = $d0 . ' 00:00:00'; $out = ['ok' => true, 'from' => $d0, 'to' => today(), 'sites' => []];
+    foreach ($SITES as $sk => $si) {
+      $svs = rows('SELECT * FROM services WHERE site=? AND day>=? AND day<=?', [$sk, $d0, today()]);
+      $closed = array_values(array_filter($svs, fn($x) => $x['closed_at'])); $mins = 0;
+      foreach ($closed as $x) { $mins += (int)substr($x['closed_at'], 11, 2) * 60 + (int)substr($x['closed_at'], 14, 2); }
+      $nc = rows('SELECT day,equip_name,val,user_name FROM temps WHERE site=? AND day>=? AND ok=0 ORDER BY day', [$sk, $d0]);
+      $out['sites'][] = ['name' => $si['name'], 'services' => count($svs), 'closed' => count($closed), 'unclosed' => count($svs) - count($closed),
+        'avg_close' => $closed ? sprintf('%02d:%02d', intdiv((int)($mins / count($closed)), 60), (int)($mins / count($closed)) % 60) : null,
+        'temps_total' => (int)row('SELECT COUNT(*) c FROM temps WHERE site=? AND day>=?', [$sk, $d0])['c'], 'temps_nc' => $nc,
+        'reports' => (int)row('SELECT COUNT(*) c FROM reports WHERE site=? AND created_at>=?', [$sk, $t0])['c']];
+    }
+    $out['top'] = rows("SELECT user_name n, COUNT(*) c FROM checks WHERE done_at>=? GROUP BY user_name ORDER BY c DESC LIMIT 3", [$t0]);
+    $out['help'] = rows("SELECT u.name n, COUNT(*) c FROM help_log h JOIN users u ON u.id=h.helper_id WHERE h.day>=? GROUP BY h.helper_id,u.name ORDER BY c DESC LIMIT 3", [$d0]);
+    // ponctualité : planning de la semaine contre la 1re connexion du jour (dans l'une ou l'autre pizzeria)
+    $lateL = []; $abs = [];
+    for ($i = 0; $i < 7; $i++) {
+      $day = date('Y-m-d', strtotime($d0 . ' 12:00:00 +' . $i . ' days')); if ($day > today()) break; $dn = (string)date('N', strtotime($day . ' 12:00:00'));
+      foreach (rows("SELECT s.user_id,s.t_from,s.name FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND u.role='staff' AND u.active=1", [$dn]) as $sh) {
+        $svc = $sh['t_from'] < '16:00' ? 'midi' : 'soir';
+        if ($day === today() && time() < strtotime($day . ' ' . $sh['t_from'] . ':00') + 7200) continue; // pas encore jugé
+        $pr = row('SELECT MIN(p.at) a FROM svc_presence p JOIN services v ON v.id=p.service_id WHERE v.day=? AND v.svc=? AND p.user_id=?', [$day, $svc, $sh['user_id']]);
+        $nm = explode(' ', $sh['name'])[0];
+        if (empty($pr['a'])) { $abs[$nm] = ($abs[$nm] ?? 0) + 1; continue; }
+        if (strtotime($pr['a']) > strtotime($day . ' ' . $sh['t_from'] . ':00') + 15 * 60) $lateL[$nm] = ($lateL[$nm] ?? 0) + 1;
+      }
+    }
+    $out['late'] = $lateL; $out['absent'] = $abs;
+    jout($out);
+  }
   case 'stats': case 'my_follow': {
     if ($a === 'my_follow') need_user(); else need_admin();
     ensure_user_cols(); ensure_interviews(); ensure_oil(); ensure_recep(); ensure_finish(); ensure_planning();
