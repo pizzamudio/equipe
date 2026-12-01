@@ -143,3 +143,4 @@ body.demo{padding-top:46px}
 .wide .tabs{justify-content:center}
 .wide h1,.wide .eyebrow{justify-content:center;text-align:center}
 .wide #app{padding-top:max(calc(env(safe-area-inset-top,0px) + 14px),34px)}
+details>summary::-webkit-details-marker{display:none}
