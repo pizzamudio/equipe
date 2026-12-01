@@ -300,8 +300,11 @@ async function tap(i) {
   if (!t.photo_req) return send({ task_id: t.id, done: 1 });
   const need = Math.max(1, t.photos_needed || 1), got = [];
   const snap = () => {
-    const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment');
-    f.onchange = () => { if (!f.files[0]) return; got.push(f.files[0]); if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send({ task_id: t.id, done: 1 }, got); } else ask(); };
+    document.querySelectorAll('input.snapin').forEach((x) => x.remove());
+    const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.className = 'snapin'; f.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0;width:1px;height:1px';
+    document.body.appendChild(f); // l'input reste dans la page : sur certains téléphones l'événement est perdu quand il est détaché
+    const got1 = () => { if (!f.files || !f.files[0] || f.dataset.used) return; f.dataset.used = '1'; got.push(f.files[0]); f.remove(); if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send({ task_id: t.id, done: 1 }, got); } else ask(); };
+    f.addEventListener('change', got1); f.addEventListener('input', got1);
     f.click();
   };
   const ask = () => {
@@ -321,7 +324,9 @@ async function send(data, photo) {
   Object.entries(data).forEach(([k, v]) => fd.append(k, v));
   if (photo) (Array.isArray(photo) ? photo : [photo]).forEach((p) => fd.append('photos[]', p));
   app.style.opacity = '.7';
+  let up = null; if (photo) { up = document.createElement('div'); up.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px;text-align:center;padding:24px'; up.innerHTML = '<div>📤 Envoi de la photo…<br><small style="font-weight:500">Ne ferme pas l\'appli</small></div>'; document.body.appendChild(up); }
   const j = await api('check', { body: fd });
+  if (up) up.remove();
   app.style.opacity = ''; busy = false;
   if (guard(j)) return;
   if (!j.ok && j.net && photo && confirm('L\'envoi a échoué (réseau). Tes photos sont gardées : réessayer maintenant ?')) return send(data, photo);
