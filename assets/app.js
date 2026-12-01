@@ -234,9 +234,18 @@ function sheet(title, bodyHtml) {
   el.onclick = (e) => { if (e.target === el || e.target.tagName === 'BUTTON') el.remove(); };
   document.body.appendChild(el);
 }
+function askHelp(name) {
+  return new Promise((res) => {
+    const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px';
+    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">🤝</div><h2 style="margin:0">Tu veux aider ${esc(name)} ?</h2><p class="mut" style="margin:0">C'est sa tâche : ${esc(name)} ne la verra plus à faire.</p><div class="row" style="justify-content:center"><button class="btn ok" id="hy">Oui, j'aide</button><button class="btn ghost" id="hn">Non</button></div></div>`;
+    document.body.appendChild(o);
+    $('#hy').onclick = () => { o.remove(); res(true); }; $('#hn').onclick = () => { o.remove(); res(false); };
+  });
+}
 async function tap(i) {
   if (busy || D.closed) return;
   const t = D.tasks[i];
+  if (!t.done && D.assign && t.assignee && !t.mine_task && !(await askHelp(t.assignee))) return;
   if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); return; }
   if (!t.photo_req) return send({ task_id: t.id, done: 1 });
   const need = Math.max(1, t.photos_needed || 1), got = [];
