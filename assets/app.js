@@ -144,6 +144,7 @@ async function init() {
   if (inv) return viewInvite(inv);
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
+  if (window.splashEnd) await splashEnd(); // l'écran de démarrage atteint 100 % avant de laisser la place
   Object.assign(st, { as: s.as || '', school: !!s.school, planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);

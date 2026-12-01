@@ -62,6 +62,7 @@ function asFab(show) {
 async function boot() {
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
+  if (window.splashEnd) await splashEnd();
   SITES = s.sites;
   if (s.as) { await api('view_as_stop', { body: {} }); return boot(); } // la gestion est toujours ouverte avec le vrai compte
   if (!s.user) return login();
