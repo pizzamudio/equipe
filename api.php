@@ -159,6 +159,7 @@ switch ($a) {
         push_user((int)$uid, '🔄 Tes tâches ont changé', explode(' ', $u['name'])[0] . ' vient d\'arriver : la répartition a été mise à jour.', '/');
       }
     }
+    if ($u['role'] !== 'staff') { try { ensure_assign(); foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) $asg[(int)$r['task_id']] = (int)$r['user_id']; } catch (Throwable $e) {} } // gérant/responsables : voient à qui est chaque tâche
     $GLOBALS['NAMES_MAP'] = []; foreach (rows('SELECT id,name FROM users') as $r) $GLOBALS['NAMES_MAP'][(int)$r['id']] = explode(' ', $r['name'])[0];
     $tasks = array_map(fn($t) => norm_task($t, $checks, $u, $asg), $raw);
     $board = null;
