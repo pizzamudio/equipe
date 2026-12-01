@@ -349,14 +349,32 @@ function ensure_ai_cols(): void {
   static $d = false; if ($d) return; $d = true;
   if (!setting('checks_ai_col')) { try { db()->exec('ALTER TABLE checks ADD COLUMN ai_note VARCHAR(220) NULL'); } catch (Throwable $e) {} set_setting('checks_ai_col', '1'); }
 }
+// choisit un modèle Gemini rapide encore disponible (la liste des modèles change souvent chez Google)
+function gemini_models(string $key): array {
+  $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200');
+  curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . $key]]);
+  $res = curl_exec($ch); curl_close($ch); $j = json_decode((string)$res, true); $c = [];
+  foreach ($j['models'] ?? [] as $m) {
+    $n = preg_replace('~^models/~', '', (string)($m['name'] ?? ''));
+    if (!preg_match('~^gemini-(\d+(?:\.\d+)?)-flash(-lite)?$~', $n, $x)) continue; // modèles stables « flash » : ni preview, ni image, ni audio
+    if (!in_array('generateContent', $m['supportedGenerationMethods'] ?? [], true)) continue;
+    $c[] = [$n, $x[1], !empty($x[2])];
+  }
+  usort($c, fn($a, $b) => ($b[2] <=> $a[2]) ?: version_compare($b[1], $a[1])); // « lite » d'abord (le moins cher), version la plus récente
+  return array_column($c, 0);
+}
 // appel à Gemini (formule gratuite de Google). Retourne [ok(bool|null), pourquoi, erreur]. null = pas de verdict (panne, quota, clé absente) : on laisse passer.
 function gemini_ask(string $prompt, ?string $jpegPath = null): array {
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, '', 'pas de clé'];
   $parts = [['text' => $prompt]];
   if ($jpegPath) { $b = @file_get_contents($jpegPath); if ($b === false) return [null, '', 'photo illisible']; $parts[] = ['inline_data' => ['mime_type' => 'image/jpeg', 'data' => base64_encode($b)]]; }
-  $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 120, 'responseMimeType' => 'application/json']]);
-  $err = '';
-  foreach (['gemini-2.5-flash-lite', 'gemini-2.5-flash'] as $model) {
+  $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 800, 'responseMimeType' => 'application/json']]);
+  $err = ''; $stop = false;
+  $models = array_filter([setting('gemini_model', '')]) ?: [];
+  $tried = false;
+  retry:
+  if (!$models) { $models = array_slice(gemini_models($key), 0, 3); $tried = true; if (!$models) return [null, '', 'aucun modèle disponible pour cette clé']; }
+  foreach ($models as $model) {
     $urls = ['https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent']; // clés AI Studio (« AIza » ou « AQ. »)
     if (strncmp($key, 'AQ.', 3) === 0) $urls[] = 'https://aiplatform.googleapis.com/v1/publishers/google/models/' . $model . ':generateContent'; // secours : clé Google Cloud express
     $stop = false;
@@ -368,7 +386,7 @@ function gemini_ask(string $prompt, ?string $jpegPath = null): array {
       $j = json_decode((string)$res, true);
       if ($code === 200 && isset($j['candidates'][0]['content']['parts'][0]['text'])) {
         $t = json_decode($j['candidates'][0]['content']['parts'][0]['text'], true);
-        if (is_array($t) && array_key_exists('ok', $t)) return [(bool)$t['ok'], mb_substr((string)($t['why'] ?? ''), 0, 160), ''];
+        if (is_array($t) && array_key_exists('ok', $t)) { set_setting('gemini_model', $model); return [(bool)$t['ok'], mb_substr((string)($t['why'] ?? ''), 0, 160), '']; }
         return [null, '', 'réponse inattendue'];
       }
       $err = 'HTTP ' . $code . (isset($j['error']['message']) ? ' : ' . mb_substr((string)$j['error']['message'], 0, 140) : '');
@@ -378,6 +396,7 @@ function gemini_ask(string $prompt, ?string $jpegPath = null): array {
     }
     if ($stop) break;
   }
+  if (!$tried && !$stop && $err !== '' && strpos($err, 'HTTP 404') !== false) { set_setting('gemini_model', ''); $models = []; goto retry; } // modèle retiré : on en cherche un autre
   return [null, '', $err];
 }
 function del_photo(?string $name): void {

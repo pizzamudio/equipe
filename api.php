@@ -259,7 +259,7 @@ switch ($a) {
     need_admin(); $k = preg_replace('~[\s"\'«»]+~u', '', (string)($in['key'] ?? ''));
     if ($k === '') { set_setting('gemini_key', ''); jout(['ok' => true, 'on' => false]); }
     if (strlen($k) < 15 || strlen($k) > 300) fail('Clé trop courte ou trop longue (' . strlen($k) . ' caractères reçus) : copie-la entièrement depuis Google AI Studio.');
-    set_setting('gemini_key', $k);
+    set_setting('gemini_key', $k); set_setting('gemini_model', '');
     [$v, $why, $err] = gemini_ask('Réponds uniquement en JSON {"ok": true, "why": "test"}');
     if ($v === null) { set_setting('gemini_key', ''); fail('La clé ne marche pas : ' . ($err ?: 'pas de réponse') . '.'); }
     set_setting('gemini_err', ''); jout(['ok' => true, 'on' => true]);
