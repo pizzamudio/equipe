@@ -41,6 +41,24 @@ function lightbox(src) {
 function bindThumbs(root) { root.querySelectorAll('.thumbs img').forEach((i) => i.onclick = () => lightbox(i.src)); }
 
 let ROLE = 'admin', skipPush = false;
+
+// « voir comme » : bouton flottant du gérant, disponible sur tous les écrans
+async function asPicker() {
+  const r = await api('view_as_list'); if (!r.ok) return;
+  const el = document.createElement('div'); el.style.cssText = 'position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:20px';
+  el.innerHTML = `<div class="card stack" style="max-width:380px;width:100%;max-height:85vh;overflow:auto;padding:20px"><h2 style="margin:0;text-align:center">👁️ Voir comme…</h2><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${r.users.map((u) => `<button class="btn small ${u.id === r.as ? '' : 'ghost'}" data-pick="${u.id}">${esc(u.name.split(' ')[0])}${r.users.filter((x) => x.name.split(' ')[0] === u.name.split(' ')[0]).length > 1 ? ' ' + esc((u.name.split(' ')[1] || '').slice(0, 1)) + '.' : ''}</button>`).join('')}</div><button class="btn ghost" id="asx">Annuler</button></div>`;
+  document.body.appendChild(el);
+  el.onclick = (e) => { if (e.target === el || e.target.id === 'asx') el.remove(); };
+  el.querySelectorAll('[data-pick]').forEach((b) => b.onclick = async () => { const x = await api('view_as', { body: { id: +b.dataset.pick } }); if (x.ok) location.href = '/'; else alert(x.error); });
+}
+function asFab(show) {
+  let f = document.getElementById('asfab');
+  if (!show) { if (f) f.remove(); return; }
+  if (f) return;
+  f = document.createElement('button'); f.id = 'asfab'; f.textContent = '👁️'; f.setAttribute('aria-label', 'Voir comme un employé');
+  f.style.cssText = 'position:fixed;right:14px;bottom:92px;z-index:80;width:46px;height:46px;border-radius:50%;border:1px solid var(--bd);background:var(--s2);color:#fff;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer';
+  f.onclick = asPicker; document.body.appendChild(f);
+}
 async function boot() {
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
@@ -48,6 +66,7 @@ async function boot() {
   if (s.as) { await api('view_as_stop', { body: {} }); return boot(); } // la gestion est toujours ouverte avec le vrai compte
   if (!s.user) return login();
   ROLE = s.user.role;
+  asFab(ROLE === 'admin');
   if (!['admin', 'manager'].includes(ROLE)) { app.innerHTML = `<div class="top"><img class="logo" src="assets/logo.svg"></div><h1>Réservé au <em>gérant</em></h1><p class="mut">Cette page est protégée.</p><a class="btn" href="/">Retour</a>`; return; }
   if (!skipPush && !(await pushReady())) return pushGate();
   window.addEventListener('hashchange', route);
@@ -90,6 +109,7 @@ function pushGate() {
   $('#pq').onclick = async () => { await api('logout', { body: {} }); boot(); };
 }
 function login() {
+  asFab(false);
   app.innerHTML = `<div class="enter"><img class="logo big" src="assets/logo.svg"><div class="eyebrow">${FLAME}<span>Gestion</span></div><h1>Accès <em>gérant</em></h1>
     <form id="f" class="stack" style="margin-top:22px"><div><label>E-mail</label><input id="em" type="email" autocomplete="username" required></div>
     <div><label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password" required></div>

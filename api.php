@@ -7,7 +7,7 @@ $in = $_POST;
 if ($isPost && !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && !str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) { http_response_code(413); header('Content-Type: application/json'); echo json_encode(['ok' => false, 'error' => 'Photos trop lourdes pour le serveur, réessaie (ou prends-les une par une).']); exit; }
 if ($isPost && !$in && str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) $in = json_decode(file_get_contents('php://input'), true) ?: [];
 $u = me();
-if ($u && !empty($u['_as']) && $isPost && !in_array($a, ['view_as', 'view_as_stop', 'logout'], true)) fail('Mode « voir comme » : lecture seule. Quitte ce mode pour agir.', 403);
+if ($u && !empty($u['_as']) && $isPost && !in_array($a, ['view_as', 'view_as_stop', 'view_as_list', 'logout'], true)) fail('Mode « voir comme » : lecture seule. Quitte ce mode pour agir.', 403);
 $site = $in['site'] ?? ($_GET['site'] ?? '');
 function need_site(string $s): void { global $SITES; if (!isset($SITES[$s])) fail('Pizzeria inconnue'); }
 function need_user(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); }
@@ -102,10 +102,11 @@ switch ($a) {
     }
     jout(['ok' => true, 'user' => ['name' => $usr['name'], 'role' => $usr['role']]]);
   }
-  case 'view_as': case 'view_as_stop': { // réservé au vrai gérant, même si un « voir comme » est déjà actif
+  case 'view_as': case 'view_as_stop': case 'view_as_list': { // réservé au vrai gérant, même si un « voir comme » est déjà actif
     start_session(); $real = row('SELECT id,role,active FROM users WHERE id=?', [(int)($_SESSION['uid'] ?? 0)]);
     if (!$real || !$real['active'] || $real['role'] !== 'admin') fail('Réservé au gérant.', 403);
     if ($a === 'view_as_stop') { unset($_SESSION['as']); jout(['ok' => true]); }
+    if ($a === 'view_as_list') jout(['ok' => true, 'users' => rows("SELECT id,name,role FROM users WHERE active=1 AND role<>'admin' ORDER BY name"), 'as' => (int)($_SESSION['as'] ?? 0)]);
     $t = row("SELECT id FROM users WHERE id=? AND active=1 AND role<>'admin'", [(int)($in['id'] ?? 0)]); if (!$t) fail('Employé introuvable.');
     $_SESSION['as'] = (int)$t['id']; jout(['ok' => true]);
   }

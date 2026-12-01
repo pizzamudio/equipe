@@ -84,7 +84,7 @@ function guard(j) {
 }
 function stopPoll() { clearInterval(st.timer); st.timer = null; }
 function head(chip) {
-  return `${st.as ? `<div class="banner" style="border-color:var(--gold);margin-bottom:10px;display:flex;align-items:center;gap:10px"><span class="grow">👁️ Tu vois l'appli comme <b>${esc(st.as)}</b> (lecture seule)</span><button class="btn small" data-vas="1">Quitter</button></div>` : ''}<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
+  return `${st.as ? `<div class="banner" style="border-color:var(--gold);margin-bottom:10px;display:flex;align-items:center;gap:10px"><span class="grow">👁️ Tu vois l'appli comme <b>${esc(st.as)}</b> (lecture seule)</span><button class="btn ghost small" onclick="asPicker()">Changer</button><button class="btn small" data-vas="1">Quitter</button></div>` : ''}<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
 }
 // un clic sur le nom de la pizzeria en haut propose de changer de pizzeria
 document.addEventListener('click', async (e) => { // « voir comme » (gérant uniquement)
@@ -149,7 +149,26 @@ async function init() {
   if (!(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate();
   route();
 }
+
+// « voir comme » : bouton flottant du gérant, disponible sur tous les écrans
+async function asPicker() {
+  const r = await api('view_as_list'); if (!r.ok) return;
+  const el = document.createElement('div'); el.style.cssText = 'position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:20px';
+  el.innerHTML = `<div class="card stack" style="max-width:380px;width:100%;max-height:85vh;overflow:auto;padding:20px"><h2 style="margin:0;text-align:center">👁️ Voir comme…</h2><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${r.users.map((u) => `<button class="btn small ${u.id === r.as ? '' : 'ghost'}" data-pick="${u.id}">${esc(u.name.split(' ')[0])}${r.users.filter((x) => x.name.split(' ')[0] === u.name.split(' ')[0]).length > 1 ? ' ' + esc((u.name.split(' ')[1] || '').slice(0, 1)) + '.' : ''}</button>`).join('')}</div><button class="btn ghost" id="asx">Annuler</button></div>`;
+  document.body.appendChild(el);
+  el.onclick = (e) => { if (e.target === el || e.target.id === 'asx') el.remove(); };
+  el.querySelectorAll('[data-pick]').forEach((b) => b.onclick = async () => { const x = await api('view_as', { body: { id: +b.dataset.pick } }); if (x.ok) location.href = '/'; else alert(x.error); });
+}
+function asFab(show) {
+  let f = document.getElementById('asfab');
+  if (!show) { if (f) f.remove(); return; }
+  if (f) return;
+  f = document.createElement('button'); f.id = 'asfab'; f.textContent = '👁️'; f.setAttribute('aria-label', 'Voir comme un employé');
+  f.style.cssText = 'position:fixed;right:14px;bottom:92px;z-index:80;width:46px;height:46px;border-radius:50%;border:1px solid var(--bd);background:var(--s2);color:#fff;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer';
+  f.onclick = asPicker; document.body.appendChild(f);
+}
 function route() {
+  asFab(!!(st.user && st.user.role === 'admin' && !st.as));
   if (/[?&]pick=1/.test(location.search)) { history.replaceState(null, '', '/'); st.site = ''; }
   let sch = null; try { sch = sessionStorage.getItem('sch'); } catch (e) {}
   if (st.user && st.user.role === 'staff' && st.school && !st.demo && sch !== '1') return viewSchool(sch === '0');
@@ -160,7 +179,7 @@ function route() {
 
 // ---------- connexion ----------
 function viewLogin(msg = '') {
-  stopPoll(); st.view = 'login';
+  stopPoll(); st.view = 'login'; asFab(false);
   app.innerHTML = `<div class="floaty" aria-hidden="true">${['🍕', '🔥', '🍅', '🧀', '🍕', '🌿'].map((e, i) => `<span style="--x:${8 + i * 17}%;--d:${6 + (i % 3) * 2}s;--s:${0.7 + (i % 3) * 0.3};animation-delay:${-i * 1.7}s">${e}</span>`).join('')}</div><div class="enter">
     <img class="logo big" src="assets/logo.svg" alt="Pizza Mudio">
     <div class="eyebrow">${IC.flame}<span>Équipe · Clôture et hygiène</span></div>
