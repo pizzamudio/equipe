@@ -138,7 +138,7 @@ async function init() {
   if (inv) return viewInvite(inv);
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
-  Object.assign(st, { planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
+  Object.assign(st, { school: !!s.school, planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);
   if (!(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate();
@@ -146,6 +146,8 @@ async function init() {
 }
 function route() {
   if (/[?&]pick=1/.test(location.search)) { history.replaceState(null, '', '/'); st.site = ''; }
+  let sch = null; try { sch = sessionStorage.getItem('sch'); } catch (e) {}
+  if (st.user && st.user.role === 'staff' && st.school && !st.demo && sch !== '1') return viewSchool(sch === '0');
   let ok = true; try { ok = !!sessionStorage.getItem('pc'); } catch (e) {}
   if (!st.sites[st.site] || (st.user && st.user.role === 'staff' && !ok && !st.demo)) viewSites(); else viewService(); // l'employé confirme sa pizzeria à chaque ouverture
   if (st.tour) showTour();
@@ -211,6 +213,16 @@ function viewClosed(hours) {
 async function logout() { if (st.demo) return exitDemo(); stopPoll(); await api('logout', { body: {} }); st.user = null; viewLogin(); }
 
 // ---------- choix de la pizzeria ----------
+// jour d'école au planning : on vérifie si la personne est quand même en entreprise
+function viewSchool(no) {
+  stopPoll(); st.view = 'school';
+  app.innerHTML = `<div class="enter">${head()}<div style="font-size:56px;text-align:center;margin-top:10px">${no ? '📚' : '🎒'}</div>
+    <h1 style="text-align:center">${no ? 'Bonne journée à <em>l\'école</em> !' : 'Tu n\'as pas <em>école</em> ?'}</h1>
+    <p class="mut" style="text-align:center">${no ? 'Tu n\'as rien à faire dans l\'appli aujourd\'hui.' : 'Ton planning indique que tu es à l\'école. Tu es bien en entreprise aujourd\'hui ?'}</p>
+    <div class="stack" style="margin-top:22px">${no ? '<button class="btn" id="sy">Finalement, je suis en entreprise</button>' : '<button class="btn ok" id="sy">Oui, je suis en entreprise</button><button class="btn ghost" id="sn">Non, je suis à l\'école</button>'}</div></div>`;
+  $('#sy').onclick = () => { try { sessionStorage.setItem('sch', '1'); } catch (e) {} viewSites(); };
+  const n = $('#sn'); if (n) n.onclick = () => { try { sessionStorage.setItem('sch', '0'); } catch (e) {} viewSchool(true); };
+}
 function viewSites() {
   stopPoll(); st.view = 'sites';
   const hr = new Date().getHours();
@@ -837,7 +849,7 @@ window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { st.hiddenAt = Date.now(); return; }
-  if (st.user && st.user.role === 'staff' && !st.demo && st.hiddenAt && Date.now() - st.hiddenAt > 4 * 3600 * 1000 && !busy && st.view !== 'login') { try { sessionStorage.removeItem('pc'); } catch (e) {} st.hiddenAt = 0; return viewSites(); } // retour après une longue pause : on redemande la pizzeria
+  if (st.user && st.user.role === 'staff' && !st.demo && st.hiddenAt && Date.now() - st.hiddenAt > 4 * 3600 * 1000 && !busy && st.view !== 'login') { try { sessionStorage.removeItem('pc'); sessionStorage.removeItem('sch'); } catch (e) {} st.hiddenAt = 0; return route(); } // retour après une longue pause : on redemande la pizzeria
   if (st.view === 'service' && !busy) viewService(true);
 });
 window.addEventListener('focus', () => { if (st.view === 'service' && !busy) viewService(true); });
