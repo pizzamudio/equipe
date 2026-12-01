@@ -144,3 +144,8 @@ body.demo{padding-top:46px}
 .wide h1,.wide .eyebrow{justify-content:center;text-align:center}
 .wide #app{padding-top:max(calc(env(safe-area-inset-top,0px) + 14px),34px)}
 details>summary::-webkit-details-marker{display:none}
+.thumbs.big img{height:auto;max-height:60vh;width:100%;object-fit:contain}
+details.fold{padding:0;margin-bottom:12px}
+details.fold>summary{cursor:pointer;list-style:none;padding:14px 16px;display:flex;align-items:center;gap:8px;font-weight:800;text-transform:uppercase;font-size:12px;letter-spacing:1.3px;color:var(--cream)}
+details.fold>summary .mut{font-size:12px;text-transform:none;letter-spacing:0;font-weight:600}
+details.fold>.card{border:0;border-top:1px solid var(--bd);border-radius:0 0 var(--r) var(--r);background:transparent;margin:0}

@@ -348,6 +348,9 @@ function ensure_check_photos(): void {
 function ensure_ai_cols(): void {
   static $d = false; if ($d) return; $d = true;
   if (!setting('checks_ai_col')) { try { db()->exec('ALTER TABLE checks ADD COLUMN ai_note VARCHAR(220) NULL'); } catch (Throwable $e) {} set_setting('checks_ai_col', '1'); }
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY'; $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS photo_rv(id $ai, service_id INT, task_id INT, task_title VARCHAR(200), site VARCHAR(10), svc VARCHAR(10), day VARCHAR(10), user_id INT, user_name VARCHAR(100), photo TEXT NULL, ai_note VARCHAR(220) NULL, asked_to INT NULL, status VARCHAR(8) DEFAULT 'pending', why VARCHAR(200) NULL, by_name VARCHAR(100) NULL, decided_at VARCHAR(19) NULL, created_at VARCHAR(19))$tail");
   if (!setting('checks_rv_col')) { foreach (['rv VARCHAR(8) NULL', 'rv_by VARCHAR(100) NULL', 'rv_at VARCHAR(19) NULL'] as $c) { try { db()->exec('ALTER TABLE checks ADD COLUMN ' . $c); } catch (Throwable $e) {} } set_setting('checks_rv_col', '1'); }
 }
 // choisit un modèle Gemini rapide encore disponible (la liste des modèles change souvent chez Google)

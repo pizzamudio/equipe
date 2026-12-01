@@ -96,6 +96,7 @@ foreach (glob(DATA_DIR . '/photos/*/*.jpg') ?: [] as $f) if (filemtime($f) < $li
 if ($n) {
   $old = date('Y-m-d H:i:s', $limit);
   q('UPDATE checks SET photo=NULL WHERE done_at<?', [$old]); q('UPDATE temps SET photo=NULL WHERE created_at<?', [$old]);
+  try { ensure_ai_cols(); q('UPDATE photo_rv SET photo=NULL WHERE created_at<?', [$old]); } catch (Throwable $e) {}
   try { ensure_recep(); q('UPDATE receptions SET photo=NULL WHERE created_at<?', [$old]); } catch (Throwable $e) {}
   try { ensure_reports(); q('UPDATE reports SET photo=NULL WHERE created_at<?', [$old]); } catch (Throwable $e) {}
   try { ensure_oil(); q('UPDATE oil_log SET photo=NULL WHERE created_at<?', [$old]); } catch (Throwable $e) {}

@@ -121,7 +121,7 @@ async function refreshPending() { const p = await api('pending'); if (p.ok) { pe
 function route() {
   const h = location.hash;
   if (h.startsWith('#rapport-')) { tab = 'rapports'; shell(() => reportDetail(+h.slice(9))); }
-  else { if (h === '#verif') tab = 'verif'; else if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
+  else { if (h.startsWith('#verif')) { tab = 'verif'; VF = +h.slice(7) || 0; } else if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
   const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
@@ -416,22 +416,48 @@ async function corvees(edit) {
 }
 
 // ---------- photos à vérifier ----------
+let VF = 0; // demande ouverte depuis la notification
+const imgs = (p) => (p || '').split(',').filter(Boolean).map((f) => `<img src="api.php?a=photo&f=${encodeURIComponent(f)}" alt="Photo" loading="lazy">`).join('');
 async function verif() {
   const j = await api('verif_list');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   refreshPending();
-  if (!j.items.length) { V().innerHTML = '<div class="banner">✅ Aucune photo en attente. Les employés peuvent t\'en envoyer quand l\'IA doute d\'une photo.</div>'; return; }
-  V().innerHTML = `<p class="mut" style="margin:0 0 10px">L'employé n'est pas bloqué : la tâche est déjà cochée. Si tu refuses, elle redevient à faire et il est prévenu.</p><div class="stack">${j.items.map((x) => `<div class="card stack" style="padding:14px" data-v="${x.id}">
-    <div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${esc(x.task_title)}</b><span class="tag y">${esc(x.user_name.split(' ')[0])}</span></div>
-    <small class="mut">${esc(SITES[x.site]?.name || x.site)} · service du ${x.svc === 'midi' ? 'midi' : 'soir'} · ${esc(hm(x.done_at))}${x.closed_at ? ' · service clôturé' : ''}</small>
+  const card = (x, big) => `<div class="card stack" style="padding:14px;${big ? 'border:2px solid var(--or)' : ''}" data-v="${x.id}">
+    <div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow" style="${big ? 'font-size:19px' : ''}">${esc(x.task_title)}</b><span class="tag y">${esc((x.user_name || '').split(' ')[0])}</span></div>
+    <small class="mut">${esc(SITES[x.site]?.name || x.site)} · service du ${x.svc === 'midi' ? 'midi' : 'soir'} · ${esc(hm(x.created_at))}${x.asked_name && ROLE === 'admin' ? ' · demandé à ' + esc(x.asked_name.split(' ')[0]) : ''}</small>
     ${x.ai_note ? `<div class="banner" style="border-color:var(--gold)">🤖 ${esc(x.ai_note)}</div>` : ''}
-    <div class="thumbs">${(x.photo || '').split(',').filter(Boolean).map((f) => `<img src="api.php?a=photo&f=${encodeURIComponent(f)}" alt="Photo" loading="lazy">`).join('')}</div>
-    <div class="row" style="gap:8px"><button class="btn ok grow" data-ok="${x.id}">✅ Valider</button><button class="btn ghost grow" data-no="${x.id}" style="border-color:var(--bad);color:var(--bad)">❌ Refuser</button></div></div>`).join('')}</div>`;
+    <div class="thumbs ${big ? 'big' : ''}">${imgs(x.photo)}</div>
+    <input data-why="${x.id}" placeholder="Raison du refus (l'employé la verra)">
+    <div class="row" style="gap:8px"><button class="btn ok grow" data-ok="${x.id}">✅ Accepter</button><button class="btn ghost grow" data-no="${x.id}" style="border-color:var(--bad);color:var(--bad)">❌ Refuser</button></div></div>`;
+  const focus = VF ? j.items.find((x) => x.id == VF) : null;
+  const rest = j.items.filter((x) => !focus || x.id != focus.id);
+  let h = '';
+  if (VF && !focus) h += '<div class="banner">Cette photo a déjà été traitée (ou n\'est pas pour toi).</div>';
+  if (focus) h += `<p class="mut" style="margin:0 0 8px">Photo qu'on te demande de vérifier :</p>${card(focus, true)}`;
+  if (rest.length) h += `<h2>${focus ? 'Autres photos en attente' : 'En attente'}</h2><div class="stack">${rest.map((x) => card(x)).join('')}</div>`;
+  if (!j.items.length) h += '<div class="banner">✅ Aucune photo en attente. L\'employé choisit qui doit vérifier quand l\'IA doute d\'une photo.</div>';
+  if (!focus) h = `<p class="mut" style="margin:0 0 10px">L'employé n'est pas bloqué : la tâche est déjà cochée. Si tu refuses, elle redevient à faire et il est prévenu avec ta raison.</p>` + h;
+  h += ROLE === 'admin' ? '<h2>Historique</h2><div id="vh" class="stack"><span class="mut">Chargement…</span></div>' : '';
+  V().innerHTML = h;
   V().querySelectorAll('.thumbs img').forEach((im) => im.onclick = () => lightbox(im.src));
-  V().querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { b.disabled = true; await api('verif_decide', { body: { id: +b.dataset.ok, ok: 1 } }); verif(); });
-  V().querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { const why = prompt('Pourquoi ? (court, l\'employé le verra)', 'Photo pas assez claire, reprends-la.'); if (why === null) return; b.disabled = true; await api('verif_decide', { body: { id: +b.dataset.no, ok: 0, why } }); verif(); });
+  const done = async (id, body, b) => { b.disabled = true; const r = await api('verif_decide', { body: Object.assign({ id }, body) }); if (!r.ok) alert(r.error); VF = 0; history.replaceState(null, '', location.pathname); verif(); };
+  V().querySelectorAll('[data-ok]').forEach((b) => b.onclick = () => done(+b.dataset.ok, { ok: 1 }, b));
+  V().querySelectorAll('[data-no]').forEach((b) => b.onclick = () => done(+b.dataset.no, { ok: 0, why: (V().querySelector(`[data-why="${b.dataset.no}"]`) || {}).value || '' }, b));
+  if (ROLE === 'admin') verifHistory();
 }
-
+async function verifHistory() {
+  const j = await api('verif_history'); const box = $('#vh'); if (!box) return;
+  if (!j.ok) { box.innerHTML = `<span class="err">${esc(j.error)}</span>`; return; }
+  if (!j.items.length) { box.innerHTML = '<div class="banner">Aucune décision pour le moment.</div>'; return; }
+  const aft = (x) => { const c = x.after; if (x.status === 'ok') return ''; if (!c) return '<div class="mut">↻ Pas encore refait.</div>';
+    const st = c.rv === 'pending' ? '⏳ nouvelle photo en attente de vérification' : c.rv === 'ok' ? '✅ nouvelle photo acceptée' : c.rv === 'no' ? '❌ nouvelle photo refusée' : '✔️ refait, photo passée sans doute (IA)';
+    return `<div><small class="mut">Après (${esc(hm(c.done_at))}) · ${st}</small><div class="thumbs">${imgs(c.photo)}</div></div>`; };
+  box.innerHTML = j.items.map((x) => `<div class="card stack" style="padding:12px 14px"><div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${esc(x.task_title)}</b><span class="tag" style="background:${x.status === 'ok' ? 'var(--ok)' : 'var(--bad)'};color:#fff">${x.status === 'ok' ? '✅ Acceptée' : '❌ Refusée'}</span></div>
+    <small class="mut">${esc(fdate((x.decided_at || x.created_at).slice(0, 10)))} ${esc(hm(x.decided_at || x.created_at))} · ${esc(SITES[x.site]?.name || x.site)} · ${esc((x.user_name || '').split(' ')[0])} · par ${esc((x.by_name || '').split(' ')[0])}</small>
+    ${x.why ? `<div>💬 ${esc(x.why)}</div>` : ''}
+    <div><small class="mut">${x.status === 'ok' ? 'Photo' : 'Avant (photo refusée)'}</small><div class="thumbs">${x.photo ? imgs(x.photo) : '<span class="mut">photo supprimée (plus de 40 jours)</span>'}</div></div>${aft(x)}</div>`).join('');
+  box.querySelectorAll('.thumbs img').forEach((im) => im.onclick = () => lightbox(im.src));
+}
 // ---------- tour de contrôle ----------
 async function tour() {
   const j = await api('control');
@@ -607,8 +633,18 @@ async function reglages() {
     $('#er').style.color = r.ok ? 'var(--ok)' : ''; $('#er').textContent = r.ok ? 'Enregistré ✓' : r.error;
   };
   bindPush();
+  foldSections(V());
 }
 
+// replie chaque section « titre + carte » : on touche le titre pour dérouler
+function foldSections(root) {
+  [...root.querySelectorAll(':scope > h2')].forEach((h) => {
+    const box = h.nextElementSibling; if (!box || !box.classList.contains('card')) return;
+    const d = document.createElement('details'); d.className = 'card fold';
+    const sm = document.createElement('summary'); sm.innerHTML = `<span class="grow">${h.innerHTML}</span><span class="mut">Touche pour afficher ▾</span>`;
+    h.replaceWith(d); d.append(sm, box);
+  });
+}
 function pushHtml() {
   const ios = /iphone|ipad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `<h2>Notifications sur ce téléphone</h2><div class="card stack"><p style="margin:0" class="mut" id="pst">${ROLE === 'manager' ? 'Reçois une notification à chaque fin de service.' : 'Reçois une notification à chaque fin de service et pour les alertes.'}</p>

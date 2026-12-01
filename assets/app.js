@@ -380,12 +380,15 @@ async function photoCheck(f, floor) {
     return null;
   } catch (e) { return null; } // en cas de doute on accepte la photo
 }
-function photoWarn(b) { // 'retake' | 'ask' (demander au gérant de vérifier : l'employé n'est pas bloqué)
+function photoWarn(b) { // { a: 'retake' } ou { a: 'ask', to: id du vérificateur } : l'employé n'est jamais bloqué
   return new Promise((res) => {
+    const rv = (D && D.reviewers) || [];
     const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:24px';
-    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">${b.ico}</div><h2 style="margin:0">${esc(b.t)}</h2><p class="mut" style="margin:0">${esc(b.m)}</p><button class="btn" id="pwr">${IC.cam} Reprendre la photo</button><button class="btn ghost" id="pwk">📨 Demander à Jérôme ou Emmanuel de vérifier</button><small class="mut">Tu peux continuer : ils reçoivent la photo tout de suite.</small></div>`;
+    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">${b.ico}</div><h2 style="margin:0">${esc(b.t)}</h2><p class="mut" style="margin:0">${esc(b.m)}</p><button class="btn" id="pwr">${IC.cam} Reprendre la photo</button>
+      ${rv.length ? `<div class="mut" style="font-size:13px;margin-top:4px">Ou demande à quelqu'un de la vérifier (tu peux continuer, il la reçoit tout de suite) :</div>${rv.map((r) => `<button class="btn ghost" data-rv="${r.id}">📨 Demander à ${esc(r.name)}</button>`).join('')}` : ''}</div>`;
     document.body.appendChild(o);
-    $('#pwr').onclick = () => { o.remove(); res('retake'); }; $('#pwk').onclick = () => { o.remove(); res('ask'); };
+    $('#pwr').onclick = () => { o.remove(); res({ a: 'retake' }); };
+    o.querySelectorAll('[data-rv]').forEach((x) => x.onclick = () => { o.remove(); res({ a: 'ask', to: +x.dataset.rv }); });
   });
 }
 async function tap(i) {
@@ -394,7 +397,7 @@ async function tap(i) {
   if (!t.done && D.assign && t.assignee && !t.mine_task && !(await askHelp(t.assignee))) return;
   if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); return; }
   if (!t.photo_req) return send({ task_id: t.id, done: 1 });
-  const need = Math.max(1, t.photos_needed || 1), got = [], notes = []; let askrv = false;
+  const need = Math.max(1, t.photos_needed || 1), got = [], notes = []; let askrv = 0;
   const snap = () => {
     document.querySelectorAll('input.snapin').forEach((x) => x.remove());
     const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.className = 'snapin'; f.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0;width:1px;height:1px';
@@ -402,12 +405,12 @@ async function tap(i) {
     const got1 = async () => {
       if (!f.files || !f.files[0] || f.dataset.used) return; f.dataset.used = '1';
       const file = f.files[0], bad = await photoCheck(file, /sol|serpill|balai|lave|mop|carrel/i.test(t.title || ''));
-      let why = null;
-      if (bad) { if ((await photoWarn(bad)) === 'retake') { f.remove(); return snap(); } why = bad.t; } // « Reprendre » : on relance l'appareil photo
-      if (!why) { const ai = await photoAI(file, t); if (ai && ai.v === false) { if ((await photoWarn({ ico: '🤖', t: 'Cette photo ne semble pas bonne', m: ai.why || 'Elle ne montre pas ce qu\'il faut pour cette tâche.' })) === 'retake') { f.remove(); return snap(); } why = 'IA : ' + (ai.why || 'photo douteuse'); } }
-      if (why) { notes.push(why); askrv = true; }
+      let why = null, to = 0;
+      if (bad) { const r = await photoWarn(bad); if (r.a === 'retake') { f.remove(); return snap(); } why = bad.t; to = r.to; } // « Reprendre » : on relance l'appareil photo
+      if (!why) { const ai = await photoAI(file, t); if (ai && ai.v === false) { const r = await photoWarn({ ico: '🤖', t: 'Cette photo ne semble pas bonne', m: ai.why || 'Elle ne montre pas ce qu\'il faut pour cette tâche.' }); if (r.a === 'retake') { f.remove(); return snap(); } why = 'IA : ' + (ai.why || 'photo douteuse'); to = r.to; } }
+      if (why) { notes.push(why); askrv = to; }
       got.push(file); f.remove();
-      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send(Object.assign({ task_id: t.id, done: 1 }, notes.length ? { ai_note: notes.join(' | ').slice(0, 200) } : {}, askrv ? { ask_review: '1' } : {}), got); } else ask();
+      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send(Object.assign({ task_id: t.id, done: 1 }, notes.length ? { ai_note: notes.join(' | ').slice(0, 200) } : {}, askrv ? { ask_review: String(askrv) } : {}), got); } else ask();
     };
     f.addEventListener('change', got1); f.addEventListener('input', got1);
     f.click();
