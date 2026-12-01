@@ -92,7 +92,7 @@ document.addEventListener('click', (e) => {
   o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0;text-align:center">Tu es à quelle pizzeria ?</h2>${Object.entries(st.sites).map(([k, x]) => `<button class="site" data-k="${esc(k)}" style="${k === st.site ? 'outline:2px solid var(--or)' : ''}"><b>${esc(x.name)}</b><span>${esc(x.place)}${k === st.site ? ' · ici' : ''}</span></button>`).join('')}<button class="btn ghost" id="swx">Annuler</button></div>`;
   document.body.appendChild(o);
   o.onclick = (ev) => { if (ev.target === o || ev.target.id === 'swx') o.remove(); };
-  o.querySelectorAll('.site').forEach((x) => x.onclick = () => { o.remove(); if (x.dataset.k === st.site) return; st.site = x.dataset.k; localStorage.setItem('site', st.site); st.svcShown = ''; viewService(); });
+  o.querySelectorAll('.site').forEach((x) => x.onclick = () => { o.remove(); if (x.dataset.k === st.site) return; st.site = x.dataset.k; localStorage.setItem('site', st.site); try { sessionStorage.setItem('pc', '1'); } catch (e) {} st.svcShown = ''; viewService(); });
 });
 function lastWordOrange(t) { const w = t.split(' '); const l = w.pop(); return (w.length ? esc(w.join(' ')) + ' ' : '') + `<em>${esc(l)}</em>`; }
 
@@ -146,7 +146,8 @@ async function init() {
 }
 function route() {
   if (/[?&]pick=1/.test(location.search)) { history.replaceState(null, '', '/'); st.site = ''; }
-  if (!st.sites[st.site]) viewSites(); else viewService();
+  let ok = true; try { ok = !!sessionStorage.getItem('pc'); } catch (e) {}
+  if (!st.sites[st.site] || (st.user && st.user.role === 'staff' && !ok && !st.demo)) viewSites(); else viewService(); // l'employé confirme sa pizzeria à chaque ouverture
   if (st.tour) showTour();
 }
 
@@ -215,12 +216,13 @@ function viewSites() {
   const hr = new Date().getHours();
   app.innerHTML = `<div class="enter">${head()}<div class="eyebrow">${IC.flame}<span>Bonjour ${esc(st.user.name)}</span></div>
     <h1>Où es-tu ce <em>${hr < 16 ? 'midi' : 'soir'} ?</em></h1>
-    <div class="stack" style="margin-top:22px">${Object.entries(st.sites).map(([k, s]) => `<button class="site" data-k="${esc(k)}"><b>${esc(s.name)}</b><span>${esc(s.place)}${st.planned === k ? ' · 📅 prévu au planning' : ''}</span></button>`).join('')}</div>
+    <p class="mut" style="margin:6px 2px 0">Confirme ta pizzeria pour commencer.</p>
+    <div class="stack" style="margin-top:22px">${Object.entries(st.sites).map(([k, s]) => `<button class="site" data-k="${esc(k)}" style="${st.site === k ? 'outline:2px solid var(--or)' : ''}"><b>${esc(s.name)}</b><span>${esc(s.place)}${st.site === k ? ' · ✓ ton dernier choix' : ''}${st.planned === k ? ' · 📅 prévu au planning' : ''}</span></button>`).join('')}</div>
     <p class="mut" style="font-size:13px">Tu pourras changer de pizzeria à tout moment.</p>
     ${st.user.role === 'admin' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Ouvrir la gestion</a>' : st.user.role === 'manager' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Vérifier les fins de service</a>' : ''}
     <div class="spacer"></div><button class="btn ghost small" id="td">🧪 Mode essai : je teste l'appli</button><button class="btn ghost small" id="tr">Revoir le tutoriel</button><button class="btn ghost small" id="lo">Me déconnecter</button></div>`;
   $('#tr').onclick = () => showTour(true); $('#td').onclick = startDemo;
-  app.querySelectorAll('.site').forEach((b) => b.onclick = () => { st.site = b.dataset.k; localStorage.setItem('site', st.site); viewService(); });
+  app.querySelectorAll('.site').forEach((b) => b.onclick = () => { st.site = b.dataset.k; localStorage.setItem('site', st.site); try { sessionStorage.setItem('pc', '1'); } catch (e) {} viewService(); });
   $('#lo').onclick = logout;
 }
 
@@ -833,7 +835,11 @@ function exitDemo() {
 }
 window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-document.addEventListener('visibilitychange', () => { if (!document.hidden && st.view === 'service' && !busy) viewService(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { st.hiddenAt = Date.now(); return; }
+  if (st.user && st.user.role === 'staff' && !st.demo && st.hiddenAt && Date.now() - st.hiddenAt > 30 * 60 * 1000 && !busy && st.view !== 'login') { try { sessionStorage.removeItem('pc'); } catch (e) {} st.hiddenAt = 0; return viewSites(); } // retour après une longue pause : on redemande la pizzeria
+  if (st.view === 'service' && !busy) viewService(true);
+});
 window.addEventListener('focus', () => { if (st.view === 'service' && !busy) viewService(true); });
 window.addEventListener('pageshow', () => { if (st.view === 'service' && !busy) viewService(true); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st.user && !st.demo) api('state'); });
