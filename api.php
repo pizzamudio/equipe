@@ -948,6 +948,13 @@ switch ($a) {
     }
     jout(['ok' => true]);
   }
+  case 'backup_full': { // télécharge une sauvegarde complète (zip) : base + fichiers + photos + réglages
+    need_admin();
+    try { $zf = build_backup(); } catch (Throwable $e) { fail('Sauvegarde impossible : ' . $e->getMessage()); }
+    $nm = 'sauvegarde-pizza-mudio-' . date('Y-m-d-His') . '.zip';
+    header('Content-Type: application/zip'); header('Content-Disposition: attachment; filename="' . $nm . '"'); header('Content-Length: ' . filesize($zf)); header('Cache-Control: no-store');
+    readfile($zf); @unlink($zf); exit;
+  }
   case 'update_run': need_admin(); jout(run_update());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
     need_mgr(); ensure_assign(); ensure_planning(); ensure_reports(); ensure_recep(); global $SITES;

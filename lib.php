@@ -671,3 +671,53 @@ function ensure_security(): void {
 function log_login(string $email, bool $ok, string $note = ''): void {
   try { ensure_security(); q('INSERT INTO login_log(email,ip,ok,note,ua,at) VALUES(?,?,?,?,?,?)', [mb_substr($email, 0, 190), $_SERVER['REMOTE_ADDR'] ?? '', $ok ? 1 : 0, $note ?: null, mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 160), now()]); } catch (Throwable $e) {}
 }
+
+// ---------- sauvegarde complète (gérant uniquement) : base de données + fichiers de l'appli + photos + réglages ----------
+function build_backup(): string {
+  @set_time_limit(300); @ini_set('memory_limit', '512M');
+  if (!class_exists('ZipArchive')) throw new RuntimeException('ZipArchive indisponible sur ce serveur.');
+  $pdo = db(); $sqlite = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $tmp = tempnam(sys_get_temp_dir(), 'bk'); $sqlf = $tmp . '.sql'; $fh = fopen($sqlf, 'w');
+  fwrite($fh, "-- Sauvegarde Pizza Mudio du " . date('Y-m-d H:i:s') . "\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
+  $tables = $sqlite ? array_column($pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_ASSOC), 'name') : array_map(fn($r) => array_values($r)[0], $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_ASSOC));
+  foreach ($tables as $t) {
+    $q = '`' . str_replace('`', '', $t) . '`';
+    $create = $sqlite ? $pdo->query("SELECT sql FROM sqlite_master WHERE name=" . $pdo->quote($t))->fetchColumn() : (array_values($pdo->query("SHOW CREATE TABLE $q")->fetch(PDO::FETCH_ASSOC))[1] ?? '');
+    fwrite($fh, "DROP TABLE IF EXISTS $q;\n" . $create . ";\n");
+    $st = $pdo->query("SELECT * FROM $q"); $batch = [];
+    $flush = function () use (&$batch, $fh, $q) { if ($batch) { fwrite($fh, "INSERT INTO $q VALUES\n" . implode(",\n", $batch) . ";\n"); $batch = []; } };
+    while ($r = $st->fetch(PDO::FETCH_NUM)) {
+      $batch[] = '(' . implode(',', array_map(fn($v) => $v === null ? 'NULL' : $pdo->quote((string)$v), $r)) . ')';
+      if (count($batch) >= 200) $flush();
+    }
+    $flush(); fwrite($fh, "\n");
+  }
+  fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n"); fclose($fh);
+  $zf = $tmp . '.zip'; $z = new ZipArchive();
+  if ($z->open($zf, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) throw new RuntimeException('Impossible de créer le fichier de sauvegarde.');
+  $z->addFile($sqlf, 'base-de-donnees.sql');
+  $readme = "SAUVEGARDE COMPLÈTE PIZZA MUDIO — " . date('d/m/Y H:i') . "\n\n"
+    . "CONTENU\n- base-de-donnees.sql : toute la base (employés, tâches, services, relevés, alertes, réglages…)\n- site/ : tous les fichiers de l'application (dont data/photos et data/config.local.php)\n\n"
+    . "⚠ CE FICHIER CONTIENT DES SECRETS (mot de passe de la base, clés, mot de passe e-mail). Garde-le privé, ne l'envoie à personne.\n\n"
+    . "POUR HÉBERGER AILLEURS (PHP 8 + MySQL, extensions pdo_mysql, gd, zip, curl)\n"
+    . "1. Crée une base MySQL vide chez le nouvel hébergeur, puis importe base-de-donnees.sql (phpMyAdmin > Importer).\n"
+    . "2. Envoie tout le contenu du dossier site/ à la racine du nouveau site (FTP).\n"
+    . "3. Ouvre data/config.local.php et mets les nouveaux accès de base de données (DB_DSN, DB_USER, DB_PASS) et la nouvelle adresse (BASE_URL).\n"
+    . "4. Donne les droits d'écriture au dossier data/ (755 ou 775).\n"
+    . "5. Remets une tâche planifiée (cron-job.org) qui appelle toutes les 5 minutes : BASE_URL/cron.php?key=VOTRE_CRON_KEY (la clé est dans data/config.local.php).\n"
+    . "6. Mets le nom de domaine en HTTPS. Si l'adresse change, les employés devront se reconnecter et réactiver les notifications.\n";
+  $z->addFromString('LISEZ-MOI.txt', $readme);
+  $root = realpath(__DIR__); $dd = realpath(DATA_DIR) ?: '';
+  $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::LEAVES_ONLY);
+  foreach ($it as $f) {
+    if (!$f->isFile()) continue; $path = $f->getPathname(); $rel = substr($path, strlen($root) + 1);
+    if (strpos($rel, '.git' . DIRECTORY_SEPARATOR) === 0 || strpos($rel, 'data' . DIRECTORY_SEPARATOR . 'sessions') === 0 || strpos($rel, 'data' . DIRECTORY_SEPARATOR . 'backup') === 0) continue;
+    $z->addFile($path, 'site/' . str_replace(DIRECTORY_SEPARATOR, '/', $rel));
+  }
+  if ($dd && strpos($dd, $root) !== 0 && is_dir($dd)) { // dossier de données hors du site
+    $it2 = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dd, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::LEAVES_ONLY);
+    foreach ($it2 as $f) { if (!$f->isFile()) continue; $rel = substr($f->getPathname(), strlen($dd) + 1); if (strpos($rel, 'sessions') === 0 || strpos($rel, 'backup') === 0) continue; $z->addFile($f->getPathname(), 'site/data/' . str_replace(DIRECTORY_SEPARATOR, '/', $rel)); }
+  }
+  $z->close(); @unlink($sqlf); @unlink($tmp);
+  return $zf;
+}
