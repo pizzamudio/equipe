@@ -66,6 +66,89 @@ async function api0(a, o = {}) {
   return { ok: false, net: true, error: 'Pas de connexion. Réessaie.' };
 }
 // réduit les photos (1280 px, JPEG) avant l'envoi : 3 photos de téléphone brutes peuvent dépasser la limite du serveur et ne rien enregistrer
+// redresse l'éclairage : on divise par le fond (flou) pour blanchir le papier et garder l'encre
+async function enhanceCanvas(o, f) {
+  try {
+    const cw = o.width, ch = o.height, og = o.getContext('2d', { willReadFrequently: true });
+        const bw = Math.max(8, Math.round(cw / 24)), bh = Math.max(8, Math.round(ch / 24)), bc = document.createElement('canvas'); bc.width = bw; bc.height = bh;
+    const bg = bc.getContext('2d', { willReadFrequently: true }); bg.filter = 'blur(2px)'; bg.drawImage(o, 0, 0, bw, bh); const bl = document.createElement('canvas'); bl.width = cw; bl.height = ch; const blg = bl.getContext('2d', { willReadFrequently: true }); blg.imageSmoothingEnabled = true; blg.drawImage(bc, 0, 0, cw, ch);
+    const id = og.getImageData(0, 0, cw, ch), bd = blg.getImageData(0, 0, cw, ch).data, d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], b = Math.max(40, 0.299 * bd[i] + 0.587 * bd[i + 1] + 0.114 * bd[i + 2]);
+      let n = Math.min(255, v / b * 255 * 1.02); n = n > 200 ? 255 : 255 * Math.pow(n / 200, 1.6); d[i] = d[i + 1] = d[i + 2] = n;
+    }
+    og.putImageData(id, 0, 0);
+    const blob = await new Promise((res) => o.toBlob(res, 'image/jpeg', 0.85));
+    return blob ? new File([blob], 'scan.jpg', { type: 'image/jpeg', lastModified: Date.now() }) : f;
+  } catch (e) { return f; }
+}
+
+// scanner « comme l'iPhone » : caméra en direct, cadre vert autour de la feuille, photo prise toute seule quand l'image est stable
+async function scanLive() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'fallback';
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false }); } catch (e) { return 'fallback'; }
+  return new Promise((resolve) => {
+    const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:92;background:#000;display:flex;flex-direction:column;color:#fff';
+    o.innerHTML = `<div style="position:relative;flex:1;min-height:0"><video playsinline muted autoplay style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"></video><canvas style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas></div>
+      <div style="padding:14px 16px max(16px,env(safe-area-inset-bottom));text-align:center;background:#121113"><div id="slt" style="font-weight:700;margin-bottom:10px">Pose la feuille à plat et cadre-la en entier</div><div class="row" style="justify-content:center;gap:12px"><button class="btn ghost" id="slx">Annuler</button><button class="btn" id="slc">📸 Prendre maintenant</button></div></div>`;
+    document.body.appendChild(o);
+    const v = o.querySelector('video'), cv = o.querySelector('canvas'), txt = o.querySelector('#slt'); v.srcObject = stream; v.muted = true; v.play().catch(() => {});
+    const sm = document.createElement('canvas'), sg = sm.getContext('2d', { willReadFrequently: true });
+    let timer = 0, prev = null, stable = 0, done = false;
+    const finish = (r) => { if (done) return; done = true; clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); o.remove(); resolve(r); };
+    const detect = () => { // cherche la plus grande zone claire (la feuille) et ses 4 coins
+      const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return null;
+      const w = 160, h = Math.max(8, Math.round(160 * vh / vw)); sm.width = w; sm.height = h; sg.drawImage(v, 0, 0, w, h);
+      const d = sg.getImageData(0, 0, w, h).data, n = w * h, L = new Float32Array(n), hist = new Array(256).fill(0);
+      for (let i = 0; i < n; i++) { L[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; hist[Math.round(L[i])]++; }
+      let sB = 0; for (let t = 0; t < 256; t++) sB += t * hist[t]; let wB = 0, sumB = 0, best = 0, th = 128;
+      for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sumB += t * hist[t]; const mB = sumB / wB, mF = (sB - sumB) / wF, vv = wB * wF * (mB - mF) ** 2; if (vv > best) { best = vv; th = t; } }
+      const lab = new Int32Array(n); let bestC = 0, bestId = 0, id = 0; const st = [];
+      for (let s0 = 0; s0 < n; s0++) {
+        if (lab[s0] || L[s0] <= th) continue; id++; let cnt = 0; st.push(s0); lab[s0] = id;
+        while (st.length) { const p = st.pop(); cnt++; const x = p % w, y = (p / w) | 0; for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (q >= 0 && !lab[q] && L[q] > th) { lab[q] = id; st.push(q); } }
+        if (cnt > bestC) { bestC = cnt; bestId = id; }
+      }
+      if (bestC < n * 0.2 || bestC > n * 0.97) return null;
+      let tl = null, tr = null, br = null, bl = null, a1 = 1e9, a2 = -1e9, b1 = -1e9, b2 = 1e9;
+      for (let p = 0; p < n; p++) { if (lab[p] !== bestId) continue; const x = p % w, y = (p / w) | 0, sA = x + y, dA = x - y; if (sA < a1) { a1 = sA; tl = [x, y]; } if (sA > a2) { a2 = sA; br = [x, y]; } if (dA > b1) { b1 = dA; tr = [x, y]; } if (dA < b2) { b2 = dA; bl = [x, y]; } }
+      const q = [tl, tr, br, bl].map((p) => [p[0] / w, p[1] / h]);
+      const area = Math.abs((q[0][0] * q[1][1] - q[1][0] * q[0][1]) + (q[1][0] * q[2][1] - q[2][0] * q[1][1]) + (q[2][0] * q[3][1] - q[3][0] * q[2][1]) + (q[3][0] * q[0][1] - q[0][0] * q[3][1])) / 2;
+      if (area * n < bestC * 0.7 || area < 0.18) return null; // forme pas assez « rectangulaire » ou trop petite
+      return q;
+    };
+    const draw = (q, prog) => {
+      const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; cv.width = r.width * dpr; cv.height = r.height * dpr; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, r.width, r.height);
+      if (!q) return; const vw = v.videoWidth, vh = v.videoHeight, k = Math.min(r.width / vw, r.height / vh), ox = (r.width - vw * k) / 2, oy = (r.height - vh * k) / 2;
+      g.beginPath(); q.forEach((p, i) => { const X = ox + p[0] * vw * k, Y = oy + p[1] * vh * k; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath();
+      g.fillStyle = 'rgba(47,191,104,' + (0.15 + 0.25 * prog) + ')'; g.fill(); g.lineWidth = 4; g.strokeStyle = prog > 0.5 ? '#2fbf68' : '#ff6a26'; g.stroke();
+    };
+    const grab = (q) => { // image en pleine résolution, redressée sur les 4 coins puis éclaircie
+      const vw = v.videoWidth, vh = v.videoHeight, fc = document.createElement('canvas'); fc.width = vw; fc.height = vh; const fg = fc.getContext('2d', { willReadFrequently: true }); fg.drawImage(v, 0, 0, vw, vh);
+      if (!q) return fc.toBlob((b) => scanDoc(new File([b], 'p.jpg', { type: 'image/jpeg', lastModified: Date.now() })).then(finish), 'image/jpeg', 0.92);
+      const P = q.map((p) => [p[0] * vw, p[1] * vh]), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const wpx = (dist(P[0], P[1]) + dist(P[3], P[2])) / 2, hpx = (dist(P[0], P[3]) + dist(P[1], P[2])) / 2, kk = Math.min(1, 1600 / Math.max(wpx, hpx)), W = Math.max(50, Math.round(wpx * kk)), H = Math.max(50, Math.round(hpx * kk));
+      const [x0, y0] = P[0], [x1, y1] = P[1], [x2, y2] = P[2], [x3, y3] = P[3], dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3, den = dx1 * dy2 - dx2 * dy1;
+      const gg = (dx3 || dy3) && den ? (dx3 * dy2 - dx2 * dy3) / den : 0, hh = (dx3 || dy3) && den ? (dx1 * dy3 - dx3 * dy1) / den : 0;
+      const A = x1 - x0 + gg * x1, B = x3 - x0 + hh * x3, C = x0, D = y1 - y0 + gg * y1, E = y3 - y0 + hh * y3, F = y0;
+      const src = fg.getImageData(0, 0, vw, vh).data, oc = document.createElement('canvas'); oc.width = W; oc.height = H; const og = oc.getContext('2d', { willReadFrequently: true }), out = og.createImageData(W, H), od = out.data;
+      for (let j = 0; j < H; j++) { const vv = j / (H - 1); for (let i = 0; i < W; i++) { const u = i / (W - 1), z = gg * u + hh * vv + 1, sx = (A * u + B * vv + C) / z, sy = (D * u + E * vv + F) / z, ix = Math.max(0, Math.min(vw - 2, Math.floor(sx))), iy = Math.max(0, Math.min(vh - 2, Math.floor(sy))), fx = Math.min(1, Math.max(0, sx - ix)), fy = Math.min(1, Math.max(0, sy - iy)), p0 = (iy * vw + ix) * 4, p1 = p0 + 4, p2 = p0 + vw * 4, p3 = p2 + 4, o4 = (j * W + i) * 4;
+        for (let c = 0; c < 3; c++) od[o4 + c] = src[p0 + c] * (1 - fx) * (1 - fy) + src[p1 + c] * fx * (1 - fy) + src[p2 + c] * (1 - fx) * fy + src[p3 + c] * fx * fy; od[o4 + 3] = 255; } }
+      og.putImageData(out, 0, 0); finish(enhanceCanvas(oc, new File([], 'x.jpg')));
+    };
+    o.querySelector('#slx').onclick = () => finish(null);
+    o.querySelector('#slc').onclick = () => { txt.textContent = 'Scan…'; grab(prev); };
+    timer = setInterval(() => {
+      if (done) return; const q = detect();
+      if (!q) { prev = null; stable = 0; draw(null, 0); txt.textContent = 'Pose la feuille à plat et cadre-la en entier'; return; }
+      const move = prev ? Math.max(...q.map((p, i) => Math.hypot(p[0] - prev[i][0], p[1] - prev[i][1]))) : 1;
+      stable = move < 0.03 ? stable + 1 : 0; prev = q; draw(q, Math.min(1, stable / 7));
+      txt.textContent = stable >= 2 ? 'Ne bouge plus… ' + Math.min(100, Math.round(stable / 7 * 100)) + ' %' : 'Feuille détectée, garde-la bien cadrée';
+      if (stable >= 7) { txt.textContent = 'Scan…'; clearInterval(timer); grab(q); }
+    }, 170);
+  });
+}
+
 // scanner de document (bons de livraison) : recadre sur la feuille, supprime les ombres et blanchit le fond comme un vrai scanner
 async function scanDoc(f) {
   try {
@@ -86,18 +169,7 @@ async function scanDoc(f) {
     let y0 = 0, y1 = sh - 1, x0 = 0, x1 = sw - 1; while (y0 < sh - 1 && !rowOn(y0)) y0++; while (y1 > y0 && !rowOn(y1)) y1--; while (x0 < sw - 1 && !colOn(x0)) x0++; while (x1 > x0 && !colOn(x1)) x1--;
     let cx = Math.max(0, Math.floor((x0 - 1) / sw * W)), cy = Math.max(0, Math.floor((y0 - 1) / sh * H)), cw = Math.min(W - cx, Math.ceil((x1 + 2) / sw * W) - cx), ch = Math.min(H - cy, Math.ceil((y1 + 2) / sh * H) - cy);
     if (cw < W * 0.35 || ch < H * 0.35) { cx = 0; cy = 0; cw = W; ch = H; } // détection douteuse : on garde toute l'image
-    // 2) redresser l'éclairage : on divise par le fond (flou) pour blanchir le papier et garder l'encre
-    const o = document.createElement('canvas'); o.width = cw; o.height = ch; const og = o.getContext('2d', { willReadFrequently: true }); og.drawImage(c, cx, cy, cw, ch, 0, 0, cw, ch);
-    const bw = Math.max(8, Math.round(cw / 24)), bh = Math.max(8, Math.round(ch / 24)), bc = document.createElement('canvas'); bc.width = bw; bc.height = bh;
-    const bg = bc.getContext('2d', { willReadFrequently: true }); bg.filter = 'blur(2px)'; bg.drawImage(o, 0, 0, bw, bh); const bl = document.createElement('canvas'); bl.width = cw; bl.height = ch; const blg = bl.getContext('2d', { willReadFrequently: true }); blg.imageSmoothingEnabled = true; blg.drawImage(bc, 0, 0, cw, ch);
-    const id = og.getImageData(0, 0, cw, ch), bd = blg.getImageData(0, 0, cw, ch).data, d = id.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], b = Math.max(40, 0.299 * bd[i] + 0.587 * bd[i + 1] + 0.114 * bd[i + 2]);
-      let n = Math.min(255, v / b * 255 * 1.02); n = n > 200 ? 255 : 255 * Math.pow(n / 200, 1.6); d[i] = d[i + 1] = d[i + 2] = n;
-    }
-    og.putImageData(id, 0, 0);
-    const blob = await new Promise((res) => o.toBlob(res, 'image/jpeg', 0.85));
-    return blob ? new File([blob], 'scan.jpg', { type: 'image/jpeg', lastModified: Date.now() }) : f;
+    return enhanceCanvas(o, f);
   } catch (e) { return f; } // en cas de souci on garde la photo telle quelle
 }
 async function shrinkImg(f, maxPx, qual) {
@@ -655,13 +727,13 @@ async function viewRecep() {
     <h1>${'Livraison<br>'}<em>reçue</em></h1>
     <div class="card stack" id="rc" style="margin-top:18px">
       <div><label for="sup">Fournisseur</label><input id="sup" placeholder="Ex. Metro, boucherie…" autocomplete="off"></div>
-      <button type="button" class="btn ghost" id="ph">${IC.cam} Scanner le bon de livraison</button><div class="hint">Pose le bon à plat, bien éclairé, puis cadre-le avec l'appareil photo. Il est recadré et éclairci automatiquement. Pour un deuxième bon, scanne-le à la suite.</div>
+      <button type="button" class="btn ghost" id="ph">${IC.cam} Scanner le bon de livraison</button><div class="hint">Pose le bon à plat, bien éclairé, puis cadre-le : la photo se prend toute seule quand la feuille est bien encadrée. Pour un deuxième bon, scanne-le à la suite.</div>
       <div class="err" id="er"></div><button class="btn" id="sv">Enregistrer la livraison</button></div>
     <h2>Aujourd'hui</h2><div class="stack">${td.items.map((i) => `<div class="card row" style="padding:10px 14px"><div class="grow"><b>${esc(i.supplier)}</b><br><small class="mut">${esc(i.created_at.slice(11, 16))} · ${esc(i.user_name)}</small></div>${i.temp === null ? '<span class="tag g">REÇUE</span>' : `<span class="tag ${i.ok == 1 ? 'g' : 'r'}">${i.temp}°C</span>`}</div>`).join('') || '<p class="mut" style="font-size:14px">Aucune livraison enregistrée aujourd\'hui.</p>'}</div>
     <div style="height:20px"></div>${nav('recep')}</div>`;
   bindNav();
   const lab = () => { $('#ph').innerHTML = photos.length ? `${IC.cam} ${photos.length} bon${photos.length > 1 ? 's' : ''} scanné${photos.length > 1 ? 's' : ''} ✓ — scanner un autre bon` : `${IC.cam} Scanner le bon de livraison`; };
-  $('#ph').onclick = () => { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = async () => { for (const x of f.files) { if (!freshPhoto(x)) { alert(PHOTO_MSG); continue; } if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; break; } $('#ph').textContent = 'Scan en cours…'; photos.push(await scanDoc(x)); } lab(); }; f.click(); };
+  $('#ph').onclick = async () => { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; return; } const sl = await scanLive(); if (sl !== 'fallback') { if (sl) { photos.push(sl); lab(); } return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = async () => { for (const x of f.files) { if (!freshPhoto(x)) { alert(PHOTO_MSG); continue; } if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; break; } $('#ph').textContent = 'Scan en cours…'; photos.push(await scanDoc(x)); } lab(); }; f.click(); };
   $('#sv').onclick = async () => {
     const er = $('#er'); er.textContent = '';
     if (!$('#sup').value.trim()) { er.textContent = 'Indique le fournisseur.'; return; }
