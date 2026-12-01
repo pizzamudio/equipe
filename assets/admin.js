@@ -270,10 +270,12 @@ async function planning(edit) {
   j.shifts.forEach((x) => { const k = x.user_id ? 'u' + x.user_id : 'n' + x.name; if (!names.has(k)) names.set(k, x.name); });
   const list = [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], 'fr'));
   if (PW && !names.has(PW)) PW = '';
+  const fn = (n) => n.split(' ')[0], dupf = new Set(list.map(([, n]) => fn(n)).filter((f, i, a) => a.indexOf(f) !== i));
+  const lbl = (n) => dupf.has(fn(n)) ? fn(n) + ' ' + (n.split(' ')[1] || '').slice(0, 1).toUpperCase() + '.' : fn(n);
   V().innerHTML = `<p class="mut" style="font-size:13px;margin:0 0 8px">Planning fixe, du lundi au samedi : il s'applique toutes les semaines. Touche un horaire pour le modifier ou le supprimer. La personne concernée reçoit une notification à chaque changement.</p>
-    <div><label>Voir le planning de</label><select id="pw"><option value="">Tout le monde</option>${list.map(([k, n]) => `<option value="${esc(k)}" ${PW === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
-    <div class="stack" style="margin-top:12px">${planCards(j, { edit: true, who: PW })}</div>${form}`;
-  $('#pw').onchange = () => { PW = $('#pw').value; planning(); };
+    <div><label>Choisis un employé</label><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${list.map(([k, n]) => `<button type="button" class="btn small ${PW === k ? '' : 'ghost'}" data-pw="${esc(k)}">${esc(lbl(n))}</button>`).join('')}</div></div>
+    <div class="stack" style="margin-top:12px">${PW ? planCards(j, { edit: true, who: PW }) : '<div class="banner">Touche le prénom d\'un employé pour voir et modifier son planning.</div>'}</div>${form}`;
+  V().querySelectorAll('[data-pw]').forEach((b) => b.onclick = () => { PW = PW === b.dataset.pw ? '' : b.dataset.pw; planning(); });
   V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { planning(j.shifts.find((x) => +x.id === +b.dataset.ed)); setTimeout(() => $('#sf2').scrollIntoView({ behavior: 'smooth' }), 50); });
   $('#su').onchange = () => { $('#snw').style.display = $('#su').value === 'x' ? '' : 'none'; };
   const who = () => { const u = $('#su').value; return { user_id: u && u !== 'x' ? +u : 0, name: u === 'x' ? $('#sn').value : '' }; };
