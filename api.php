@@ -925,6 +925,11 @@ switch ($a) {
     $e = ''; $ok = send_mail(OWNER_MAIL, 'Test e-mail Pizza Mudio', "Si tu lis ceci, l'envoi d'e-mails fonctionne ✓", $e);
     if (!$ok) { set_setting('smtp_pass', ''); fail('Échec : ' . $e); }
     jout(['ok' => true]);
+  case 'user_photos': { // photos déjà envoyées aujourd'hui par un employé (gérant et responsables)
+    need_mgr(); $uid = (int)($_GET['id'] ?? 0);
+    $rs = rows('SELECT c.task_title,c.photo,c.done_at,v.site,v.svc FROM checks c JOIN services v ON v.id=c.service_id WHERE v.day=? AND c.user_id=? AND c.photo IS NOT NULL AND c.photo<>\'\' ORDER BY c.done_at', [today(), $uid]);
+    jout(['ok' => true, 'items' => array_map(fn($r) => ['title' => $r['task_title'], 'at' => substr((string)$r['done_at'], 11, 5), 'site' => strtoupper($r['site']), 'photos' => array_values(array_filter(explode(',', (string)$r['photo'])))], $rs)]);
+  }
   case 'presence_kick': { // le gérant / un responsable déconnecte quelqu'un du service en cours : ses tâches sont redistribuées
     need_mgr(); ensure_assign(); $uid = (int)($in['id'] ?? 0); $svc = current_svc(); global $SITES;
     $ur = row("SELECT name FROM users WHERE id=? AND role='staff'", [$uid]); if (!$ur) fail('Employé introuvable.');

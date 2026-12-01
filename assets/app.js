@@ -346,7 +346,7 @@ function renderService() {
       if (!b.here) return `<div style="margin-top:8px;opacity:.6">🔴 <b>${esc(b.name.split(' ')[0])}</b> <small class="mut">pas connecté${b.plan ? ' (prévu ' + esc(b.pk) + ' à ' + esc(b.plan) + ')' : ''}</small></div>`;
       return `<details style="margin-top:8px"><summary style="cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none"><span ${adm && b.uid ? `data-as="${b.uid}" title="Voir comme ${esc(b.name.split(' ')[0])}"` : ''}>${fini ? '✅' : '🟢'} <b>${esc(b.name.split(' ')[0])}</b>${adm ? ' 👁️' : ''}</span>${site}${b.wrong ? '<small>⚠️ prévu à ' + esc(b.pk) + '</small>' : ''}${b.off ? '<small style="color:var(--bad)">⚠️ ' + (b.sc ? 'école au planning' : 'pas prévu') + '</small>' : ''}<span style="margin-left:auto;font-weight:700;color:${fini ? 'var(--ok)' : 'inherit'}">${fini ? '✓ Fini' : tot ? nd + '/' + tot : '–'}</span></summary>
         ${tot ? `<div class="bar" style="margin:6px 0 4px;height:6px"><i style="width:${Math.round(nd / tot * 100)}%"></i></div>` : ''}
-        <div style="margin:6px 0 2px;font-size:13px;line-height:1.55">${(b.dn || []).map((x) => `<div style="color:var(--ok)">✓ ${esc(x)}</div>`).join('')}${b.left.map((x) => `<div style="color:var(--or)">• ${esc(x)}</div>`).join('')}${tot ? '' : '<span class="mut">Rien à faire pour l\'instant</span>'}<small class="mut">Connecté depuis ${esc(b.at)}</small></div>${b.uid ? `<button class="btn small ghost" data-kick="${b.uid}" data-kn="${esc(b.name.split(' ')[0])}" style="margin-top:8px">⏏ Déconnecter ${esc(b.name.split(' ')[0])}</button>` : ''}</details>`;
+        <div style="margin:6px 0 2px;font-size:13px;line-height:1.55">${(b.dn || []).map((x) => `<div style="color:var(--ok)">✓ ${esc(x)}</div>`).join('')}${b.left.map((x) => `<div style="color:var(--or)">• ${esc(x)}</div>`).join('')}${tot ? '' : '<span class="mut">Rien à faire pour l\'instant</span>'}<small class="mut">Connecté depuis ${esc(b.at)}</small></div>${b.uid ? `<button class="btn small ghost" data-ph="${b.uid}" data-kn="${esc(b.name.split(' ')[0])}" style="margin-top:8px;margin-right:6px">📷 Voir ses photos</button>` : ''}${b.uid ? `<button class="btn small ghost" data-kick="${b.uid}" data-kn="${esc(b.name.split(' ')[0])}" style="margin-top:8px">⏏ Déconnecter ${esc(b.name.split(' ')[0])}</button>` : ''}</details>`;
     }).join('') : '<br><small class="mut">Personne de connecté pour l\'instant.</small>'}</${calm ? 'details' : 'div'}>` : ''}
     ${(D.notices || []).map((n) => `<div class="banner" style="border-color:${n.read ? 'var(--bd)' : 'var(--gold)'};margin-bottom:10px"><b style="color:var(--gold)">📣 Message de ${esc(n.created_by || 'ton responsable')}</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span>${n.read ? '<br><small class="mut">✓ Lu</small>' : `<br><button class="btn small" data-rd="${n.id}" style="margin-top:8px">J'ai lu ✓</button>`}</div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
@@ -372,6 +372,7 @@ function renderService() {
     for (let k = 0; k < 14; k++) { const e = document.createElement('div'); e.textContent = em[k % em.length]; e.className = 'hrt'; e.style.cssText = `left:${r.left + r.width * Math.random()}px;top:${r.top}px;animation-delay:${k * 40}ms;font-size:${18 + Math.random() * 18}px`; document.body.appendChild(e); setTimeout(() => e.remove(), 1700); }
     const t0 = app.querySelector('.task:not(.done)'); if (t0) setTimeout(() => { t0.scrollIntoView({ behavior: 'smooth', block: 'center' }); t0.classList.add('fresh'); }, 450);
   };
+  app.querySelectorAll('[data-ph]').forEach((k) => k.onclick = async (e) => { e.preventDefault(); k.disabled = true; await viewUserPhotos(+k.dataset.ph, k.dataset.kn); k.disabled = false; });
   app.querySelectorAll('[data-kick]').forEach((k) => k.onclick = async (e) => {
     e.preventDefault(); if (!confirm('Déconnecter ' + k.dataset.kn + ' du service ?\nSes tâches restantes seront redistribuées aux autres.')) return;
     k.disabled = true; const r = await api('presence_kick', { body: { id: +k.dataset.kick } });
@@ -384,6 +385,15 @@ function renderService() {
   const gt = $('#gt'); if (gt) gt.onclick = viewTemps;
   app.querySelectorAll('[data-rd]').forEach((b) => b.onclick = async () => { b.disabled = true; await api('notice_read', { body: { id: +b.dataset.rd } }); const n = (D.notices || []).find((x) => x.id === +b.dataset.rd); if (n) n.read = true; renderService(); });
   const sg = $('#sg'); if (sg) sg.onclick = () => viewSignal();
+}
+async function viewUserPhotos(uid, name) {
+  const r = await api('user_photos', { q: { id: uid } });
+  const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:85;background:rgba(0,0,0,.92);overflow:auto;padding:20px';
+  const zoom = (src) => { const z = document.createElement('div'); z.style.cssText = 'position:fixed;inset:0;z-index:95;background:#000;display:flex;align-items:center;justify-content:center'; z.innerHTML = `<img src="${src}" style="max-width:100%;max-height:100%">`; z.onclick = () => z.remove(); document.body.appendChild(z); };
+  o.innerHTML = `<div style="max-width:560px;margin:0 auto"><div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">📷 Photos de ${esc(name)}</h2><button class="btn ghost small" id="vpx">Fermer</button></div>${!r.ok ? `<p class="err">${esc(r.error || 'Erreur')}</p>` : r.items.length ? r.items.map((it) => `<div class="card stack" style="margin-bottom:10px"><b>${esc(it.title)}</b><small class="mut">${esc(it.site)} · ${esc(it.at)}</small><div style="display:flex;flex-wrap:wrap;gap:8px">${it.photos.map((f) => `<img src="api.php?a=photo&f=${encodeURIComponent(f)}" loading="lazy" style="width:46%;border-radius:12px;cursor:pointer" data-z>`).join('')}</div></div>`).join('') : `<div class="banner">${esc(name)} n'a pas encore envoyé de photo aujourd'hui.</div>`}</div>`;
+  document.body.appendChild(o);
+  o.querySelector('#vpx').onclick = () => o.remove();
+  o.querySelectorAll('[data-z]').forEach((i) => i.onclick = () => zoom(i.src));
 }
 function sheet(title, bodyHtml) {
   const el = document.createElement('div'); el.className = 'sheet';
