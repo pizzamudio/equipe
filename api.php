@@ -53,7 +53,7 @@ switch ($a) {
     $tour = false;
     if ($u && $u['role'] !== 'admin') { ensure_user_cols(); $tr = row('SELECT tour_seen FROM users WHERE id=?', [$u['id']]); $tour = empty($tr['tour_seen']); }
     jout(['ok' => true, 'as' => $u && !empty($u['_as']) ? $u['name'] : null, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
-          'school' => $u ? (function () use ($u) { try { ensure_planning(); return (bool)row("SELECT id FROM shifts WHERE day=? AND user_id=? AND note='École' AND t_to>?", [(string)date('N'), $u['id'], date('H:i')]); } catch (Throwable $e) { return false; } })() : false,
+          'school' => $u ? (function () use ($u) { try { ensure_planning(); return (bool)row("SELECT id FROM shifts WHERE day=? AND user_id=? AND note='École' AND (t_to>? OR NOT EXISTS (SELECT 1 FROM shifts w WHERE w.day=shifts.day AND w.user_id=shifts.user_id AND COALESCE(w.note,'')<>'École'))", [(string)date('N'), $u['id'], date('H:i')]); } catch (Throwable $e) { return false; } })() : false,
           'planned' => $u ? (function () use ($u) { try { ensure_planning(); $sv = current_svc(); foreach (rows('SELECT site,t_from FROM shifts WHERE day=? AND user_id=? AND COALESCE(note,\'\')<>\'École\'', [(string)date('N'), $u['id']]) as $r) if (($sv === 'midi') === ($r['t_from'] < '16:00')) return $r['site']; } catch (Throwable $e) {} return null; })() : null,
           'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
   }
@@ -147,14 +147,15 @@ switch ($a) {
     $raw = tasks_for($site, $svc); $asg = [];
     if ($u['role'] === 'staff' && !$sv['closed_at'] && empty($u['_as'])) {
       ensure_assign();
-      if (!row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]); } catch (Throwable $e) {} }
+      $kicked = setting('kick_' . $sv['id'] . '_' . $u['id'], '') !== '';
+      if (!$kicked && !row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]); } catch (Throwable $e) {} }
       // les personnes prévues au planning pour ce service sont comptées d'avance (jusqu'à 30 min après le début), même si elles ne sont pas encore connectées
       $exp = [];
       try {
         ensure_planning();
         foreach (rows("SELECT s.user_id,s.t_from FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.site=? AND s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND uu.active=1 AND uu.role='staff'", [$site, (string)date('N')]) as $sh) {
           if (($svc === 'midi') !== ($sh['t_from'] < '16:00')) continue;
-          if (time() <= strtotime(today() . ' ' . $sh['t_from'] . ':00') + 1800) $exp[] = (int)$sh['user_id'];
+          if (time() <= strtotime(today() . ' ' . $sh['t_from'] . ':00') + 1800 && setting('kick_' . $sv['id'] . '_' . $sh['user_id'], '') === '') $exp[] = (int)$sh['user_id'];
         }
       } catch (Throwable $e) {}
       $before = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) if (!isset($checks[(int)$r['task_id']])) $before[(int)$r['user_id']][] = (int)$r['task_id'];
@@ -211,11 +212,12 @@ switch ($a) {
         $plan = [];
         foreach (rows("SELECT s.user_id,s.site,s.t_from,uu.name FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND uu.active=1 AND uu.role='staff'", [(string)date('N')]) as $sh)
           if (($svc === 'midi') === ($sh['t_from'] < '16:00')) $plan[(int)$sh['user_id']] = $sh;
+        $sco = []; foreach (rows("SELECT DISTINCT user_id FROM shifts WHERE day=? AND note='École' AND user_id IS NOT NULL", [(string)date('N')]) as $r) $sco[(int)$r['user_id']] = 1;
         foreach (array_unique(array_merge(array_keys($pres), array_keys($plan))) as $uid) {
           $p = $pres[$uid] ?? null; $pl = $plan[$uid] ?? null;
           $board[] = ['uid' => $uid, 'name' => $p['name'] ?? $pl['name'], 'here' => (bool)$p, 'at' => $p ? substr($p['at'], 11, 5) : null,
                       'where' => $p ? ($SITES[$p['site']]['name'] ?? $p['site']) : null, 'wk' => $p ? strtoupper($p['site']) : null, 'pk' => $pl ? strtoupper($pl['site']) : null, 'plan' => $pl['t_from'] ?? null, 'plan_where' => $pl ? ($SITES[$pl['site']]['name'] ?? $pl['site']) : null,
-                      'wrong' => $p && $pl && $p['site'] !== $pl['site'], 'left' => $p['left'] ?? [], 'fin' => $p['fin'] ?? 0, 'did' => $p['did'] ?? 0, 'dn' => $p['dn'] ?? []];
+                      'wrong' => $p && $pl && $p['site'] !== $pl['site'], 'left' => $p['left'] ?? [], 'fin' => $p['fin'] ?? 0, 'did' => $p['did'] ?? 0, 'dn' => $p['dn'] ?? [], 'off' => $p && !$pl, 'sc' => isset($sco[$uid])];
         }
         usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
       } catch (Throwable $e) {}
@@ -918,6 +920,24 @@ switch ($a) {
     $e = ''; $ok = send_mail(OWNER_MAIL, 'Test e-mail Pizza Mudio', "Si tu lis ceci, l'envoi d'e-mails fonctionne ✓", $e);
     if (!$ok) { set_setting('smtp_pass', ''); fail('Échec : ' . $e); }
     jout(['ok' => true]);
+  case 'presence_kick': { // le gérant / un responsable déconnecte quelqu'un du service en cours : ses tâches sont redistribuées
+    need_mgr(); ensure_assign(); $uid = (int)($in['id'] ?? 0); $svc = current_svc(); global $SITES;
+    $ur = row("SELECT name FROM users WHERE id=? AND role='staff'", [$uid]); if (!$ur) fail('Employé introuvable.');
+    foreach (array_keys($SITES) as $sc) {
+      $svr = service_row($sc, $svc, false); if (!$svr || $svr['closed_at']) continue;
+      $chk = []; foreach (rows('SELECT * FROM checks WHERE service_id=?', [$svr['id']]) as $c) $chk[$c['task_id']] = $c;
+      $before = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svr['id']]) as $r) if (!isset($chk[(int)$r['task_id']])) $before[(int)$r['user_id']][] = (int)$r['task_id'];
+      q('DELETE FROM svc_presence WHERE service_id=? AND user_id=?', [$svr['id'], $uid]);
+      set_setting('kick_' . $svr['id'] . '_' . $uid, '1');
+      $asg = assign_sync((int)$svr['id'], tasks_for($sc, $svc), $chk, []);
+      $after = []; foreach ($asg as $tid => $o) if (!isset($chk[$tid])) $after[$o][] = $tid;
+      foreach ($after + $before as $o => $_) {
+        if ($o === $uid) continue; $a1 = $before[$o] ?? []; $a2 = $after[$o] ?? []; sort($a1); sort($a2);
+        if ($a1 !== $a2) push_user((int)$o, '🔄 Tes tâches ont changé', explode(' ', $ur['name'])[0] . ' a quitté le service : la répartition a été mise à jour.', '/');
+      }
+    }
+    jout(['ok' => true]);
+  }
   case 'update_run': need_admin(); jout(run_update());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
     need_mgr(); ensure_assign(); ensure_planning(); ensure_reports(); ensure_recep(); global $SITES;

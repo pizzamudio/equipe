@@ -341,9 +341,9 @@ function renderService() {
       const adm = st.user && st.user.role === 'admin' && !st.as, nd = b.fin + b.did, nl = b.left.length, tot = nd + nl, fini = b.here && tot > 0 && nl === 0;
       const site = b.here ? `<span class="chip" style="font-size:11px;padding:2px 8px;background:${b.wk === 'LDB' ? '#3aa0ff;color:#06131f' : 'var(--or);color:#191517'}">${esc(b.wk)}</span>` : '';
       if (!b.here) return `<div style="margin-top:8px;opacity:.6">🔴 <b>${esc(b.name.split(' ')[0])}</b> <small class="mut">pas connecté${b.plan ? ' (prévu ' + esc(b.pk) + ' à ' + esc(b.plan) + ')' : ''}</small></div>`;
-      return `<details style="margin-top:8px"><summary style="cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none"><span ${adm && b.uid ? `data-as="${b.uid}" title="Voir comme ${esc(b.name.split(' ')[0])}"` : ''}>${fini ? '✅' : '🟢'} <b>${esc(b.name.split(' ')[0])}</b>${adm ? ' 👁️' : ''}</span>${site}${b.wrong ? '<small>⚠️ prévu à ' + esc(b.pk) + '</small>' : ''}<span style="margin-left:auto;font-weight:700;color:${fini ? 'var(--ok)' : 'inherit'}">${fini ? '✓ Fini' : tot ? nd + '/' + tot : '–'}</span></summary>
+      return `<details style="margin-top:8px"><summary style="cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none"><span ${adm && b.uid ? `data-as="${b.uid}" title="Voir comme ${esc(b.name.split(' ')[0])}"` : ''}>${fini ? '✅' : '🟢'} <b>${esc(b.name.split(' ')[0])}</b>${adm ? ' 👁️' : ''}</span>${site}${b.wrong ? '<small>⚠️ prévu à ' + esc(b.pk) + '</small>' : ''}${b.off ? '<small style="color:var(--bad)">⚠️ ' + (b.sc ? 'école au planning' : 'pas prévu') + '</small>' : ''}<span style="margin-left:auto;font-weight:700;color:${fini ? 'var(--ok)' : 'inherit'}">${fini ? '✓ Fini' : tot ? nd + '/' + tot : '–'}</span></summary>
         ${tot ? `<div class="bar" style="margin:6px 0 4px;height:6px"><i style="width:${Math.round(nd / tot * 100)}%"></i></div>` : ''}
-        <div style="margin:6px 0 2px;font-size:13px;line-height:1.55">${(b.dn || []).map((x) => `<div style="color:var(--ok)">✓ ${esc(x)}</div>`).join('')}${b.left.map((x) => `<div style="color:var(--or)">• ${esc(x)}</div>`).join('')}${tot ? '' : '<span class="mut">Rien à faire pour l\'instant</span>'}<small class="mut">Connecté depuis ${esc(b.at)}</small></div></details>`;
+        <div style="margin:6px 0 2px;font-size:13px;line-height:1.55">${(b.dn || []).map((x) => `<div style="color:var(--ok)">✓ ${esc(x)}</div>`).join('')}${b.left.map((x) => `<div style="color:var(--or)">• ${esc(x)}</div>`).join('')}${tot ? '' : '<span class="mut">Rien à faire pour l\'instant</span>'}<small class="mut">Connecté depuis ${esc(b.at)}</small></div>${b.uid ? `<button class="btn small ghost" data-kick="${b.uid}" data-kn="${esc(b.name.split(' ')[0])}" style="margin-top:8px">⏏ Déconnecter ${esc(b.name.split(' ')[0])}</button>` : ''}</details>`;
     }).join('') : '<br><small class="mut">Personne de connecté pour l\'instant.</small>'}</${calm ? 'details' : 'div'}>` : ''}
     ${(D.notices || []).map((n) => `<div class="banner" style="border-color:${n.read ? 'var(--bd)' : 'var(--gold)'};margin-bottom:10px"><b style="color:var(--gold)">📣 Message de ${esc(n.created_by || 'ton responsable')}</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span>${n.read ? '<br><small class="mut">✓ Lu</small>' : `<br><button class="btn small" data-rd="${n.id}" style="margin-top:8px">J'ai lu ✓</button>`}</div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
@@ -369,6 +369,12 @@ function renderService() {
     for (let k = 0; k < 14; k++) { const e = document.createElement('div'); e.textContent = em[k % em.length]; e.className = 'hrt'; e.style.cssText = `left:${r.left + r.width * Math.random()}px;top:${r.top}px;animation-delay:${k * 40}ms;font-size:${18 + Math.random() * 18}px`; document.body.appendChild(e); setTimeout(() => e.remove(), 1700); }
     const t0 = app.querySelector('.task:not(.done)'); if (t0) setTimeout(() => { t0.scrollIntoView({ behavior: 'smooth', block: 'center' }); t0.classList.add('fresh'); }, 450);
   };
+  app.querySelectorAll('[data-kick]').forEach((k) => k.onclick = async (e) => {
+    e.preventDefault(); if (!confirm('Déconnecter ' + k.dataset.kn + ' du service ?\nSes tâches restantes seront redistribuées aux autres.')) return;
+    k.disabled = true; const r = await api('presence_kick', { body: { id: +k.dataset.kick } });
+    if (!r.ok) { alert(r.error || 'Impossible de déconnecter.'); k.disabled = false; return; }
+    viewService(true);
+  });
   const sdb = $('#sd'); if (sdb) sdb.onclick = () => { st.showDone = !st.showDone; renderService(); };
   const cmb = $('#cm'); if (cmb) cmb.onclick = () => { st.clean = !st.clean; renderService(); };
   const pbb = $('#pb'); if (pbb) pbb.onclick = () => { const i = D.tasks.findIndex((t) => t.id === D.payback.task_id); if (i >= 0) tap(i); };
