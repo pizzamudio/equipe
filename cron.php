@@ -69,6 +69,28 @@ try {
     $out[] = 'début planning ' . $sh['name'];
   }
 } catch (Throwable $e) {}
+// 2 h après le début du service : qui n'est pas connecté à sa pizzeria ? (gérant + responsables)
+try {
+  ensure_planning(); ensure_assign();
+  $miss = [];
+  foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND u.role=\'staff\'', [(string)date('N')]) as $sh) {
+    if (!(int)$sh['ua']) continue;
+    $t2 = strtotime(today() . ' ' . $sh['t_from'] . ':00') + 7200;
+    if (time() < $t2 || time() > $t2 + 45 * 60) continue;
+    $svc = $sh['t_from'] < '16:00' ? 'midi' : 'soir';
+    $svr = service_row((string)$sh['site'], $svc, false);
+    if ($svr && row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$svr['id'], $sh['user_id']])) continue;
+    $k = 'ab_' . $sh['id'] . '_' . today(); if (setting($k)) continue;
+    set_setting($k, '1');
+    $miss[] = explode(' ', $sh['name'])[0] . ' (' . ($SITES[$sh['site']]['name'] ?? $sh['site']) . ', prévu ' . $sh['t_from'] . ')';
+  }
+  if ($miss) {
+    $txt = 'Pas connecté à sa pizzeria : ' . implode(' · ', $miss) . '.';
+    push_admins('⚠️ Personne non connectée', $txt, '/');
+    push_roles(['manager'], '⚠️ Personne non connectée', $txt, '/', 'latest_push_mgr');
+    $out[] = 'absents: ' . implode(', ', $miss);
+  }
+} catch (Throwable $e) {}
 // Purge des photos > PHOTO_DAYS jours
 $limit = time() - PHOTO_DAYS * 86400; $n = 0;
 foreach (glob(DATA_DIR . '/photos/*/*.jpg') ?: [] as $f) if (filemtime($f) < $limit) { @unlink($f); $n++; }

@@ -161,7 +161,27 @@ switch ($a) {
     }
     $GLOBALS['NAMES_MAP'] = []; foreach (rows('SELECT id,name FROM users') as $r) $GLOBALS['NAMES_MAP'][(int)$r['id']] = explode(' ', $r['name'])[0];
     $tasks = array_map(fn($t) => norm_task($t, $checks, $u, $asg), $raw);
-    jout(['ok' => true, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
+    $board = null;
+    if (in_array($u['role'], ['admin', 'manager'])) { // vue en direct pour le gérant et les responsables : qui est connecté, qui a quoi
+      $board = []; $pk = [];
+      try {
+        ensure_assign(); ensure_planning();
+        $titles = []; foreach ($raw as $t) $titles[(int)$t['id']] = $t['title'];
+        $pres = []; foreach (rows("SELECT p.user_id,p.at,u.name FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$sv['id']]) as $r) $pres[(int)$r['user_id']] = $r;
+        $plan = []; foreach (rows("SELECT s.user_id,s.t_from,uu.name FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.site=? AND s.day=? AND s.user_id IS NOT NULL AND uu.active=1 AND uu.role='staff'", [$site, (string)date('N')]) as $sh)
+          if (($svc === 'midi') === ($sh['t_from'] < '16:00')) $plan[(int)$sh['user_id']] = $sh;
+        $mine = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) $mine[(int)$r['user_id']][] = (int)$r['task_id'];
+        $dn = []; foreach ($checks as $c) $dn[(int)$c['user_id']] = ($dn[(int)$c['user_id']] ?? 0) + 1;
+        foreach (array_unique(array_merge(array_keys($pres), array_keys($plan))) as $uid) {
+          $left = []; $fin = 0;
+          foreach ($mine[$uid] ?? [] as $tid) { if (isset($checks[$tid])) $fin++; elseif (isset($titles[$tid])) $left[] = $titles[$tid]; }
+          $board[] = ['name' => $pres[$uid]['name'] ?? $plan[$uid]['name'], 'here' => isset($pres[$uid]), 'at' => isset($pres[$uid]) ? substr($pres[$uid]['at'], 11, 5) : null,
+                      'plan' => $plan[$uid]['t_from'] ?? null, 'left' => $left, 'fin' => $fin, 'did' => $dn[$uid] ?? 0];
+        }
+        usort($board, fn($a, $b) => [!$a['here'], $a['name']] <=> [!$b['here'], $b['name']]);
+      } catch (Throwable $e) {}
+    }
+    jout(['ok' => true, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
           'notices' => notices_for((int)$u['id']),
