@@ -146,7 +146,7 @@ async function init() {
   Object.assign(st, { as: s.as || '', school: !!s.school, planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);
-  if (!(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate();
+  if (!st.as && !(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate(); // en « voir comme », aucune obligation (notifications, etc.)
   route();
 }
 
@@ -171,10 +171,10 @@ function route() {
   asFab(!!(st.user && st.user.role === 'admin' && !st.as));
   if (/[?&]pick=1/.test(location.search)) { history.replaceState(null, '', '/'); st.site = ''; }
   let sch = null; try { sch = sessionStorage.getItem('sch'); } catch (e) {}
-  if (st.user && st.user.role === 'staff' && st.school && !st.demo && sch !== '1') return viewSchool(sch === '0');
+  if (st.user && st.user.role === 'staff' && st.school && !st.demo && !st.as && sch !== '1') return viewSchool(sch === '0');
   let ok = true; try { ok = !!sessionStorage.getItem('pc'); } catch (e) {}
-  if (!st.sites[st.site] || (st.user && st.user.role === 'staff' && !ok && !st.demo)) viewSites(); else viewService(); // l'employé confirme sa pizzeria à chaque ouverture
-  if (st.tour) showTour();
+  if (!st.sites[st.site] || (st.user && st.user.role === 'staff' && !ok && !st.demo && !st.as)) viewSites(); else viewService(); // l'employé confirme sa pizzeria à chaque ouverture
+  if (st.tour && !st.as) showTour();
 }
 
 // ---------- connexion ----------
