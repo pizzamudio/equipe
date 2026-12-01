@@ -106,7 +106,7 @@ function in_window(?int $at = null): ?array {
 }
 function access_ok(?array $u): bool {
   if (!$u) return false;
-  if (!empty($u['_as'])) return true;
+  if (!empty($u['_as'])) return $u['role'] !== 'staff' || in_window(); // « voir comme » : on applique les vraies heures d'accès de l'employé (écran « fermé » comme chez lui)
   if (is_admin($u) || $u['role'] === 'manager') return true; // gérant et responsables : à toute heure
   if (in_window()) return true;
   // tolérance : déjà connecté pendant une plage, on laisse grace() minutes après la fin

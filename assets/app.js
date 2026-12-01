@@ -231,8 +231,8 @@ function viewClosed(hours) {
     <h1>Reviens à l'heure du <em>service</em></h1>
     <p class="mut">L'application n'est ouverte que pendant les heures de service.</p>
     <div class="banner">${esc(hours || st.hours)}</div>
-    <div class="stack" style="margin-top:18px"><button class="btn" id="pl">Voir mon planning</button><button class="btn ghost" id="td">🧪 Mode essai : tester l'appli</button><button class="btn ghost" id="re">Réessayer</button><button class="btn ghost" id="lo">Me déconnecter</button></div></div>`;
-  $('#re').onclick = init; $('#lo').onclick = logout; $('#pl').onclick = () => viewPlanning(); $('#td').onclick = startDemo;
+    <div class="stack" style="margin-top:18px"><button class="btn" id="pl">Voir mon planning</button>${st.as ? '' : '<button class="btn ghost" id="td">🧪 Mode essai : tester l\'appli</button>'}<button class="btn ghost" id="re">Réessayer</button>${st.as ? '' : '<button class="btn ghost" id="lo">Me déconnecter</button>'}</div></div>`;
+  $('#re').onclick = init; $('#pl').onclick = () => viewPlanning(); if ($('#lo')) $('#lo').onclick = logout; if ($('#td')) $('#td').onclick = startDemo;
   if (st.tour) showTour();
 }
 async function logout() { if (st.demo) return exitDemo(); stopPoll(); await api('logout', { body: {} }); st.user = null; viewLogin(); }
