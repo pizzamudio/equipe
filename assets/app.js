@@ -12,7 +12,19 @@ const st = { user: null, sites: {}, actions: [], hours: '', site: localStorage.g
 let D = null; // données du service en cours
 let busy = false;
 
+const MYV = ((document.querySelector('script[src*="app.js"]') || {}).src || '').split('v=')[1] || '';
+// nouvelle version disponible : l'appli se recharge toute seule dès qu'on ne fait rien d'important (pas pendant une photo ou une saisie)
+function checkVer(v) {
+  if (!v || !MYV || v === MYV || st.demo) return;
+  const ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+  if (busy || typing || document.getElementById('ph2') || document.querySelector('input.snapin') || document.getElementById('swp')) { setTimeout(() => checkVer(v), 5000); return; }
+  try { if (sessionStorage.getItem('rv') === v) return; sessionStorage.setItem('rv', v); } catch (e) {}
+  location.reload();
+}
 async function api(a, o = {}) {
+  const r0 = await api0(a, o); if (r0 && r0.ver) checkVer(r0.ver); return r0;
+}
+async function api0(a, o = {}) {
   if (st.demo && !['state', 'login', 'logout'].includes(a)) return demoApi(a, o);
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
   const init = { credentials: 'same-origin', headers: { 'X-EQ': '1' } };
@@ -824,5 +836,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st.view === 'service' && !busy) viewService(true); });
 window.addEventListener('focus', () => { if (st.view === 'service' && !busy) viewService(true); });
 window.addEventListener('pageshow', () => { if (st.view === 'service' && !busy) viewService(true); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && st.user && !st.demo) api('state'); });
 window.addEventListener('online', () => { if (st.view === 'service' && !busy) viewService(true); });
 init();
