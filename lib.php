@@ -144,6 +144,44 @@ function ensure_interviews(): void {
   db()->exec("CREATE TABLE IF NOT EXISTS interviews(id $ai, user_id INT NULL, name VARCHAR(100), day VARCHAR(10), kind VARCHAR(20), note TEXT, next_day VARCHAR(10) NULL, created_at VARCHAR(19))$tail");
   try { db()->query('SELECT shared FROM interviews LIMIT 1'); } catch (Throwable $e) { db()->exec('ALTER TABLE interviews ADD COLUMN shared TINYINT DEFAULT 0'); }
 }
+function ensure_assign(): void {
+  static $d = false; if ($d) return; $d = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS svc_presence(id $ai, service_id INT, user_id INT, at VARCHAR(19), UNIQUE(service_id,user_id))$tail");
+  db()->exec("CREATE TABLE IF NOT EXISTS svc_assign(id $ai, service_id INT, task_id INT, user_id INT, UNIQUE(service_id,task_id))$tail");
+}
+// Répartition au hasard des tâches entre les employés présents (ceux qui ont ouvert la pizzeria pour ce service).
+// Stable : une tâche garde son employé tant qu'il est présent ; un nouvel arrivant récupère sa part sur les plus chargés.
+function assign_sync(int $svid, array $tasks, array $checks): array {
+  ensure_assign();
+  $present = array_map('intval', array_column(rows("SELECT p.user_id FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$svid]), 'user_id'));
+  $ex = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svid]) as $r) $ex[(int)$r['task_id']] = (int)$r['user_id'];
+  if (!$present) return $ex;
+  $load = array_fill_keys($present, 0); $pending = []; $un = [];
+  foreach ($tasks as $t) {
+    $tid = (int)$t['id']; if (!empty($t['only_users'])) continue;
+    $done = isset($checks[$tid]);
+    if (isset($ex[$tid]) && in_array($ex[$tid], $present, true)) { $load[$ex[$tid]]++; if (!$done) $pending[$ex[$tid]][] = $tid; }
+    elseif (!$done) $un[] = $tid;
+    elseif (isset($ex[$tid])) { unset($ex[$tid]); q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $tid]); }
+  }
+  $put = function (int $tid, int $uid) use ($svid, &$ex) {
+    try { q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $tid]); q('INSERT INTO svc_assign(service_id,task_id,user_id) VALUES(?,?,?)', [$svid, $tid, $uid]); } catch (Throwable $e) {}
+    $ex[$tid] = $uid;
+  };
+  $minu = function () use (&$load) { $m = min($load); $c = array_keys(array_filter($load, fn($v) => $v === $m)); return $c[array_rand($c)]; };
+  shuffle($un);
+  foreach ($un as $tid) { $u = $minu(); $put($tid, $u); $load[$u]++; $pending[$u][] = $tid; }
+  for ($i = 0; $i < 60; $i++) {
+    $mx = array_keys($load, max($load))[0]; $mn = $minu();
+    if ($load[$mx] - $load[$mn] < 2 || empty($pending[$mx])) break;
+    $k = array_rand($pending[$mx]); $tid = $pending[$mx][$k]; array_splice($pending[$mx], $k, 1);
+    $put($tid, $mn); $load[$mx]--; $load[$mn]++; $pending[$mn][] = $tid;
+  }
+  return $ex;
+}
 function ensure_finish(): void {
   static $done = false; if ($done) return; $done = true;
   $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';

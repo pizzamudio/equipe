@@ -187,6 +187,17 @@ async function viewService(silent) {
 function renderService() {
   const firstIn = st.svcShown !== st.site + D.svc; st.svcShown = st.site + D.svc; const fresh = st.fresh; st.fresh = 0;
   const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, tm = (D.temps_missing || []).length, rem = total - D.done, canFin = (D.mine || 0) > 0 && !tm;
+  const rowT = (t, i) => `
+      <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
+        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked ? 'disabled' : ''}>
+          <span class="box">${t.done ? IC.check : ''}</span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.locked ? '🔒 Réservé à ' + esc(t.only) : (D.assign && t.assignee && !t.mine_task) ? '👤 Tâche de ' + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+        </button>
+        ${t.photo_req && !t.done && !D.closed && !t.locked ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
+        ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
+      </div>`;
+  const mineIdx = [], otherIdx = [];
+  D.tasks.forEach((t, i) => (D.assign && t.assignee && !t.mine_task ? otherIdx : mineIdx).push(i));
   const s = st.sites[st.site];
   app.innerHTML = `<div>${head(s.name)}
     <div class="eyebrow">${IC.flame}<span>${esc(s.place)}</span></div>
@@ -197,15 +208,8 @@ function renderService() {
     ${motiv()}
     ${(D.notices || []).map((n) => `<div class="banner" style="border-color:${n.read ? 'var(--bd)' : 'var(--gold)'};margin-bottom:10px"><b style="color:var(--gold)">📣 Message de ${esc(n.created_by || 'ton responsable')}</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span>${n.read ? '<br><small class="mut">✓ Lu</small>' : `<br><button class="btn small" data-rd="${n.id}" style="margin-top:8px">J'ai lu ✓</button>`}</div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
-    <div class="stack ${firstIn ? 'cascade' : ''}" style="margin-top:10px">${D.tasks.map((t, i) => `
-      <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
-        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked ? 'disabled' : ''}>
-          <span class="box">${t.done ? IC.check : ''}</span>
-          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.locked ? '🔒 Réservé à ' + esc(t.only) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
-        </button>
-        ${t.photo_req && !t.done && !D.closed && !t.locked ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
-        ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
-      </div>`).join('')}</div>
+    <div class="stack ${firstIn ? 'cascade' : ''}" style="margin-top:10px">${mineIdx.map((i) => rowT(D.tasks[i], i)).join('')}</div>
+    ${otherIdx.length ? `<h2 style="margin-top:20px">Tâches de tes collègues</h2><p class="mut" style="margin:0 2px 8px;font-size:13px">Elles sont réparties au hasard entre vous. Tu peux en reprendre une pour aider.</p><div class="stack">${otherIdx.map((i) => rowT(D.tasks[i], i)).join('')}</div>` : ''}
     ${total === 0 ? '<p class="mut">Aucune tâche pour ce service.</p>' : ''}
     ${!D.closed && total ? (D.me_done
       ? `<div class="banner" style="margin-top:18px;border-color:var(--ok)"><b>✓ Ta part est validée</b><br>Merci ! ${rem ? `Il reste ${rem} tâche${rem > 1 ? 's' : ''} à cocher par l'équipe : le service sera clôturé automatiquement quand tout sera fait.` : 'Le service se clôture dès que les relevés de températures sont faits.'}</div>`
@@ -650,6 +654,11 @@ function demoSite() {
   const f = DM.src.sites[st.site] || { tasks: [], equips: [] };
   Object.assign(DM, DM.store[st.site] || { tasks: f.tasks.map((t) => ({ ...t, locked: false, done: false, by: null, has_photo: false })), equips: f.equips.map((e) => ({ ...e })), closed: false, meDone: false });
   DM.cur = st.site;
+  if (!DM.store[st.site]) { // simule 2 collègues : environ un tiers des tâches sont à toi, le reste réparti au hasard
+    const me = (st.user.name || '').split(' ')[0]; let n = 0;
+    DM.tasks.forEach((t) => { if (t.locked) return; const r = Math.random(); if (r < 0.34) { t.assignee = me; t.mine_task = true; n++; } else { t.assignee = r < 0.67 ? 'Sanah' : 'Corentin'; t.mine_task = false; } });
+    for (const t of DM.tasks) { if (n >= 2) break; if (!t.locked && !t.mine_task) { t.assignee = me; t.mine_task = true; n++; } }
+  }
 }
 async function demoApi(a, o = {}) {
   demoSite();
@@ -657,7 +666,7 @@ async function demoApi(a, o = {}) {
   const err = (error, code) => ({ ok: false, error, code });
   const miss = () => (st.user && st.user.tacc ? DM.equips.filter((e) => !e.last).map((e) => e.name) : []);
   switch (a) {
-    case 'service': return { ok: true, svc: DM.svc || 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
+    case 'service': return { ok: true, assign: true, svc: DM.svc || 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
     case 'check': {
       if (DM.closed) return err('Service déjà clôturé.');
       const t = DM.tasks.find((x) => x.id === +g('task_id')); if (!t) return err('Tâche introuvable.');
@@ -669,6 +678,7 @@ async function demoApi(a, o = {}) {
     }
     case 'finish': {
       if (!DM.tasks.some((t) => t.by === st.user.name)) return err('Coche d\'abord tes tâches.', 'no_tasks');
+      if (DM.tasks.some((t) => t.mine_task && !t.done)) return err('Il te reste des tâches à toi à cocher avant de valider.', 'my_tasks_left');
       if (miss().length) return { ok: false, error: 'Relevés de températures obligatoires avant de valider : ' + miss().join(', ') + '.', code: 'temps_required' };
       DM.meDone = true; return { ok: true, closed: demoClose() };
     }

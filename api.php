@@ -35,12 +35,13 @@ function task_only_names(array $t): array {
   $ids = array_values(array_filter(array_map('intval', explode(',', (string)($t['only_users'] ?? '')))));
   return [$ids, array_map(fn($i) => $nm[$i] ?? '?', $ids)];
 }
-function norm_task(array $t, array $checks, ?array $me = null): array {
+function norm_task(array $t, array $checks, ?array $me = null, array $asg = [], array $names = []): array {
   $c = $checks[$t['id']] ?? null;
-  [$ids, $names] = task_only_names($t);
+  [$ids, $names] = task_only_names($t); $nmap = $GLOBALS['NAMES_MAP'] ?? [];
   $locked = $ids && $me && $me['role'] === 'staff' && !in_array((int)$me['id'], $ids, true);
   return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(3, (int)$t['photo_req']),
           'only' => $ids ? implode(', ', $names) : '', 'locked' => (bool)$locked,
+          'assignee' => isset($asg[(int)$t['id']]) ? ($nmap[$asg[(int)$t['id']]] ?? '') : '', 'mine_task' => $me && isset($asg[(int)$t['id']]) && $asg[(int)$t['id']] === (int)$me['id'],
           'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo'])];
 }
 
@@ -131,8 +132,15 @@ switch ($a) {
     $sv = service_row($site, $svc);
     $checks = [];
     foreach (rows('SELECT * FROM checks WHERE service_id=?', [$sv['id']]) as $c) $checks[$c['task_id']] = $c;
-    $tasks = array_map(fn($t) => norm_task($t, $checks, $u), tasks_for($site, $svc));
-    jout(['ok' => true, 'svc' => $svc, 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
+    $raw = tasks_for($site, $svc); $asg = [];
+    if ($u['role'] === 'staff' && !$sv['closed_at']) {
+      ensure_assign();
+      if (!row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]); } catch (Throwable $e) {} }
+      $asg = assign_sync((int)$sv['id'], $raw, $checks);
+    }
+    $GLOBALS['NAMES_MAP'] = []; foreach (rows('SELECT id,name FROM users') as $r) $GLOBALS['NAMES_MAP'][(int)$r['id']] = explode(' ', $r['name'])[0];
+    $tasks = array_map(fn($t) => norm_task($t, $checks, $u, $asg), $raw);
+    jout(['ok' => true, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
           'notices' => notices_for((int)$u['id']),
@@ -185,6 +193,11 @@ switch ($a) {
     $svc = current_svc(); $sv = service_row($site, $svc);
     if ($sv['closed_at']) jout(['ok' => true, 'already' => true, 'closed' => true]);
     if (!(int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c']) fail('Coche d\'abord tes tâches.', 422, ['code' => 'no_tasks']);
+    ensure_assign();
+    $mine = rows('SELECT task_id FROM svc_assign WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]);
+    $dn = array_column(rows('SELECT task_id FROM checks WHERE service_id=?', [$sv['id']]), 'task_id');
+    $left = array_filter($mine, fn($r) => !in_array($r['task_id'], $dn));
+    if ($left) fail('Il te reste ' . count($left) . ' tâche' . (count($left) > 1 ? 's' : '') . ' à toi à cocher avant de valider.', 422, ['code' => 'my_tasks_left']);
     $mt = missing_temps($site, $svc);
     if ($mt) fail('Relevés de températures obligatoires avant de valider : ' . implode(', ', $mt) . '.', 422, ['code' => 'temps_required', 'missing' => $mt]);
     if (!row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]))
