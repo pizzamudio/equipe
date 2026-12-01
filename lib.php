@@ -354,10 +354,12 @@ function gemini_ask(string $prompt, ?string $jpegPath = null): array {
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, '', 'pas de clé'];
   $parts = [['text' => $prompt]];
   if ($jpegPath) { $b = @file_get_contents($jpegPath); if ($b === false) return [null, '', 'photo illisible']; $parts[] = ['inline_data' => ['mime_type' => 'image/jpeg', 'data' => base64_encode($b)]]; }
-  $body = json_encode(['contents' => [['parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 120, 'responseMimeType' => 'application/json']]);
+  $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 120, 'responseMimeType' => 'application/json']]);
   $err = '';
   foreach (['gemini-2.5-flash-lite', 'gemini-2.5-flash'] as $model) {
-    $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent');
+    // clés « AQ. » (Google Cloud / Vertex express) : autre adresse ; clés « AIza » (AI Studio) : adresse classique
+    $url = strncmp($key, 'AQ.', 3) === 0 ? 'https://aiplatform.googleapis.com/v1/publishers/google/models/' . $model . ':generateContent' : 'https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent';
+    $ch = curl_init($url);
     curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4,
       CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
     $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
