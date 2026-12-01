@@ -183,7 +183,18 @@ async function viewService(silent) {
   D = j;
   if (!silent && !D.closed && st.user && st.user.tacc && (D.temps_missing || []).length && D.done === 0 && st.tgo !== st.site + D.svc) { st.tgo = st.site + D.svc; return viewTemps(); } // début de service : les températures d'abord
   renderService();
-  if (!st.timer) st.timer = setInterval(() => { if (st.view === 'service' && !busy && !document.hidden) viewService(true); }, 12000);
+  if (!st.timer) {
+    st.pl = ''; st.pn = 0;
+    st.timer = setInterval(async () => {
+      if (st.view !== 'service' || busy || document.hidden || st.demo) return;
+      const busyUi = !!document.getElementById('ph2') || !!document.querySelector('.sheet');
+      st.pn++;
+      const pj = await api('pulse', { q: { site: st.site } });
+      if (st.view !== 'service' || busy || !pj || !pj.ok) return;
+      const changed = st.pl && pj.h !== st.pl; st.pl = pj.h;
+      if ((changed || st.pn % 10 === 0) && !busyUi) viewService(true); // changement détecté, ou rafraîchissement complet de sécurité toutes les ~30 s
+    }, 3000);
+  }
 }
 function renderService() {
   const firstIn = st.svcShown !== st.site + D.svc; st.svcShown = st.site + D.svc; const fresh = st.fresh; st.fresh = 0;

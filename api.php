@@ -157,6 +157,14 @@ switch ($a) {
           'me_done' => (bool)row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]),
           'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$sv['id']])]);
   }
+  case 'pulse': { // empreinte légère de l'état du service : l'appli ne recharge tout que si ça a changé (arrivée d'un collègue, tâche cochée, répartition…)
+    need_staff(); need_site($site); ensure_assign(); ensure_notices();
+    $sv = service_row($site, current_svc(), false);
+    if (!$sv) jout(['ok' => true, 'h' => 'none']);
+    $x = []; foreach (['svc_presence', 'svc_assign', 'checks'] as $tb) { $r = row("SELECT COUNT(*) c, COALESCE(MAX(id),0) m FROM $tb WHERE service_id=?", [$sv['id']]); $x[] = $r['c'] . '.' . $r['m']; }
+    $nn = row('SELECT COUNT(*) c, COALESCE(MAX(id),0) m FROM notices'); $x[] = $nn['c'] . '.' . $nn['m'];
+    jout(['ok' => true, 'h' => md5(implode('|', $x) . '|' . ($sv['closed_at'] ?? ''))]);
+  }
   case 'check': {
     need_staff(); need_site($site);
     $svc = current_svc(); $sv = service_row($site, $svc);
