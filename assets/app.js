@@ -399,6 +399,19 @@ function photoWarn(b) { // { a: 'retake' } ou { a: 'ask', to: id du vérificateu
     o.querySelectorAll('[data-rv]').forEach((x) => x.onclick = () => { o.remove(); res({ a: 'ask', to: +x.dataset.rv }); });
   });
 }
+async function photoAI(file, t) {
+  if (!D.ai) return null;
+  const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:75;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:24px';
+  o.innerHTML = '<div class="card" style="max-width:320px;width:100%;padding:22px"><div style="font-size:40px">🤖</div><b style="font-size:18px">Vérification de la photo…</b><div class="bar" style="margin:14px 0 4px"><i style="width:60%"></i></div><small class="mut">2 à 4 secondes</small></div>';
+  document.body.appendChild(o);
+  try {
+    const small = await shrinkImg(file, 768, 0.7);
+    const fd = new FormData(); fd.append('site', st.site); fd.append('title', t.title || ''); fd.append('info', t.info || ''); fd.append('photo', small);
+    const r = await Promise.race([api('photo_ai', { body: fd }), new Promise((res) => setTimeout(() => res(null), 10000))]);
+    if (r && r.ok && r.ai && typeof r.verdict === 'boolean') return { v: r.verdict, why: r.why || '' };
+    return null;
+  } catch (e) { return null; } finally { o.remove(); }
+}
 async function tap(i) {
   if (busy || D.closed) return;
   const t = D.tasks[i];
