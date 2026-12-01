@@ -78,8 +78,7 @@ try {
     $t2 = strtotime(today() . ' ' . $sh['t_from'] . ':00') + 7200;
     if (time() < $t2 || time() > $t2 + 45 * 60) continue;
     $svc = $sh['t_from'] < '16:00' ? 'midi' : 'soir';
-    $svr = service_row((string)$sh['site'], $svc, false);
-    if ($svr && row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$svr['id'], $sh['user_id']])) continue;
+    if (row('SELECT p.id FROM svc_presence p JOIN services v ON v.id=p.service_id WHERE v.day=? AND v.svc=? AND p.user_id=?', [today(), $svc, $sh['user_id']])) continue; // connecté dans l'une ou l'autre pizzeria
     $k = 'ab_' . $sh['id'] . '_' . today(); if (setting($k)) continue;
     set_setting($k, '1');
     $miss[] = explode(' ', $sh['name'])[0] . ' (' . ($SITES[$sh['site']]['name'] ?? $sh['site']) . ', prévu ' . $sh['t_from'] . ')';
