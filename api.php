@@ -822,8 +822,8 @@ switch ($a) {
     if ($ex) q('UPDATE users SET name=?, invite_token=?, pass_hash=NULL, active=1, role=?, created_by=? WHERE id=?', [$name, $tok, $role, $u['name'], $ex['id']]);
     else q('INSERT INTO users(email,name,role,active,invite_token,created_at,created_by) VALUES(?,?,?,?,?,?,?)', [$email, $name, $role, 1, $tok, now(), $u['name']]);
     $link = BASE_URL . '/?invite=' . $tok;
-    $merr = '';
-    $sent = send_mail($email, 'Ton accès équipe Pizza Mudio', "Salut $name,\n\nVoici ton lien pour créer ton compte (choisis ton mot de passe) :\n$link\n\nL'application est ouverte pendant les heures de service uniquement.\n", $merr);
+    // plus d'e-mail automatique : le gérant copie le message et l'envoie lui-même
+    $sent = false; $merr = '';
     jout(['ok' => true, 'link' => $link, 'mailed' => $sent, 'mail_error' => $merr]);
   }
   case 'user_tempnotify': need_admin(); ensure_user_cols();
