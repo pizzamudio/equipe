@@ -48,7 +48,7 @@ switch ($a) {
     need_user(); ensure_chores(); $svc = current_svc(); $out = [];
     foreach (array_keys($SITES) as $sk) {
       $ts = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$sk, $svc]);
-      foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? ORDER BY id', [$sk, $svc]) as $c) $ts[] = chore_task($c);
+      foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 ORDER BY id', [$sk]) as $c) $ts[] = chore_task($c);
       $eq = array_map(fn($e) => ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'], 'last' => null], rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$sk]));
       $out[$sk] = ['tasks' => array_map(fn($t) => norm_task($t, []), $ts), 'equips' => $eq];
     }
