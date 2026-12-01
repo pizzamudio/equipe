@@ -26,6 +26,6 @@ function set(v){p=v;s.style.setProperty('--p',v.toFixed(1));pc.textContent=Math.
 (function tick(){if(end||!document.getElementById('spl'))return;set(92*(1-Math.exp(-(Date.now()-t0)/1600)));requestAnimationFrame(tick)})();
 window.splashEnd=function(){if(!document.getElementById('spl'))return Promise.resolve();end=true;set(100);return new Promise(function(r){setTimeout(r,450)})}})();</script>
 <noscript><p style="padding:20px">JavaScript est nécessaire.</p></noscript>
-<script src="assets/admin.js?v=65"></script>
+<script src="assets/admin.js?v=66"></script>
 </body>
 </html>

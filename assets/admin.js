@@ -467,7 +467,7 @@ async function tour() {
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   const C = { '-1': ['#8a8178', '⚪', 'Fermé'], 0: ['var(--ok)', '🟢', 'Tout va bien'], 1: ['var(--gold)', '🟠', 'À surveiller'], 2: ['var(--bad)', '🔴', 'Urgent'] };
   const worst = Math.max(...j.sites.map((x) => x.lvl));
-  const adm = ROLE === 'admin', go = (k) => (k ? ` data-go="${k}" style="cursor:pointer"` : ''), tmpT = adm ? 'temps' : 'releves';
+  const adm = ROLE === 'admin', go = (k) => (k ? ` data-go="${k}" style="cursor:pointer"` : ''), tmpT = 'releves';
   const whyGo = (w) => /alerte/i.test(w) ? (adm ? 'alertes' : '') : /temp|relev/i.test(w) ? tmpT : /livraison/i.test(w) ? 'livraisons' : /signal/i.test(w) ? 'signalements' : /photo|v[ée]rif/i.test(w) ? 'verif' : /rapport/i.test(w) ? 'rapports' : '';
   const quick = [adm && pend.alerts ? ['alertes', '🔔 Alertes', pend.alerts] : null, pend.verif ? ['verif', '📸 Photos à vérifier', pend.verif] : null, pend.reports ? ['rapports', '📝 Rapports', pend.reports] : null].filter(Boolean);
   V().innerHTML = `<p class="mut" style="margin:0 0 10px">${worst < 0 ? 'Les deux pizzerias sont fermées pour le moment.' : worst === 0 ? '✅ Tout est en ordre dans les deux pizzerias.' : worst === 1 ? '🟠 Quelques points à surveiller.' : '🔴 Il y a de l\'urgent à regarder.'} · mis à jour à ${esc(j.now)} (actualisé tout seul)</p>
