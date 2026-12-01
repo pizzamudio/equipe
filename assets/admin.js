@@ -14,7 +14,7 @@ async function api(a, o = {}) {
 }
 // la page de gestion se met à jour toute seule : nouvelle version + rafraîchissement des écrans de lecture
 const MYV = ((document.querySelector('script[src*="admin.js"]') || {}).src || '').split('v=')[1] || '';
-(() => { const e = document.createElement('div'); e.className = 'vtag'; e.textContent = 'v' + MYV; (document.body || document.documentElement).appendChild(e); })(); // numéro de version, tout en bas
+(() => { const e = document.createElement('div'); e.className = 'vtag'; e.textContent = 'Créée par GRECH · v' + MYV; (document.body || document.documentElement).appendChild(e); })(); // numéro de version, tout en bas
 function idle() { const ae = document.activeElement; return !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) && !document.querySelector('.lightbox,.sheet,.modal,[role=dialog]'); }
 function checkVer(v) {
   if (!v || !MYV || v === MYV) return;
