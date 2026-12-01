@@ -34,5 +34,7 @@ php -S 127.0.0.1:8200                # requêtes avec l'en-tête X-EQ: 1
 
 ## À faire / en cours
 - Écran Service de plus en plus épuré quand les tâches sont faites (message du jour puis « En direct » repliés, tâches faites retirées, flamme du logo qui se remplit, écran final « Service terminé, bravo ! »). **Toujours garder un bouton « Aider un collègue »** (tâches restantes des autres) visible.
+- **En attente (besoin du Mac connecté) :** pizzeria 400, tâche du lavage du micro-ondes : ajouter dans « Infos » « Il faut d'abord enlever la caisse posée au-dessus du micro-ondes pour pouvoir le nettoyer. » (via la gestion des tâches, route admin existante).
+- E-mail d'alerte au gérant : supprimer ou non ? (question posée à Emmanuel). Mot de passe d'application Gmail à refaire par lui.
 - Questions ouvertes pour Emmanuel : doublon Valentin (id 11 ou 15), limite congélateur −17 ou −16, Anthony Chevalier sans notifications, Yusha/Kilian connexion, Ryhan sans compte, Endy Morel (besoin d'un e-mail).
 - Non vérifié sur de vrais téléphones : verdicts IA, notifications de vérification, écran de démarrage, « Voir comme » en horaire fermé.
