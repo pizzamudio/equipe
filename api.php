@@ -4,6 +4,7 @@ $a = $_GET['a'] ?? '';
 $isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
 if ($isPost && ($_SERVER['HTTP_X_EQ'] ?? '') !== '1') fail('Requête refusée', 403);
 $in = $_POST;
+if ($isPost && !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && !str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) { http_response_code(413); header('Content-Type: application/json'); echo json_encode(['ok' => false, 'error' => 'Photos trop lourdes pour le serveur, réessaie (ou prends-les une par une).']); exit; }
 if ($isPost && !$in && str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) $in = json_decode(file_get_contents('php://input'), true) ?: [];
 $u = me();
 $site = $in['site'] ?? ($_GET['site'] ?? '');

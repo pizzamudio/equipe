@@ -21,7 +21,36 @@ async function api(a, o = {}) {
     if (o.body instanceof FormData) init.body = o.body;
     else { init.body = JSON.stringify(o.body); init.headers['Content-Type'] = 'application/json'; }
   }
-  try { const r = await fetch(url, init); return await r.json(); } catch (e) { return { ok: false, error: 'Pas de connexion. Réessaie.' }; }
+  if (init.body instanceof FormData) init.body = await shrinkForm(init.body);
+  const up = init.body instanceof FormData; let last = null;
+  for (let k = 0; k < (up ? 3 : 1); k++) { // les envois de photos sont retentés automatiquement (réseau faible en cuisine)
+    try {
+      const r = await fetch(url, init);
+      if (r.status === 413) return { ok: false, error: 'Photos trop lourdes, réessaie.' };
+      return await r.json();
+    } catch (e) { last = e; if (k < 2 && up) await new Promise((res) => setTimeout(res, 1500 * (k + 1))); }
+  }
+  return { ok: false, net: true, error: 'Pas de connexion. Réessaie.' };
+}
+// réduit les photos (1280 px, JPEG) avant l'envoi : 3 photos de téléphone brutes peuvent dépasser la limite du serveur et ne rien enregistrer
+async function shrinkImg(f) {
+  try {
+    if (!f || !/^image\//.test(f.type || 'image/jpeg') || f.size < 350000) return f;
+    let bmp; try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { bmp = null; }
+    if (!bmp) { bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(f); }); }
+    const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight, k = Math.min(1, 1280 / Math.max(w, h));
+    const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.8));
+    return b && b.size < f.size ? new File([b], 'photo.jpg', { type: 'image/jpeg' }) : f;
+  } catch (e) { return f; }
+}
+async function shrinkForm(fd) {
+  let has = false; for (const [, v] of fd.entries()) if (v instanceof File) { has = true; break; }
+  if (!has) return fd;
+  const out = new FormData();
+  for (const [k, v] of fd.entries()) out.append(k, v instanceof File ? await shrinkImg(v) : v);
+  return out;
 }
 // gère les réponses « connexion requise » et « accès fermé » ; retourne true si l'écran a changé
 function guard(j) {
@@ -31,8 +60,17 @@ function guard(j) {
 }
 function stopPoll() { clearInterval(st.timer); st.timer = null; }
 function head(chip) {
-  return `<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? `<span class="chip">${esc(chip)}</span>` : ''}</div>`;
+  return `<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
 }
+// un clic sur le nom de la pizzeria en haut propose de changer de pizzeria
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-sw]'); if (!b || busy || document.getElementById('swp')) return;
+  const o = document.createElement('div'); o.id = 'swp'; o.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px';
+  o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0;text-align:center">Tu es à quelle pizzeria ?</h2>${Object.entries(st.sites).map(([k, x]) => `<button class="site" data-k="${esc(k)}" style="${k === st.site ? 'outline:2px solid var(--or)' : ''}"><b>${esc(x.name)}</b><span>${esc(x.place)}${k === st.site ? ' · ici' : ''}</span></button>`).join('')}<button class="btn ghost" id="swx">Annuler</button></div>`;
+  document.body.appendChild(o);
+  o.onclick = (ev) => { if (ev.target === o || ev.target.id === 'swx') o.remove(); };
+  o.querySelectorAll('.site').forEach((x) => x.onclick = () => { o.remove(); if (x.dataset.k === st.site) return; st.site = x.dataset.k; localStorage.setItem('site', st.site); st.svcShown = ''; viewService(); });
+});
 function lastWordOrange(t) { const w = t.split(' '); const l = w.pop(); return (w.length ? esc(w.join(' ')) + ' ' : '') + `<em>${esc(l)}</em>`; }
 
 let skipPush = false;
@@ -165,7 +203,7 @@ function viewSites() {
 
 // ---------- service ----------
 function nav(on) {
-  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button>${st.user && st.user.tacc ? `<button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button>` : ''}<button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button><button data-n="sites">Pizzeria</button><button data-n="out">Quitter</button></div>`;
+  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button>${st.user && st.user.tacc ? `<button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button>` : ''}<button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button><button data-n="out">Quitter</button></div>`;
 }
 function bindNav() {
   app.querySelectorAll('.nav button').forEach((b) => b.onclick = () => {
@@ -286,6 +324,7 @@ async function send(data, photo) {
   const j = await api('check', { body: fd });
   app.style.opacity = ''; busy = false;
   if (guard(j)) return;
+  if (!j.ok && j.net && photo && confirm('L\'envoi a échoué (réseau). Tes photos sont gardées : réessayer maintenant ?')) return send(data, photo);
   if (!j.ok) alert(j.error);
   if (j.ok && j.closed) { await viewService(true); return celebrate(); }
   viewService(true);
