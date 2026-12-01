@@ -616,7 +616,7 @@ switch ($a) {
   case 'temps_hist': need_admin(); jout(['ok' => true, 'temps' => rows('SELECT * FROM temps ORDER BY id DESC LIMIT 120')]);
 
   case 'login_log': need_admin(); ensure_security(); jout(['ok' => true, 'items' => rows('SELECT l.email,l.ip,l.ok,l.note,l.at,l.ua,(SELECT name FROM users u WHERE u.email=l.email) name FROM login_log l ORDER BY l.id DESC LIMIT 60')]);
-  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,temp_access,phone,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
+  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,temp_access,phone,(SELECT COUNT(*) FROM push_subs ps WHERE ps.user_id=users.id) push,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
   case 'invite': {
     need_admin();
     $email = strtolower(trim($in['email'] ?? '')); $name = trim($in['name'] ?? '');
