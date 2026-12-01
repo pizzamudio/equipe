@@ -154,10 +154,11 @@ function ensure_assign(): void {
 }
 // Répartition au hasard des tâches entre les employés présents (ceux qui ont ouvert la pizzeria pour ce service).
 // Stable : une tâche garde son employé tant qu'il est présent ; un nouvel arrivant récupère sa part sur les plus chargés.
-function assign_sync(int $svid, array $tasks, array $checks): array {
+function assign_sync(int $svid, array $tasks, array $checks, array $extra = []): array {
   ensure_assign();
   $present = array_map('intval', array_column(rows("SELECT p.user_id FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$svid]), 'user_id'));
   $ex = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svid]) as $r) $ex[(int)$r['task_id']] = (int)$r['user_id'];
+  $present = array_values(array_unique(array_merge($present, array_map('intval', $extra))));
   if (!$present) return $ex;
   $load = array_fill_keys($present, 0); $pending = []; $un = [];
   foreach ($tasks as $t) {

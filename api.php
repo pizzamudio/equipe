@@ -136,7 +136,16 @@ switch ($a) {
     if ($u['role'] === 'staff' && !$sv['closed_at']) {
       ensure_assign();
       if (!row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]); } catch (Throwable $e) {} }
-      $asg = assign_sync((int)$sv['id'], $raw, $checks);
+      // les personnes prévues au planning pour ce service sont comptées d'avance (jusqu'à 30 min après le début), même si elles ne sont pas encore connectées
+      $exp = [];
+      try {
+        ensure_planning();
+        foreach (rows("SELECT s.user_id,s.t_from FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.site=? AND s.day=? AND s.user_id IS NOT NULL AND uu.active=1 AND uu.role='staff'", [$site, (string)date('N')]) as $sh) {
+          if (($svc === 'midi') !== ($sh['t_from'] < '16:00')) continue;
+          if (time() <= strtotime(today() . ' ' . $sh['t_from'] . ':00') + 1800) $exp[] = (int)$sh['user_id'];
+        }
+      } catch (Throwable $e) {}
+      $asg = assign_sync((int)$sv['id'], $raw, $checks, $exp);
     }
     $GLOBALS['NAMES_MAP'] = []; foreach (rows('SELECT id,name FROM users') as $r) $GLOBALS['NAMES_MAP'][(int)$r['id']] = explode(' ', $r['name'])[0];
     $tasks = array_map(fn($t) => norm_task($t, $checks, $u, $asg), $raw);
