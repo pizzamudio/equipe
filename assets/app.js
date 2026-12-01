@@ -264,12 +264,12 @@ function viewSites() {
 
 // ---------- service ----------
 function nav(on) {
-  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button>${st.user && st.user.tacc ? `<button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button>` : ''}<button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button><button data-n="out">Quitter</button></div>`;
+  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button>${st.user && st.user.tacc ? `<button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button>` : ''}<button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button>${st.user && ['admin', 'manager'].includes(st.user.role) && !st.as ? `<button data-n="gestion">${st.user.role === 'admin' ? 'Gestion' : 'Vérifier'}</button>` : ''}<button data-n="out">Quitter</button></div>`;
 }
 function bindNav() {
   app.querySelectorAll('.nav button').forEach((b) => b.onclick = () => {
     const n = b.dataset.n;
-    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'suivi') viewSuivi(); else if (n === 'detente') viewDetente(); else if (n === 'sites') viewSites(); else logout();
+    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'suivi') viewSuivi(); else if (n === 'detente') viewDetente(); else if (n === 'sites') viewSites(); else if (n === 'gestion') location.href = 'admin.html'; else logout();
   });
 }
 async function viewService(silent) {
