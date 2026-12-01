@@ -321,9 +321,10 @@ switch ($a) {
                                  : rows("SELECT r.*,u.name asked_name FROM photo_rv r LEFT JOIN users u ON u.id=r.asked_to WHERE r.status='pending' AND r.asked_to=? ORDER BY r.id", [$u['id']]);
     jout(['ok' => true, 'items' => $it, 'sites' => $SITES]);
   }
-  case 'verif_history': { // historique réservé au gérant : photo avant refus, décision, et ce que l'employé a refait ensuite
-    need_admin(); ensure_ai_cols();
-    $it = rows("SELECT r.*,u.name asked_name FROM photo_rv r LEFT JOIN users u ON u.id=r.asked_to WHERE r.status<>'pending' ORDER BY r.decided_at DESC, r.id DESC LIMIT 80");
+  case 'verif_history': { // photo avant refus, décision, et ce que l'employé a refait ensuite : tout l'historique pour le gérant, les dernières 24 h pour les responsables
+    need_mgr(); ensure_ai_cols();
+    $it = $u['role'] === 'admin' ? rows("SELECT r.*,u.name asked_name FROM photo_rv r LEFT JOIN users u ON u.id=r.asked_to WHERE r.status<>'pending' ORDER BY r.decided_at DESC, r.id DESC LIMIT 80")
+                                 : rows("SELECT r.*,u.name asked_name FROM photo_rv r LEFT JOIN users u ON u.id=r.asked_to WHERE r.status<>'pending' AND r.decided_at>=? ORDER BY r.decided_at DESC, r.id DESC LIMIT 80", [date('Y-m-d H:i:s', time() - 86400)]);
     foreach ($it as &$x) { $c = row('SELECT photo,rv,done_at,user_name FROM checks WHERE service_id=? AND task_id=?', [$x['service_id'], $x['task_id']]); $x['after'] = $c ?: null; } unset($x);
     jout(['ok' => true, 'items' => $it, 'sites' => $SITES]);
   }

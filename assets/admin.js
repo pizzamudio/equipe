@@ -437,18 +437,18 @@ async function verif() {
   if (rest.length) h += `<h2>${focus ? 'Autres photos en attente' : 'En attente'}</h2><div class="stack">${rest.map((x) => card(x)).join('')}</div>`;
   if (!j.items.length) h += '<div class="banner">✅ Aucune photo en attente. L\'employé choisit qui doit vérifier quand l\'IA doute d\'une photo.</div>';
   if (!focus) h = `<p class="mut" style="margin:0 0 10px">L'employé n'est pas bloqué : la tâche est déjà cochée. Si tu refuses, elle redevient à faire et il est prévenu avec ta raison.</p>` + h;
-  h += ROLE === 'admin' ? '<h2>Historique</h2><div id="vh" class="stack"><span class="mut">Chargement…</span></div>' : '';
+  h += `<h2>Historique${ROLE === 'admin' ? '' : ' (dernières 24 h)'}</h2><div id="vh" class="stack"><span class="mut">Chargement…</span></div>`;
   V().innerHTML = h;
   V().querySelectorAll('.thumbs img').forEach((im) => im.onclick = () => lightbox(im.src));
   const done = async (id, body, b) => { b.disabled = true; const r = await api('verif_decide', { body: Object.assign({ id }, body) }); if (!r.ok) alert(r.error); VF = 0; history.replaceState(null, '', location.pathname); verif(); };
   V().querySelectorAll('[data-ok]').forEach((b) => b.onclick = () => done(+b.dataset.ok, { ok: 1 }, b));
   V().querySelectorAll('[data-no]').forEach((b) => b.onclick = () => done(+b.dataset.no, { ok: 0, why: (V().querySelector(`[data-why="${b.dataset.no}"]`) || {}).value || '' }, b));
-  if (ROLE === 'admin') verifHistory();
+  verifHistory();
 }
 async function verifHistory() {
   const j = await api('verif_history'); const box = $('#vh'); if (!box) return;
   if (!j.ok) { box.innerHTML = `<span class="err">${esc(j.error)}</span>`; return; }
-  if (!j.items.length) { box.innerHTML = '<div class="banner">Aucune décision pour le moment.</div>'; return; }
+  if (!j.items.length) { box.innerHTML = `<div class="banner">Aucune décision ${ROLE === 'admin' ? 'pour le moment' : 'ces dernières 24 h'}.</div>`; return; }
   const aft = (x) => { const c = x.after; if (x.status === 'ok') return ''; if (!c) return '<div class="mut">↻ Pas encore refait.</div>';
     const st = c.rv === 'pending' ? '⏳ nouvelle photo en attente de vérification' : c.rv === 'ok' ? '✅ nouvelle photo acceptée' : c.rv === 'no' ? '❌ nouvelle photo refusée' : '✔️ refait, photo passée sans doute (IA)';
     return `<div><small class="mut">Après (${esc(hm(c.done_at))}) · ${st}</small><div class="thumbs">${imgs(c.photo)}</div></div>`; };
