@@ -77,13 +77,14 @@ async function init() {
   if (inv) return viewInvite(inv);
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
-  Object.assign(st, { user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
+  Object.assign(st, { planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);
   if (!(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate();
   route();
 }
 function route() {
+  if (/[?&]pick=1/.test(location.search)) { history.replaceState(null, '', '/'); st.site = ''; }
   if (!st.sites[st.site]) viewSites(); else viewService();
   if (st.tour) showTour();
 }
@@ -153,7 +154,7 @@ function viewSites() {
   const hr = new Date().getHours();
   app.innerHTML = `<div class="enter">${head()}<div class="eyebrow">${IC.flame}<span>Bonjour ${esc(st.user.name)}</span></div>
     <h1>Où es-tu ce <em>${hr < 16 ? 'midi' : 'soir'} ?</em></h1>
-    <div class="stack" style="margin-top:22px">${Object.entries(st.sites).map(([k, s]) => `<button class="site" data-k="${esc(k)}"><b>${esc(s.name)}</b><span>${esc(s.place)}</span></button>`).join('')}</div>
+    <div class="stack" style="margin-top:22px">${Object.entries(st.sites).map(([k, s]) => `<button class="site" data-k="${esc(k)}"><b>${esc(s.name)}</b><span>${esc(s.place)}${st.planned === k ? ' · 📅 prévu au planning' : ''}</span></button>`).join('')}</div>
     <p class="mut" style="font-size:13px">Tu pourras changer de pizzeria à tout moment.</p>
     ${st.user.role === 'admin' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Ouvrir la gestion</a>' : st.user.role === 'manager' ? '<a class="btn ghost" href="admin.html" style="margin-top:8px">Vérifier les fins de service</a>' : ''}
     <div class="spacer"></div><button class="btn ghost small" id="td">🧪 Mode essai : je teste l'appli</button><button class="btn ghost small" id="tr">Revoir le tutoriel</button><button class="btn ghost small" id="lo">Me déconnecter</button></div>`;

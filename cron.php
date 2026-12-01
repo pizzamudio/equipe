@@ -51,6 +51,24 @@ foreach ($h as $w) {
     $out[] = "rappel temperatures $code $svc";
   }
 }
+// Début de service selon le planning : notification perso « choisis ta pizzeria »
+try {
+  ensure_planning(); ensure_assign();
+  $tn = (string)date('N');
+  foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL', [$tn]) as $sh) {
+    if (!(int)$sh['ua']) continue;
+    $t0 = strtotime(today() . ' ' . $sh['t_from'] . ':00');
+    if (time() < $t0 || time() > $t0 + 40 * 60) continue;
+    $k = 'sp_' . $sh['id'] . '_' . today();
+    if (setting($k)) continue;
+    $svc = $sh['t_from'] < '16:00' ? 'midi' : 'soir';
+    $svr = service_row((string)$sh['site'], $svc, false);
+    if ($svr && row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$svr['id'], $sh['user_id']])) { set_setting($k, '1'); continue; }
+    set_setting($k, '1');
+    push_user((int)$sh['user_id'], '🍕 Ton service commence !', 'Ouvre l\'appli et choisis ta pizzeria (prévu : ' . ($SITES[$sh['site']]['name'] ?? $sh['site']) . ').', '/?pick=1');
+    $out[] = 'début planning ' . $sh['name'];
+  }
+} catch (Throwable $e) {}
 // Purge des photos > PHOTO_DAYS jours
 $limit = time() - PHOTO_DAYS * 86400; $n = 0;
 foreach (glob(DATA_DIR . '/photos/*/*.jpg') ?: [] as $f) if (filemtime($f) < $limit) { @unlink($f); $n++; }

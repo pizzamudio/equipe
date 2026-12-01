@@ -158,20 +158,32 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   ensure_assign();
   $present = array_map('intval', array_column(rows("SELECT p.user_id FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$svid]), 'user_id'));
   $ex = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svid]) as $r) $ex[(int)$r['task_id']] = (int)$r['user_id'];
-  $present = array_values(array_unique(array_merge($present, array_map('intval', $extra))));
-  if (!$present) return $ex;
-  $load = array_fill_keys($present, 0); $pending = []; $un = [];
-  foreach ($tasks as $t) {
-    $tid = (int)$t['id']; if (!empty($t['only_users'])) continue;
-    $done = isset($checks[$tid]);
-    if (isset($ex[$tid]) && in_array($ex[$tid], $present, true)) { $load[$ex[$tid]]++; if (!$done) $pending[$ex[$tid]][] = $tid; }
-    elseif (!$done) $un[] = $tid;
-    elseif (isset($ex[$tid])) { unset($ex[$tid]); q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $tid]); }
-  }
+  $elig = array_values(array_unique(array_merge($present, array_map('intval', $extra))));
+  if (!$elig) return $ex;
   $put = function (int $tid, int $uid) use ($svid, &$ex) {
     try { q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $tid]); q('INSERT INTO svc_assign(service_id,task_id,user_id) VALUES(?,?,?)', [$svid, $tid, $uid]); } catch (Throwable $e) {}
     $ex[$tid] = $uid;
   };
+  $drop = function (int $tid) use ($svid, &$ex) { if (isset($ex[$tid])) { unset($ex[$tid]); q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $tid]); } };
+  $isDish = fn($t) => (bool)preg_match('~plonge|serpilli~iu', (string)$t['title']);
+  $free = array_values(array_filter($tasks, fn($t) => empty($t['only_users'])));
+  // à partir de 2 personnes : une seule fait la plonge + la serpillière, et rien d'autre
+  $pp = null;
+  if (count($elig) >= 2) {
+    foreach ($free as $t) if ($isDish($t) && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $elig, true)) { $pp = $ex[(int)$t['id']]; break; }
+    if ($pp === null) $pp = $elig[array_rand($elig)];
+  }
+  $pool = $pp === null ? $elig : array_values(array_diff($elig, [$pp]));
+  $normal = []; $dish = [];
+  foreach ($free as $t) { if ($pp !== null && $isDish($t)) $dish[] = $t; else $normal[] = $t; }
+  foreach ($dish as $t) { $tid = (int)$t['id']; if (!isset($checks[$tid]) && ($ex[$tid] ?? 0) !== $pp) $put($tid, $pp); }
+  $load = array_fill_keys($pool, 0); $pending = []; $un = [];
+  foreach ($normal as $t) {
+    $tid = (int)$t['id']; $done = isset($checks[$tid]);
+    if (isset($ex[$tid]) && in_array($ex[$tid], $pool, true)) { $load[$ex[$tid]]++; if (!$done) $pending[$ex[$tid]][] = $tid; }
+    elseif (!$done) $un[] = $tid;
+    else $drop($tid);
+  }
   $minu = function () use (&$load) { $m = min($load); $c = array_keys(array_filter($load, fn($v) => $v === $m)); return $c[array_rand($c)]; };
   shuffle($un);
   foreach ($un as $tid) { $u = $minu(); $put($tid, $u); $load[$u]++; $pending[$u][] = $tid; }
