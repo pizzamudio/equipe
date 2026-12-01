@@ -146,7 +146,18 @@ switch ($a) {
           if (time() <= strtotime(today() . ' ' . $sh['t_from'] . ':00') + 1800) $exp[] = (int)$sh['user_id'];
         }
       } catch (Throwable $e) {}
+      $before = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) if (!isset($checks[(int)$r['task_id']])) $before[(int)$r['user_id']][] = (int)$r['task_id'];
       $asg = assign_sync((int)$sv['id'], $raw, $checks, $exp);
+      // quelqu'un d'autre voit ses tâches changer à cause de cette arrivée : notification (au plus 1 toutes les 5 min par personne)
+      $after = []; foreach ($asg as $tid => $uid) if (!isset($checks[$tid])) $after[$uid][] = $tid;
+      foreach ($after + $before as $uid => $_) {
+        if ($uid === (int)$u['id']) continue;
+        $a1 = $before[$uid] ?? []; $a2 = $after[$uid] ?? []; sort($a1); sort($a2);
+        if ($a1 === $a2) continue;
+        $kk = 'ra_' . $sv['id'] . '_' . $uid; if (time() - (int)setting($kk, '0') < 300) continue;
+        set_setting($kk, (string)time());
+        push_user((int)$uid, '🔄 Tes tâches ont changé', explode(' ', $u['name'])[0] . ' vient d\'arriver : la répartition a été mise à jour.', '/');
+      }
     }
     $GLOBALS['NAMES_MAP'] = []; foreach (rows('SELECT id,name FROM users') as $r) $GLOBALS['NAMES_MAP'][(int)$r['id']] = explode(' ', $r['name'])[0];
     $tasks = array_map(fn($t) => norm_task($t, $checks, $u, $asg), $raw);

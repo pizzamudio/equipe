@@ -762,4 +762,7 @@ function exitDemo() {
 window.viewService = viewService;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st.view === 'service' && !busy) viewService(true); });
+window.addEventListener('focus', () => { if (st.view === 'service' && !busy) viewService(true); });
+window.addEventListener('pageshow', () => { if (st.view === 'service' && !busy) viewService(true); });
+window.addEventListener('online', () => { if (st.view === 'service' && !busy) viewService(true); });
 init();
