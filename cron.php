@@ -109,7 +109,8 @@ try {
   $tn = (string)date('N');
   foreach (rows('SELECT s.* FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,\'\')<>\'École\' AND u.role=\'staff\'', [$tn]) as $sh) { // employés seulement : plus d'alerte pour Jérôme (responsable)
     $t0 = strtotime(today() . ' ' . $sh['t_from'] . ':00'); $t1 = strtotime(today() . ' ' . $sh['t_to'] . ':00');
-    if (time() < $t1 || time() > $t1 + 3 * 3600) continue;
+    $tmin = max($t1, strtotime(today() . ' 21:45:00')); // alerte d'inactivité : jamais avant 21h45
+    if (time() < $tmin || time() > $tmin + 3 * 3600) continue;
     $ki = 'ia_' . $sh['id'] . '_' . today();
     if (setting($ki)) continue;
     $since = date('Y-m-d H:i:s', $t0 - 15 * 60); $uid = (int)$sh['user_id'];
