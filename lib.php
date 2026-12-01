@@ -29,7 +29,8 @@ function today(): string { return date('Y-m-d'); }
 
 function app_ver(): string { static $v = null; if ($v === null) { $t = @file_get_contents(__DIR__ . '/index.html'); $v = ($t && preg_match('~app\.js\?v=(\d+)~', $t, $m)) ? $m[1] : ''; } return $v; }
 function jout($d, int $code = 200): void {
-  if (is_array($d) && !isset($d['ver'])) $d['ver'] = app_ver(); // la version de l'appli : les téléphones se mettent à jour tout seuls
+  if (is_array($d) && !isset($d['ver'])) $d['ver'] = app_ver();
+  if (is_array($d) && !isset($d['aver'])) { static $av = null; if ($av === null) { $t = @file_get_contents(__DIR__ . '/admin.html'); $av = ($t && preg_match('~admin\.js\?v=(\d+)~', $t, $m)) ? $m[1] : ''; } $d['aver'] = $av; } // la version de l'appli : les téléphones se mettent à jour tout seuls
   http_response_code($code);
   header('Content-Type: application/json; charset=utf-8');
   header('Cache-Control: no-store');

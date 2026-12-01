@@ -10,8 +10,25 @@ async function api(a, o = {}) {
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
   const init = { credentials: 'same-origin', headers: { 'X-EQ': '1' } };
   if (o.body) { init.method = 'POST'; init.body = JSON.stringify(o.body); init.headers['Content-Type'] = 'application/json'; }
-  try { return await (await fetch(url, init)).json(); } catch (e) { return { ok: false, error: 'Pas de connexion.' }; }
+  try { const j = await (await fetch(url, init)).json(); if (j && j.aver) checkVer(j.aver); return j; } catch (e) { return { ok: false, error: 'Pas de connexion.' }; }
 }
+// la page de gestion se met à jour toute seule : nouvelle version + rafraîchissement des écrans de lecture
+const MYV = ((document.querySelector('script[src*="admin.js"]') || {}).src || '').split('v=')[1] || '';
+function idle() { const ae = document.activeElement; return !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) && !document.querySelector('.lightbox,.sheet,.modal,[role=dialog]'); }
+function checkVer(v) {
+  if (!v || !MYV || v === MYV) return;
+  if (!idle()) { setTimeout(() => checkVer(v), 5000); return; }
+  try { if (sessionStorage.getItem('av') === v) return; sessionStorage.setItem('av', v); } catch (e) {}
+  location.reload();
+}
+const LIVE = ['rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
+function liveRefresh() {
+  if (document.hidden || !idle() || !LIVE.includes(tab) || location.hash.startsWith('#rapport-')) return;
+  const y = window.scrollY; Promise.resolve(shell()).then(() => window.scrollTo(0, y));
+}
+setInterval(() => { if (typeof shell === 'function' && $('#tabs')) liveRefresh(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#tabs')) { refreshPending(); liveRefresh(); } });
+window.addEventListener('focus', () => { if ($('#tabs')) { refreshPending(); liveRefresh(); } });
 const fdate = (d) => { const [y, m, j] = d.split('-'); const dt = new Date(+y, +m - 1, +j); return dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); };
 const hm = (s) => (s || '').slice(11, 16);
 function lightbox(src) {
@@ -96,7 +113,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  ({ rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  return ({ rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
