@@ -467,19 +467,24 @@ async function tour() {
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   const C = { '-1': ['#8a8178', '⚪', 'Fermé'], 0: ['var(--ok)', '🟢', 'Tout va bien'], 1: ['var(--gold)', '🟠', 'À surveiller'], 2: ['var(--bad)', '🔴', 'Urgent'] };
   const worst = Math.max(...j.sites.map((x) => x.lvl));
+  const adm = ROLE === 'admin', go = (k) => (k ? ` data-go="${k}" style="cursor:pointer"` : ''), tmpT = adm ? 'temps' : 'releves';
+  const whyGo = (w) => /alerte/i.test(w) ? (adm ? 'alertes' : '') : /temp|relev/i.test(w) ? tmpT : /livraison/i.test(w) ? 'livraisons' : /signal/i.test(w) ? 'signalements' : /photo|v[ée]rif/i.test(w) ? 'verif' : /rapport/i.test(w) ? 'rapports' : '';
+  const quick = [adm && pend.alerts ? ['alertes', '🔔 Alertes', pend.alerts] : null, pend.verif ? ['verif', '📸 Photos à vérifier', pend.verif] : null, pend.reports ? ['rapports', '📝 Rapports', pend.reports] : null].filter(Boolean);
   V().innerHTML = `<p class="mut" style="margin:0 0 10px">${worst < 0 ? 'Les deux pizzerias sont fermées pour le moment.' : worst === 0 ? '✅ Tout est en ordre dans les deux pizzerias.' : worst === 1 ? '🟠 Quelques points à surveiller.' : '🔴 Il y a de l\'urgent à regarder.'} · mis à jour à ${esc(j.now)} (actualisé tout seul)</p>
+  ${quick.length ? `<div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">${quick.map((q) => `<button class="btn small" data-go="${q[0]}">${q[1]} · ${q[2]}</button>`).join('')}</div>` : ''}
   <div class="stack">${j.sites.map((x) => {
     const c = C[x.lvl], pc = x.total ? Math.round(100 * x.done / x.total) : 0;
     return `<div class="card stack" style="padding:16px;border:2px solid ${c[0]}">
       <div class="row" style="gap:10px"><b class="grow" style="font-size:19px">${esc(x.name)}</b><span class="tag" style="background:${c[0]};color:#191517;font-weight:800">${c[1]} ${c[2]}</span></div>
-      ${x.why.length ? `<div style="color:${c[0]}">${x.why.map((w) => '• ' + esc(w)).join('<br>')}</div>` : ''}
-      ${x.alerts.map((a) => `<div class="banner" style="border-color:var(--bad)">⚠️ <small class="mut">${esc(a.at)}</small> ${esc(a.msg)}</div>`).join('')}
+      ${x.why.length ? `<div style="color:${c[0]}">${x.why.map((w) => { const g = whyGo(w); return '<span' + go(g) + '>• ' + esc(w) + (g ? ' ›' : '') + '</span>'; }).join('<br>')}</div>` : ''}
+      ${x.alerts.map((a) => `<div class="banner" ${adm ? 'data-go="alertes"' : ''} style="border-color:var(--bad);${adm ? 'cursor:pointer' : ''}">⚠️ <small class="mut">${esc(a.at)}</small> ${esc(a.msg)}${adm ? ' <b>›</b>' : ''}</div>`).join('')}
       <div><small class="mut">Service du ${x.svc === 'midi' ? 'midi' : 'soir'}${x.closed ? ' · ✅ clôturé' : ''}</small>
         <div class="bar" style="margin:6px 0 4px"><i style="width:${pc}%"></i></div><b>${x.done}</b> / ${x.total} tâches (${pc} %)</div>
       <div>👥 ${x.present.length ? x.present.map((p) => `<b>${esc(p.name)}</b> <small class="mut">${esc(p.at)}</small>`).join(' · ') : '<span class="mut">personne de connecté</span>'}</div>
-      <div class="row" style="flex-wrap:wrap;gap:6px"><span class="tag ${x.miss.length ? 'y' : ''}" style="${x.miss.length ? '' : 'color:var(--cream);border:1px solid var(--bd)'}">🌡️ ${x.miss.length ? 'manque : ' + esc(x.miss.join(', ')) : 'températures OK'}</span>${x.nc ? `<span class="tag" style="background:var(--bad);color:#fff">${x.nc} hors limites</span>` : ''}<span class="tag" style="color:var(--cream);border:1px solid var(--bd)">📦 ${x.recep} livraison${x.recep > 1 ? 's' : ''} aujourd'hui</span>${x.reports ? `<span class="tag y">⚠️ ${x.reports} signalement${x.reports > 1 ? 's' : ''}</span>` : ''}</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px"><span class="tag ${x.miss.length ? 'y' : ''}" data-go="${tmpT}" style="cursor:pointer;${x.miss.length ? '' : 'color:var(--cream);border:1px solid var(--bd)'}">🌡️ ${x.miss.length ? 'manque : ' + esc(x.miss.join(', ')) : 'températures OK'}</span>${x.nc ? `<span class="tag" data-go="${tmpT}" style="background:var(--bad);color:#fff;cursor:pointer">${x.nc} hors limites</span>` : ''}<span class="tag" data-go="livraisons" style="color:var(--cream);border:1px solid var(--bd);cursor:pointer">📦 ${x.recep} livraison${x.recep > 1 ? 's' : ''} aujourd'hui</span>${x.reports ? `<span class="tag y" data-go="signalements" style="cursor:pointer">⚠️ ${x.reports} signalement${x.reports > 1 ? 's' : ''}</span>` : ''}</div>
     </div>`;
   }).join('')}</div>${ROLE === 'admin' ? `<a class="btn ghost" style="margin-top:14px;display:block;text-align:center" href="api.php?a=export&month=${new Date().toISOString().slice(0, 7)}" target="_blank">📄 Rapport HACCP du mois (PDF)</a>` : ''}`;
+  V().querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { tab = b.dataset.go; history.replaceState(null, '', location.pathname); shell(); });
 }
 
 // ---------- export mensuel ----------
