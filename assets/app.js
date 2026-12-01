@@ -876,13 +876,13 @@ async function demoApi(a, o = {}) {
   const err = (error, code) => ({ ok: false, error, code });
   const miss = () => (st.user && st.user.tacc ? DM.equips.filter((e) => !e.last).map((e) => e.name) : []);
   switch (a) {
-    case 'service': return { ok: true, ai: !!(DM.src && DM.src.ai), assign: true, svc: DM.svc || 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
+    case 'service': return { ok: true, reviewers: [{ id: 1, name: 'Jérôme' }, { id: 2, name: 'Emmanuel' }], ai: !!(DM.src && DM.src.ai), assign: true, svc: DM.svc || 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
     case 'check': {
       if (DM.closed) return err('Service déjà clôturé.');
       const t = DM.tasks.find((x) => x.id === +g('task_id')); if (!t) return err('Tâche introuvable.');
       if (g('done') === '1') {
         if (t.photo_req && !(fd && fd.getAll('photos[]').length >= (t.photos_needed || 1))) return err('Photo(s) obligatoire(s) pour cette tâche.', 'photo_required');
-        t.done = true; t.by = st.user.name; t.has_photo = !!(fd && fd.getAll('photos[]').length);
+        t.done = true; t.by = st.user.name; t.has_photo = !!(fd && fd.getAll('photos[]').length); t.rv = g('ask_review') ? 'pending' : null; // essai : la demande est simulée
       } else { t.done = false; t.by = null; t.has_photo = false; }
       return { ok: true, closed: demoClose() };
     }
