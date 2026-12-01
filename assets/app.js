@@ -84,9 +84,13 @@ function guard(j) {
 }
 function stopPoll() { clearInterval(st.timer); st.timer = null; }
 function head(chip) {
-  return `<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
+  return `${st.as ? `<div class="banner" style="border-color:var(--gold);margin-bottom:10px;display:flex;align-items:center;gap:10px"><span class="grow">👁️ Tu vois l'appli comme <b>${esc(st.as)}</b> (lecture seule)</span><button class="btn small" data-vas="1">Quitter</button></div>` : ''}<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
 }
 // un clic sur le nom de la pizzeria en haut propose de changer de pizzeria
+document.addEventListener('click', async (e) => { // « voir comme » (gérant uniquement)
+  const a = e.target.closest && e.target.closest('[data-as]'); if (a) { e.preventDefault(); const r = await api('view_as', { body: { id: +a.dataset.as } }); if (r.ok) location.href = '/'; else alert(r.error); return; }
+  const q = e.target.closest && e.target.closest('[data-vas]'); if (q) { await api('view_as_stop', { body: {} }); location.href = '/admin.html'; }
+});
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-sw]'); if (!b || busy || document.getElementById('swp')) return;
   const o = document.createElement('div'); o.id = 'swp'; o.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px';
@@ -139,7 +143,7 @@ async function init() {
   if (inv) return viewInvite(inv);
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
-  Object.assign(st, { school: !!s.school, planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
+  Object.assign(st, { as: s.as || '', school: !!s.school, planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);
   if (!(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate();
@@ -295,7 +299,7 @@ function renderService() {
     ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">🌡️ Relevés de températures : à faire dès le début du service</b><br>Il manque : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
     ${motiv()}
     ${D.payback && !D.closed ? `<div class="banner" style="border-color:var(--ok);margin-bottom:10px"><b style="color:var(--ok)">🤝 ${esc(D.payback.name)} t'aide souvent !</b><br>Aide-le ${D.svc === 'midi' ? 'ce midi' : 'ce soir'} sur « ${esc(D.payback.title)} » à sa place, pour lui rendre la pareille.<br><button class="btn small" id="pb" style="margin-top:10px">Je l'aide sur cette tâche</button></div>` : ''}
-    ${D.board && !D.closed ? `<div class="banner" style="margin-bottom:10px;border-color:var(--gold)"><b style="color:var(--gold)">👥 En direct</b>${D.board.length ? D.board.map((b) => `<div style="margin-top:8px"><b>${b.here ? '🟢' : '🔴'} ${esc(b.name.split(' ')[0])}</b> ${b.here ? `<span class="chip" style="font-size:12px;padding:3px 10px;background:${b.wk === 'LDB' ? '#3aa0ff;color:#06131f' : 'var(--or);color:#191517'}">${esc(b.wk)}</span>` : ''} <small class="mut">${b.here ? 'depuis ' + esc(b.at) + (b.wrong ? ' ⚠️ prévu à ' + esc(b.pk) : '') : 'pas connecté' + (b.plan ? ' (prévu ' + esc(b.pk) + ' à ' + esc(b.plan) + ')' : '')}</small>${b.here ? `<br><small>${b.fin + b.did > 0 ? '✓ ' + (b.fin + b.did) + ' fait · ' : ''}${b.left.length ? 'À faire : ' + b.left.map(esc).join(', ') : 'Rien à faire pour l\'instant'}</small>` : ''}</div>`).join('') : '<br><small class="mut">Personne de connecté pour l\'instant.</small>'}</div>` : ''}
+    ${D.board && !D.closed ? `<div class="banner" style="margin-bottom:10px;border-color:var(--gold)"><b style="color:var(--gold)">👥 En direct</b>${D.board.length ? D.board.map((b) => `<div style="margin-top:8px"><b ${st.user && st.user.role === 'admin' && !st.as && b.uid ? `data-as="${b.uid}" style="cursor:pointer;text-decoration:underline dotted" title="Voir comme ${esc(b.name.split(' ')[0])}"` : ''}>${b.here ? '🟢' : '🔴'} ${esc(b.name.split(' ')[0])}${st.user && st.user.role === 'admin' && !st.as ? ' 👁️' : ''}</b> ${b.here ? `<span class="chip" style="font-size:12px;padding:3px 10px;background:${b.wk === 'LDB' ? '#3aa0ff;color:#06131f' : 'var(--or);color:#191517'}">${esc(b.wk)}</span>` : ''} <small class="mut">${b.here ? 'depuis ' + esc(b.at) + (b.wrong ? ' ⚠️ prévu à ' + esc(b.pk) : '') : 'pas connecté' + (b.plan ? ' (prévu ' + esc(b.pk) + ' à ' + esc(b.plan) + ')' : '')}</small>${b.here ? `<br><small>${b.fin + b.did > 0 ? '✓ ' + (b.fin + b.did) + ' fait · ' : ''}${b.left.length ? 'À faire : ' + b.left.map(esc).join(', ') : 'Rien à faire pour l\'instant'}</small>` : ''}</div>`).join('') : '<br><small class="mut">Personne de connecté pour l\'instant.</small>'}</div>` : ''}
     ${(D.notices || []).map((n) => `<div class="banner" style="border-color:${n.read ? 'var(--bd)' : 'var(--gold)'};margin-bottom:10px"><b style="color:var(--gold)">📣 Message de ${esc(n.created_by || 'ton responsable')}</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span>${n.read ? '<br><small class="mut">✓ Lu</small>' : `<br><button class="btn small" data-rd="${n.id}" style="margin-top:8px">J'ai lu ✓</button>`}</div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
     <div class="stack ${firstIn ? 'cascade' : ''}" style="margin-top:10px">${mineIdx.map((i) => rowT(D.tasks[i], i)).join('')}</div>
@@ -548,7 +552,7 @@ function planCards(j, o = {}) {
   return people.map((p) => {
     const tot = p.shifts.reduce((a, x) => a + Math.max(0, mins(x.t_to) - mins(x.t_from)), 0);
     return `<div class="card stack" style="padding:12px 14px;${p.me ? 'border-color:var(--or)' : ''}">
-      <div class="row"><b class="grow" style="font-size:17px">${esc(p.name)}</b>${p.me ? '<span class="tag o">MOI</span>' : ''}</div>
+      <div class="row"><b class="grow" style="font-size:17px">${esc(p.name)}</b>${st.user && st.user.role === 'admin' && !st.as && /^u\d+$/.test(p.key) && !p.me ? `<button class="btn ghost small" data-as="${p.key.slice(1)}">👁️ Voir comme</button>` : ''}${p.me ? '<span class="tag o">MOI</span>' : ''}</div>
       ${days.map((d) => {
         const l = p.shifts.filter((x) => String(x.day) === d).sort((a, b) => a.t_from.localeCompare(b.t_from));
         return `<div class="row" style="gap:8px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--bd);${+d === j.today ? 'background:rgba(255,255,255,.05)' : ''}"><span style="min-width:84px;font-weight:800;color:${l.length ? '#fff' : 'var(--mut)'}">${esc(DN[d])}</span>

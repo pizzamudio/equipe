@@ -21,6 +21,7 @@ function checkVer(v) {
   try { if (sessionStorage.getItem('av') === v) return; sessionStorage.setItem('av', v); } catch (e) {}
   location.reload();
 }
+document.addEventListener('click', async (e) => { const a = e.target.closest && e.target.closest('[data-as]'); if (!a) return; e.preventDefault(); const r = await api('view_as', { body: { id: +a.dataset.as } }); if (r.ok) location.href = '/'; else alert(r.error); });
 const LIVE = ['semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
 function liveRefresh() {
   if (document.hidden || !idle() || !LIVE.includes(tab) || location.hash.startsWith('#rapport-')) return;
@@ -44,6 +45,7 @@ async function boot() {
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
   SITES = s.sites;
+  if (s.as) { await api('view_as_stop', { body: {} }); return boot(); } // la gestion est toujours ouverte avec le vrai compte
   if (!s.user) return login();
   ROLE = s.user.role;
   if (!['admin', 'manager'].includes(ROLE)) { app.innerHTML = `<div class="top"><img class="logo" src="assets/logo.svg"></div><h1>Réservé au <em>gérant</em></h1><p class="mut">Cette page est protégée.</p><a class="btn" href="/">Retour</a>`; return; }
@@ -230,7 +232,7 @@ function planCards(j, o = {}) {
   return people.map((p) => {
     const tot = p.shifts.reduce((a, x) => a + Math.max(0, mins(x.t_to) - mins(x.t_from)), 0);
     return `<div class="card stack" style="padding:12px 14px;${p.me ? 'border-color:var(--or)' : ''}">
-      <div class="row"><b class="grow" style="font-size:17px">${esc(p.name)}</b>${p.me ? '<span class="tag o">MOI</span>' : ''}</div>
+      <div class="row"><b class="grow" style="font-size:17px">${esc(p.name)}</b>${ROLE === 'admin' && /^u\d+$/.test(p.key) && !p.me ? `<button class="btn ghost small" data-as="${p.key.slice(1)}">👁️ Voir comme</button>` : ''}${p.me ? '<span class="tag o">MOI</span>' : ''}</div>
       ${days.map((d) => {
         const l = p.shifts.filter((x) => String(x.day) === d).sort((a, b) => a.t_from.localeCompare(b.t_from));
         return `<div class="row" style="gap:8px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--bd);${+d === j.today ? 'background:rgba(255,255,255,.05)' : ''}"><span style="min-width:84px;font-weight:800;color:${l.length ? '#fff' : 'var(--mut)'}">${esc(DN[d])}</span>
@@ -418,7 +420,7 @@ async function suivi() {
   V().innerHTML = `<div class="row"><button class="btn ghost small" id="mp" aria-label="Mois précédent">‹</button><b class="grow" style="text-align:center;text-transform:capitalize">${esc(lab)}</b><button class="btn ghost small" id="mn" aria-label="Mois suivant">›</button></div>
     <p class="mut" style="font-size:13px;margin:8px 0">Classement du mois : celui qui fait le plus d'actions (tâches, relevés, livraisons, huile) est en haut.</p>
     <div class="banner"><b>Total équipe :</b> ${tot('tasks')} tâches · ${tot('finished')} parts validées · ${tot('temps')} relevés · ${tot('deliveries')} livraisons · ${tot('oil')} huile</div>
-    <div class="stack" style="margin-top:12px">${us.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="font-size:17px">${sc(u) && us.indexOf(u) < 3 ? ['🥇', '🥈', '🥉'][us.indexOf(u)] + ' ' : ''}${esc(u.name)}</b><span class="tag y">${sc(u)} ACTIONS</span>${u.role === 'manager' ? '<span class="tag o">RESPONSABLE</span>' : ''}</div>
+    <div class="stack" style="margin-top:12px">${us.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="font-size:17px">${sc(u) && us.indexOf(u) < 3 ? ['🥇', '🥈', '🥉'][us.indexOf(u)] + ' ' : ''}${esc(u.name)}</b><button class="btn ghost small" data-as="${u.id}">👁️ Voir comme</button><span class="tag y">${sc(u)} ACTIONS</span>${u.role === 'manager' ? '<span class="tag o">RESPONSABLE</span>' : ''}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:15px">
         <span><b>${u.days}</b> <span class="mut">jour${u.days > 1 ? 's' : ''} d'activité</span></span><span><b>${u.tasks}</b> <span class="mut">tâche${u.tasks > 1 ? 's' : ''}</span></span>
         <span><b>${u.finished}</b> <span class="mut">part${u.finished > 1 ? 's' : ''} validée${u.finished > 1 ? 's' : ''}</span></span><span><b>${u.temps}</b> <span class="mut">relevé${u.temps > 1 ? 's' : ''} °C</span></span>
@@ -495,7 +497,7 @@ const inviteMsg = (name, link) => `Salut ${(name || '').split(' ')[0]} ! Voici t
 async function equipe(link, mailed, nm) {
   const j = await api('users');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
-  V().innerHTML = `<h2>Équipe</h2><div class="stack">${j.users.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><div class="grow"><b>${esc(u.name)}</b>${u.role === 'admin' ? ' <span class="tag y">GÉRANT</span>' : u.role === 'manager' ? ' <span class="tag o">RESPONSABLE</span>' : ''}${u.temp_notify == 1 ? ' <span class="tag g">RAPPEL T°</span>' : ''}<br><small class="mut">${esc(u.email)}</small></div>
+  V().innerHTML = `<h2>Équipe</h2><div class="stack">${j.users.map((u) => `<div class="card stack" style="padding:12px 14px"><div class="row"><div class="grow"><b>${esc(u.name)}</b>${u.role !== 'admin' && u.active ? ` <button class="btn ghost small" data-as="${u.id}" style="margin-left:6px">👁️ Voir comme</button>` : ''}${u.role === 'admin' ? ' <span class="tag y">GÉRANT</span>' : u.role === 'manager' ? ' <span class="tag o">RESPONSABLE</span>' : ''}${u.temp_notify == 1 ? ' <span class="tag g">RAPPEL T°</span>' : ''}<br><small class="mut">${esc(u.email)}</small></div>
     ${u.pending == 1 ? '<span class="tag y">INVITÉ</span>' : u.active == 1 ? '<span class="tag g">ACTIF</span>' : '<span class="tag m">BLOQUÉ</span>'}${u.pending == 1 || u.active != 1 ? '' : u.push > 0 ? ' <span class="tag g">🔔 NOTIFS OK</span>' : ' <span class="tag r">🔕 SANS NOTIFS</span>'}</div>
     ${u.role === 'admin' ? `<div class="row"><button class="btn ghost small" data-ph="${u.id}" data-v="${esc(u.phone || '')}">📞 ${u.phone ? 'Modifier mon n°' : 'Ajouter mon n°'}</button></div>` : ''}
     ${u.role === 'admin' ? '' : `<small class="mut">Compte créé par ${esc(u.created_by || 'le gérant')}${u.created_at ? ' le ' + esc(u.created_at.slice(8, 10) + '/' + u.created_at.slice(5, 7) + '/' + u.created_at.slice(0, 4)) : ''}</small>`}

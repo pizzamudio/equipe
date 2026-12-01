@@ -57,6 +57,11 @@ function me(): ?array {
   if (empty($_SESSION['uid'])) return null;
   $u = row('SELECT id,email,name,role,active FROM users WHERE id=?', [$_SESSION['uid']]);
   if (!$u || !$u['active']) { $_SESSION = []; return null; }
+  if (!empty($_SESSION['as']) && $u['role'] === 'admin') { // « voir comme » : le gérant voit l'appli exactement comme un employé (lecture seule)
+    $t = row("SELECT id,email,name,role,active FROM users WHERE id=? AND active=1 AND role<>'admin'", [(int)$_SESSION['as']]);
+    if ($t) { $t['_as'] = 1; $t['_real'] = $u['name']; return $t; }
+    unset($_SESSION['as']);
+  }
   return $u;
 }
 function is_admin(?array $u): bool { return $u && $u['role'] === 'admin'; }
@@ -101,6 +106,7 @@ function in_window(?int $at = null): ?array {
 }
 function access_ok(?array $u): bool {
   if (!$u) return false;
+  if (!empty($u['_as'])) return true;
   if (is_admin($u) || $u['role'] === 'manager') return true; // gérant et responsables : à toute heure
   if (in_window()) return true;
   // tolérance : déjà connecté pendant une plage, on laisse grace() minutes après la fin

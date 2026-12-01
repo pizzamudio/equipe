@@ -7,6 +7,7 @@ $in = $_POST;
 if ($isPost && !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && !str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) { http_response_code(413); header('Content-Type: application/json'); echo json_encode(['ok' => false, 'error' => 'Photos trop lourdes pour le serveur, réessaie (ou prends-les une par une).']); exit; }
 if ($isPost && !$in && str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) $in = json_decode(file_get_contents('php://input'), true) ?: [];
 $u = me();
+if ($u && !empty($u['_as']) && $isPost && !in_array($a, ['view_as', 'view_as_stop', 'logout'], true)) fail('Mode « voir comme » : lecture seule. Quitte ce mode pour agir.', 403);
 $site = $in['site'] ?? ($_GET['site'] ?? '');
 function need_site(string $s): void { global $SITES; if (!isset($SITES[$s])) fail('Pizzeria inconnue'); }
 function need_user(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); }
@@ -51,7 +52,7 @@ switch ($a) {
   case 'state': {
     $tour = false;
     if ($u && $u['role'] !== 'admin') { ensure_user_cols(); $tr = row('SELECT tour_seen FROM users WHERE id=?', [$u['id']]); $tour = empty($tr['tour_seen']); }
-    jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
+    jout(['ok' => true, 'as' => $u && !empty($u['_as']) ? $u['name'] : null, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
           'school' => $u ? (function () use ($u) { try { ensure_planning(); return (bool)row("SELECT id FROM shifts WHERE day=? AND user_id=? AND note='École' AND t_to>?", [(string)date('N'), $u['id'], date('H:i')]); } catch (Throwable $e) { return false; } })() : false,
           'planned' => $u ? (function () use ($u) { try { ensure_planning(); $sv = current_svc(); foreach (rows('SELECT site,t_from FROM shifts WHERE day=? AND user_id=? AND COALESCE(note,\'\')<>\'École\'', [(string)date('N'), $u['id']]) as $r) if (($sv === 'midi') === ($r['t_from'] < '16:00')) return $r['site']; } catch (Throwable $e) {} return null; })() : null,
           'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
@@ -101,6 +102,13 @@ switch ($a) {
     }
     jout(['ok' => true, 'user' => ['name' => $usr['name'], 'role' => $usr['role']]]);
   }
+  case 'view_as': case 'view_as_stop': { // réservé au vrai gérant, même si un « voir comme » est déjà actif
+    start_session(); $real = row('SELECT id,role,active FROM users WHERE id=?', [(int)($_SESSION['uid'] ?? 0)]);
+    if (!$real || !$real['active'] || $real['role'] !== 'admin') fail('Réservé au gérant.', 403);
+    if ($a === 'view_as_stop') { unset($_SESSION['as']); jout(['ok' => true]); }
+    $t = row("SELECT id FROM users WHERE id=? AND active=1 AND role<>'admin'", [(int)($in['id'] ?? 0)]); if (!$t) fail('Employé introuvable.');
+    $_SESSION['as'] = (int)$t['id']; jout(['ok' => true]);
+  }
   case 'logout': start_session(); $_SESSION = []; session_destroy(); jout(['ok' => true]);
 
   case 'invite_info': {
@@ -136,7 +144,7 @@ switch ($a) {
     $checks = [];
     foreach (rows('SELECT * FROM checks WHERE service_id=?', [$sv['id']]) as $c) $checks[$c['task_id']] = $c;
     $raw = tasks_for($site, $svc); $asg = [];
-    if ($u['role'] === 'staff' && !$sv['closed_at']) {
+    if ($u['role'] === 'staff' && !$sv['closed_at'] && empty($u['_as'])) {
       ensure_assign();
       if (!row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]); } catch (Throwable $e) {} }
       // les personnes prévues au planning pour ce service sont comptées d'avance (jusqu'à 30 min après le début), même si elles ne sont pas encore connectées
@@ -161,7 +169,7 @@ switch ($a) {
         push_user((int)$uid, '🔄 Tes tâches ont changé', explode(' ', $u['name'])[0] . ' vient d\'arriver : la répartition a été mise à jour.', '/');
       }
     }
-    if ($u['role'] !== 'staff') { try { ensure_assign(); foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) $asg[(int)$r['task_id']] = (int)$r['user_id']; } catch (Throwable $e) {} } // gérant/responsables : voient à qui est chaque tâche
+    if ($u['role'] !== 'staff' || !empty($u['_as'])) { try { ensure_assign(); foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) $asg[(int)$r['task_id']] = (int)$r['user_id']; } catch (Throwable $e) {} } // gérant/responsables : voient à qui est chaque tâche
     $payback = null;
     if ($u['role'] === 'staff' && !$sv['closed_at'] && $asg) {
       try {
@@ -204,7 +212,7 @@ switch ($a) {
           if (($svc === 'midi') === ($sh['t_from'] < '16:00')) $plan[(int)$sh['user_id']] = $sh;
         foreach (array_unique(array_merge(array_keys($pres), array_keys($plan))) as $uid) {
           $p = $pres[$uid] ?? null; $pl = $plan[$uid] ?? null;
-          $board[] = ['name' => $p['name'] ?? $pl['name'], 'here' => (bool)$p, 'at' => $p ? substr($p['at'], 11, 5) : null,
+          $board[] = ['uid' => $uid, 'name' => $p['name'] ?? $pl['name'], 'here' => (bool)$p, 'at' => $p ? substr($p['at'], 11, 5) : null,
                       'where' => $p ? ($SITES[$p['site']]['name'] ?? $p['site']) : null, 'wk' => $p ? strtoupper($p['site']) : null, 'pk' => $pl ? strtoupper($pl['site']) : null, 'plan' => $pl['t_from'] ?? null, 'plan_where' => $pl ? ($SITES[$pl['site']]['name'] ?? $pl['site']) : null,
                       'wrong' => $p && $pl && $p['site'] !== $pl['site'], 'left' => $p['left'] ?? [], 'fin' => $p['fin'] ?? 0, 'did' => $p['did'] ?? 0];
         }
