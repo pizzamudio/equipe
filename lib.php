@@ -205,8 +205,30 @@ function chore_pick(int $from, int $to, string $site = '', int $skipId = 0): str
   }
   return $c[array_rand($c)];
 }
+// jours (lundi à jeudi) de la semaine ou du mois prochain ; $now = vrai : le reste de la période en cours (dès demain)
+function chore_period_days(string $kind, bool $now = false): array {
+  $c = [];
+  if ($kind === 'week') {
+    $mon = strtotime(today() . ' 12:00:00 monday this week'); $from = $now ? strtotime(today() . ' 12:00:00 +1 day') : strtotime('+7 day', $mon);
+    for ($i = 0; $i < 14; $i++) { $t = strtotime("+$i day", $now ? $from : $from); if ((int)date('N', $t) <= 4 && ($now ? date('oW', $t) === date('oW', strtotime(today() . ' 12:00:00')) : date('oW', $t) === date('oW', strtotime('+7 day', $mon)))) $c[] = date('Y-m-d', $t); }
+  } else {
+    $m = $now ? date('Y-m', strtotime(today() . ' 12:00:00')) : date('Y-m', strtotime(date('Y-m-01', strtotime(today() . ' 12:00:00')) . ' +1 month'));
+    $from = $now ? strtotime(today() . ' 12:00:00 +1 day') : strtotime($m . '-01 12:00:00');
+    for ($i = 0; $i < 40; $i++) { $t = strtotime("+$i day", $from); if (date('Y-m', $t) === $m && (int)date('N', $t) <= 4) $c[] = date('Y-m-d', $t); }
+  }
+  return $c;
+}
+function chore_period_pick(string $kind, string $site, int $skipId, bool $now = false): string {
+  $c = chore_period_days($kind, $now);
+  if (!$c) $c = chore_period_days($kind, false);
+  $taken = array_column(rows('SELECT next_day FROM chores WHERE site=? AND active=1 AND id<>? AND next_day IS NOT NULL', [$site, $skipId]), 'next_day');
+  $free = array_values(array_diff($c, $taken)); if ($free) $c = $free;
+  return $c[array_rand($c)];
+}
 function chore_next_after_done(array $c): string {
   if (!empty($c['weekday'])) return chore_weekday_next((int)$c['weekday']);
+  if ((int)$c['every_days'] === 7) return chore_period_pick('week', (string)$c['site'], (int)$c['id']);
+  if ((int)$c['every_days'] === 30) return chore_period_pick('month', (string)$c['site'], (int)$c['id']);
   $e = max(7, (int)$c['every_days']);
   return chore_pick($e, $e + 6, (string)$c['site'], (int)$c['id']);
 }

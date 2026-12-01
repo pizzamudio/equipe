@@ -201,7 +201,7 @@ function renderService() {
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
         <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px" ${D.closed ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
-          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.photos_needed > 1 ? '2 photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
         ${t.photo_req && !t.done && !D.closed ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
@@ -244,7 +244,7 @@ async function tap(i) {
     let o = $('#ph2'); if (o) o.remove();
     o = document.createElement('div'); o.id = 'ph2'; o.style.cssText = 'position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px';
     o.innerHTML = `<div class="card stack" style="max-width:380px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">📸</div><h2 style="margin:0">Photo ${got.length + 1} sur ${need}</h2>
-      <p class="mut" style="margin:0">${got.length ? 'Change d\'angle : prends la même zone sous un autre angle.' : 'Deux photos avec des angles différents pour prouver le nettoyage.'}</p>
+      <p class="mut" style="margin:0">${t.info ? esc(t.info) + '<br>' : ''}${got.length ? 'Change d\'angle : prends la même zone sous un autre angle.' : need + ' photos avec des angles différents pour prouver le nettoyage.'}</p>
       <button class="btn" id="ph2g">${IC.cam} Prendre la photo ${got.length + 1}</button><button class="btn ghost" id="ph2x">Annuler</button></div>`;
     document.body.appendChild(o);
     $('#ph2g').onclick = snap; $('#ph2x').onclick = () => o.remove();

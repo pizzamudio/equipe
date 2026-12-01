@@ -32,7 +32,7 @@ function notices_for(int $uid): array {
 }
 function norm_task(array $t, array $checks): array {
   $c = $checks[$t['id']] ?? null;
-  return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(2, (int)$t['photo_req']),
+  return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(3, (int)$t['photo_req']),
           'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo'])];
 }
 
@@ -145,9 +145,9 @@ switch ($a) {
       foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) $files[] = ['tmp_name' => $tmp, 'error' => $_FILES['photos']['error'][$i], 'size' => $_FILES['photos']['size'][$i]];
     } elseif (!empty($_FILES['photo'])) $files[] = $_FILES['photo'];
     $files = array_slice($files, 0, 4);
-    $need = max(0, min(2, (int)$t['photo_req']));
+    $need = max(0, min(3, (int)$t['photo_req']));
     $have = ($old && $old['photo']) ? count(explode(',', $old['photo'])) : 0;
-    if (count($files) < $need && !($have >= $need && !$files)) fail($need > 1 ? 'Deux photos sont obligatoires (angles différents).' : 'Une photo est obligatoire pour cette tâche.', 422, ['code' => 'photo_required']);
+    if (count($files) < $need && !($have >= $need && !$files)) fail($need > 1 ? $need . ' photos sont obligatoires (angles différents).' : 'Une photo est obligatoire pour cette tâche.', 422, ['code' => 'photo_required']);
     $names = [];
     foreach ($files as $f) { $n = save_photo($f, 's' . $sv['id']); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
     $photo = $names ? implode(',', $names) : null;
@@ -474,9 +474,9 @@ switch ($a) {
     need_admin(); need_site($site); ensure_chores();
     $title = trim((string)($in['title'] ?? '')); if ($title === '') fail('Donne un nom à la tâche.');
     $info = trim((string)($in['info'] ?? '')); $svc = ($in['service'] ?? '') === 'midi' ? 'midi' : 'soir';
-    $pr = max(0, min(2, (int)($in['photo_req'] ?? 0))); $ev = max(7, min(90, (int)($in['every_days'] ?? 14))); $wd = max(0, min(6, (int)($in['weekday'] ?? 0))) ?: null; if ($wd) $ev = 7;
+    $pr = max(0, min(3, (int)($in['photo_req'] ?? 0))); $ev = max(7, min(90, (int)($in['every_days'] ?? 14))); $wd = max(0, min(6, (int)($in['weekday'] ?? 0))) ?: null; if ($wd) $ev = 7;
     if (!empty($in['id'])) q('UPDATE chores SET site=?,title=?,info=?,service=?,photo_req=?,every_days=?,weekday=? WHERE id=?', [$site, $title, $info, $svc, $pr, $ev, $wd, (int)$in['id']]);
-    else q('INSERT INTO chores(site,title,info,service,photo_req,every_days,weekday,next_day,active) VALUES(?,?,?,?,?,?,?,?,1)', [$site, $title, $info, $svc, $pr, $ev, $wd, $wd ? chore_weekday_next($wd) : chore_pick(1, 7, $site)]);
+    else q('INSERT INTO chores(site,title,info,service,photo_req,every_days,weekday,next_day,active) VALUES(?,?,?,?,?,?,?,?,1)', [$site, $title, $info, $svc, $pr, $ev, $wd, $wd ? chore_weekday_next($wd) : ($ev === 7 ? chore_period_pick('week', $site, 0, true) : ($ev === 30 ? chore_period_pick('month', $site, 0, true) : chore_pick(1, 7, $site)))]);
     jout(['ok' => true]);
   }
   case 'chore_reroll': need_admin(); ensure_chores(); $cid = (int)($in['id'] ?? 0); $cr = row('SELECT site,weekday FROM chores WHERE id=?', [$cid]); q('UPDATE chores SET next_day=?, notified_day=NULL WHERE id=?', [!empty($cr['weekday']) ? chore_weekday_next((int)$cr['weekday']) : chore_pick(1, 7, $cr['site'] ?? '', $cid), $cid]); jout(['ok' => true]);
@@ -534,7 +534,7 @@ switch ($a) {
     need_admin(); need_site($site);
     $title = trim($in['title'] ?? ''); $svc = in_array($in['service'] ?? '', ['midi', 'soir', 'both']) ? $in['service'] : 'both';
     if ($title === '') fail('Nom de tâche requis.');
-    $info = trim($in['info'] ?? ''); $pr = ($in['photo_req'] ?? 0) === true || ($in['photo_req'] ?? '') === 'true' ? 1 : max(0, min(2, (int)($in['photo_req'] ?? 0)));
+    $info = trim($in['info'] ?? ''); $pr = ($in['photo_req'] ?? 0) === true || ($in['photo_req'] ?? '') === 'true' ? 1 : max(0, min(3, (int)($in['photo_req'] ?? 0)));
     if (!empty($in['id'])) q('UPDATE tasks SET site=?,service=?,title=?,info=?,photo_req=? WHERE id=?', [$site, $svc, $title, $info, $pr, (int)$in['id']]);
     else {
       $pos = (int)row('SELECT COALESCE(MAX(pos),0)+1 p FROM tasks WHERE site=?', [$site])['p'];
