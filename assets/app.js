@@ -312,6 +312,8 @@ function renderService() {
   const calm = !D.closed && !D.readonly && !RO() && total > 0 && pct >= 35; // écran de plus en plus épuré
   const allDone = !D.closed && total > 0 && rem === 0, hideDone = calm && !st.showDone;
   const nDone = D.tasks.filter((t) => t.done).length;
+  const myLeft = D.tasks.filter((t) => !t.done && !(D.assign && t.assignee && !t.mine_task)).length;
+  const helpMode = !D.closed && !D.readonly && !RO() && rem > 0 && total > 0 && (D.me_done || (D.assign && myLeft === 0));
   const mineIdx = [], otherIdx = [];
   D.tasks.forEach((t, i) => { if (hideDone && t.done) return; (D.assign && t.assignee && !t.mine_task ? otherIdx : mineIdx).push(i); });
   const s = st.sites[st.site];
@@ -321,6 +323,7 @@ function renderService() {
     <div class="bar ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${firstIn ? 0 : (st.prevPct ?? pct)}%" data-w="${pct}"></i></div>
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
     ${calm ? `<div style="display:flex;justify-content:center;margin:0 0 12px"><div class="sfl" style="--p:${pct};width:56px;height:68px"><img src="assets/flame.svg" class="dim" alt=""><img src="assets/flame.svg" class="hot" alt=""></div></div>` : ''}
+    ${helpMode ? `<div class="helpc"><div class="hh">🦸</div><b>Tes tâches sont finies, bravo !</b><span>Il reste ${rem} tâche${rem > 1 ? 's' : ''} chez tes collègues.<br>Un vrai pro donne un coup de main 💛</span><button class="btn helpb" id="hlp">🤝 Je vais aider un collègue</button></div>` : ''}
     ${allDone ? `<div class="banner" style="border-color:var(--ok);text-align:center"><b style="color:var(--ok);font-size:20px">Service terminé, bravo ! 🍕</b><br>Merci à toute l'équipe.<br><button class="btn small ghost" id="sd" style="margin-top:10px">${st.showDone ? 'Masquer ce que j\'ai fait' : 'Voir ce que j\'ai fait'}</button></div>` : ''}
     ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">🌡️ Relevés de températures : à faire dès le début du service</b><br>Il manque : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
     ${calm ? '' : motiv()}
@@ -345,6 +348,11 @@ function renderService() {
   app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => tap(+b.dataset.p));
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
   const c = $('#fin'); if (c) c.onclick = finishMine;
+  const hb = $('#hlp'); if (hb) hb.onclick = () => {
+    const r = hb.getBoundingClientRect(), em = ['❤️', '💛', '🤝', '⭐', '🔥', '💪'];
+    for (let k = 0; k < 14; k++) { const e = document.createElement('div'); e.textContent = em[k % em.length]; e.className = 'hrt'; e.style.cssText = `left:${r.left + r.width * Math.random()}px;top:${r.top}px;animation-delay:${k * 40}ms;font-size:${18 + Math.random() * 18}px`; document.body.appendChild(e); setTimeout(() => e.remove(), 1700); }
+    const t0 = app.querySelector('.task:not(.done)'); if (t0) setTimeout(() => { t0.scrollIntoView({ behavior: 'smooth', block: 'center' }); t0.classList.add('fresh'); }, 450);
+  };
   const sdb = $('#sd'); if (sdb) sdb.onclick = () => { st.showDone = !st.showDone; renderService(); };
   const cmb = $('#cm'); if (cmb) cmb.onclick = () => { st.clean = !st.clean; renderService(); };
   const pbb = $('#pb'); if (pbb) pbb.onclick = () => { const i = D.tasks.findIndex((t) => t.id === D.payback.task_id); if (i >= 0) tap(i); };

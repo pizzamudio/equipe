@@ -157,3 +157,10 @@ details.fold>.card{border:0;border-top:1px solid var(--bd);border-radius:0 0 var
 .slg{width:190px;max-width:60vw;opacity:.95}
 .stx{font-weight:800;font-size:15px;color:var(--cream);min-height:20px}
 .spc{font-weight:900;font-size:13px;letter-spacing:1.3px;color:var(--or)}
+
+.helpc{margin:0 0 14px;padding:18px 16px;border-radius:18px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;background:linear-gradient(160deg,rgba(255,106,38,.22),rgba(47,191,104,.18));border:1.5px solid var(--ok);animation:cascade .5s both}
+.helpc .hh{font-size:54px;line-height:1;animation:wob 1.6s ease-in-out infinite}
+.helpc b{font-size:19px}.helpc span{font-size:14px;opacity:.9}
+.helpc .helpb{animation:glow 1.8s ease-in-out infinite;background:var(--ok);color:#06210f;font-weight:800;margin-top:4px;position:relative;overflow:hidden}
+.helpc .helpb::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);transform:translateX(-100%);animation:shine 2.4s infinite}
+.hrt{position:fixed;z-index:90;pointer-events:none;animation:rise 1.6s ease-out both}
