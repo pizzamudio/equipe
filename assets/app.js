@@ -14,7 +14,7 @@ let busy = false;
 const RO = () => !!(D && D.readonly && !st.clean); // responsable en mode vérification (sauf s'il active le nettoyage)
 
 const MYV = ((document.querySelector('script[src*="app.js"]') || {}).src || '').split('v=')[1] || '';
-(() => { const e = document.createElement('div'); e.className = 'vtag'; e.textContent = 'Application by GRECH · v' + MYV; (document.body || document.documentElement).appendChild(e); })(); // numéro de version, tout en bas
+(() => { const e = document.createElement('div'); e.className = 'vtag'; e.textContent = 'Application by GRECH · v' + (MYV && !isNaN(MYV) ? (MYV / 10).toFixed(1) : MYV); (document.body || document.documentElement).appendChild(e); })(); // numéro de version, tout en bas
 // nouvelle version disponible : l'appli se recharge toute seule dès qu'on ne fait rien d'important (pas pendant une photo ou une saisie)
 function checkVer(v, resume) {
   if (!v || !MYV || v === MYV || (st.demo && !resume)) return; // en essai : seulement quand l'appli est rouverte
