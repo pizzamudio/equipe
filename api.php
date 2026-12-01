@@ -204,8 +204,8 @@ switch ($a) {
             if (isset($pres[$uid]) && $pres[$uid]['at'] >= $r['at']) continue; // on garde la connexion la plus récente (là où la personne est vraiment)
             $left = []; $fin = 0;
             foreach ($mine[$uid] ?? [] as $tid) { if (isset($ck[$tid])) $fin++; elseif (isset($titles[$tid])) $left[] = $titles[$tid]; }
-            $did = 0; foreach ($ck as $cu) if ($cu === $uid) $did++;
-            $pres[$uid] = ['name' => $r['name'], 'at' => $r['at'], 'site' => $sc, 'left' => $left, 'fin' => $fin, 'did' => $did];
+            $did = 0; $dn = []; foreach ($ck as $tid => $cu) if ($cu === $uid) { $did++; if (isset($titles[$tid])) $dn[] = $titles[$tid]; }
+            $pres[$uid] = ['name' => $r['name'], 'at' => $r['at'], 'site' => $sc, 'left' => $left, 'fin' => $fin, 'did' => $did, 'dn' => $dn];
           }
         }
         $plan = [];
@@ -215,7 +215,7 @@ switch ($a) {
           $p = $pres[$uid] ?? null; $pl = $plan[$uid] ?? null;
           $board[] = ['uid' => $uid, 'name' => $p['name'] ?? $pl['name'], 'here' => (bool)$p, 'at' => $p ? substr($p['at'], 11, 5) : null,
                       'where' => $p ? ($SITES[$p['site']]['name'] ?? $p['site']) : null, 'wk' => $p ? strtoupper($p['site']) : null, 'pk' => $pl ? strtoupper($pl['site']) : null, 'plan' => $pl['t_from'] ?? null, 'plan_where' => $pl ? ($SITES[$pl['site']]['name'] ?? $pl['site']) : null,
-                      'wrong' => $p && $pl && $p['site'] !== $pl['site'], 'left' => $p['left'] ?? [], 'fin' => $p['fin'] ?? 0, 'did' => $p['did'] ?? 0];
+                      'wrong' => $p && $pl && $p['site'] !== $pl['site'], 'left' => $p['left'] ?? [], 'fin' => $p['fin'] ?? 0, 'did' => $p['did'] ?? 0, 'dn' => $p['dn'] ?? []];
         }
         usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
       } catch (Throwable $e) {}
