@@ -162,6 +162,21 @@ switch ($a) {
       }
     }
     if ($u['role'] !== 'staff') { try { ensure_assign(); foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) $asg[(int)$r['task_id']] = (int)$r['user_id']; } catch (Throwable $e) {} } // gérant/responsables : voient à qui est chaque tâche
+    $payback = null;
+    if ($u['role'] === 'staff' && !$sv['closed_at'] && $asg) {
+      try {
+        $since = date('Y-m-d', time() - 30 * 86400); $net = [];
+        foreach (rows('SELECT helper_id,owner_id FROM help_log WHERE day>=? AND (helper_id=? OR owner_id=?)', [$since, $u['id'], $u['id']]) as $r) {
+          if ((int)$r['owner_id'] === (int)$u['id']) $net[(int)$r['helper_id']] = ($net[(int)$r['helper_id']] ?? 0) + 1; // il m'a aidé
+          else $net[(int)$r['owner_id']] = ($net[(int)$r['owner_id']] ?? 0) - 1; // je l'ai aidé
+        }
+        arsort($net);
+        foreach ($net as $cid => $n) {
+          if ($n < 2) break; // « souvent » : au moins 2 coups de main de plus que ce que j'ai rendu
+          foreach ($raw as $t) { $tid = (int)$t['id']; if (($asg[$tid] ?? 0) === $cid && !isset($checks[$tid])) { $cn = row('SELECT name FROM users WHERE id=? AND active=1', [$cid]); if ($cn) $payback = ['name' => explode(' ', $cn['name'])[0], 'task_id' => $tid, 'title' => $t['title'], 'n' => $n]; break 2; } }
+        }
+      } catch (Throwable $e) {}
+    }
     $GLOBALS['NAMES_MAP'] = []; foreach (rows('SELECT id,name FROM users') as $r) $GLOBALS['NAMES_MAP'][(int)$r['id']] = explode(' ', $r['name'])[0];
     $tasks = array_map(fn($t) => norm_task($t, $checks, $u, $asg), $raw);
     $board = null;
@@ -196,7 +211,7 @@ switch ($a) {
         usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
       } catch (Throwable $e) {}
     }
-    jout(['ok' => true, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
+    jout(['ok' => true, 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
           'notices' => notices_for((int)$u['id']),
@@ -243,6 +258,9 @@ switch ($a) {
     $names = [];
     foreach ($files as $f) { $n = save_photo($f, 's' . $sv['id']); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
     $photo = $names ? implode(',', $names) : null;
+    if (!$old && $u['role'] === 'staff') { // quelqu'un fait la tâche d'un autre : on garde la trace pour pouvoir lui rendre la pareille
+      try { ensure_assign(); $ow = row('SELECT user_id FROM svc_assign WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]); if ($ow && (int)$ow['user_id'] !== (int)$u['id']) q('INSERT INTO help_log(helper_id,owner_id,task_id,day,at) VALUES(?,?,?,?,?)', [(int)$u['id'], (int)$ow['user_id'], (int)$t['id'], today(), now()]); } catch (Throwable $e) {}
+    }
     if ($old) {
       if ($photo) { del_photos($old['photo']); q('UPDATE checks SET photo=? WHERE id=?', [$photo, $old['id']]); }
     } else {

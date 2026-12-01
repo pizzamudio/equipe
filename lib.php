@@ -152,6 +152,7 @@ function ensure_assign(): void {
   $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS svc_presence(id $ai, service_id INT, user_id INT, at VARCHAR(19), UNIQUE(service_id,user_id))$tail");
+  db()->exec("CREATE TABLE IF NOT EXISTS help_log(id $ai, helper_id INT, owner_id INT, task_id INT, day VARCHAR(10), at VARCHAR(19))$tail");
   db()->exec("CREATE TABLE IF NOT EXISTS svc_assign(id $ai, service_id INT, task_id INT, user_id INT, UNIQUE(service_id,task_id))$tail");
 }
 // Répartition au hasard des tâches entre les employés présents (ceux qui ont ouvert la pizzeria pour ce service).
