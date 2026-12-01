@@ -211,7 +211,7 @@ switch ($a) {
         usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
       } catch (Throwable $e) {}
     }
-    jout(['ok' => true, 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
+    jout(['ok' => true, 'readonly' => $u['role'] === 'manager', 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
           'notices' => notices_for((int)$u['id']),
@@ -228,6 +228,7 @@ switch ($a) {
   }
   case 'check': {
     need_staff(); need_site($site);
+    if ($u['role'] === 'manager') fail('Les responsables vérifient le service : ils ne cochent pas les tâches.', 403);
     $svc = current_svc(); $sv = service_row($site, $svc);
     if ($sv['closed_at']) fail('Service déjà clôturé.');
     ensure_chores(); $tid = (int)($in['task_id'] ?? 0); $chore = null;

@@ -276,11 +276,11 @@ function renderService() {
   const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, tm = (D.temps_missing || []).length, rem = total - D.done, canFin = (D.mine || 0) > 0 && !tm;
   const rowT = (t, i) => `
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
-        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked ? 'disabled' : ''}>
+        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked || D.readonly ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
           <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.locked ? '🔒 Réservé à ' + esc(t.only) : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
-        ${t.photo_req && !t.done && !D.closed && !t.locked ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
+        ${t.photo_req && !t.done && !D.closed && !t.locked && !D.readonly ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
       </div>`;
   const mineIdx = [], otherIdx = [];
@@ -300,7 +300,8 @@ function renderService() {
     <div class="stack ${firstIn ? 'cascade' : ''}" style="margin-top:10px">${mineIdx.map((i) => rowT(D.tasks[i], i)).join('')}</div>
     ${otherIdx.length ? `<h2 style="margin-top:20px">Tâches de tes collègues</h2><p class="mut" style="margin:0 2px 8px;font-size:13px">Elles sont réparties au hasard entre vous. Tu peux en reprendre une pour aider.</p><div class="stack">${otherIdx.map((i) => rowT(D.tasks[i], i)).join('')}</div>` : ''}
     ${total === 0 ? '<p class="mut">Aucune tâche pour ce service.</p>' : ''}
-    ${!D.closed && total ? (D.me_done
+    ${D.readonly && !D.closed ? '<div class="banner" style="margin-top:14px"><b>👀 Mode vérification</b><br>Tu suis le service en direct : tu n\'as aucune tâche à cocher.</div>' : ''}
+    ${!D.closed && total && !D.readonly ? (D.me_done
       ? `<div class="banner" style="margin-top:18px;border-color:var(--ok)"><b>✓ Ta part est validée</b><br>Merci ! ${rem ? `Il reste ${rem} tâche${rem > 1 ? 's' : ''} à cocher par l'équipe : le service sera clôturé automatiquement quand tout sera fait.` : 'Le service se clôture dès que les relevés de températures sont faits.'}</div>`
       : `<button class="btn ${canFin ? 'ok' : ''} full" id="fin" style="margin-top:18px" ${canFin ? '' : 'disabled'}>J'ai fini mes tâches</button><p class="mut" style="font-size:13px;margin:8px 2px 0">${!(D.mine) ? 'Coche tes tâches, puis valide ta part sans attendre les autres.' : tm ? 'Fais d\'abord les relevés de températures.' : 'Ta part sera validée. Pas besoin d\'attendre les collègues.'}</p>`) : ''}
     ${!D.closed && (D.finishers || []).length ? `<p class="mut" style="font-size:13px;margin:10px 2px 0">Ont validé leur part : ${D.finishers.map((f) => esc(f.name)).join(', ')}</p>` : ''}
