@@ -303,7 +303,7 @@ function renderService() {
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
         <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked || RO() ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
-          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.locked ? '🔒 Réservé à ' + esc(t.only) : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.rv === 'pending' ? ' · ⏳ photo en cours de vérification' : '') : t.locked ? '🔒 Réservé à ' + esc(t.only) : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
         ${t.photo_req && !t.done && !D.closed && !t.locked && !RO() ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
@@ -380,27 +380,13 @@ async function photoCheck(f, floor) {
     return null;
   } catch (e) { return null; } // en cas de doute on accepte la photo
 }
-function photoWarn(b) {
+function photoWarn(b) { // 'retake' | 'ask' (demander au gérant de vérifier : l'employé n'est pas bloqué)
   return new Promise((res) => {
     const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:24px';
-    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">${b.ico}</div><h2 style="margin:0">${esc(b.t)}</h2><p class="mut" style="margin:0">${esc(b.m)}</p><button class="btn" id="pwr">${IC.cam} Reprendre la photo</button><button class="btn ghost small" id="pwk">Elle est bonne, garder</button></div>`;
+    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">${b.ico}</div><h2 style="margin:0">${esc(b.t)}</h2><p class="mut" style="margin:0">${esc(b.m)}</p><button class="btn" id="pwr">${IC.cam} Reprendre la photo</button><button class="btn ghost" id="pwk">📨 Demander à Jérôme ou Emmanuel de vérifier</button><small class="mut">Tu peux continuer : ils reçoivent la photo tout de suite.</small></div>`;
     document.body.appendChild(o);
-    $('#pwr').onclick = () => { o.remove(); res(false); }; $('#pwk').onclick = () => { o.remove(); res(true); };
+    $('#pwr').onclick = () => { o.remove(); res('retake'); }; $('#pwk').onclick = () => { o.remove(); res('ask'); };
   });
-}
-// l'IA (Gemini, formule gratuite) regarde la photo : retourne { v: true|false|null, why } ou null si l'IA n'est pas activée / ne répond pas à temps
-async function photoAI(file, t) {
-  if (!D.ai) return null;
-  const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:75;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:24px';
-  o.innerHTML = '<div class="card" style="max-width:320px;width:100%;padding:22px"><div style="font-size:40px">🤖</div><b style="font-size:18px">Vérification de la photo…</b><div class="bar" style="margin:14px 0 4px"><i style="width:60%"></i></div><small class="mut">2 à 4 secondes</small></div>';
-  document.body.appendChild(o);
-  try {
-    const small = await shrinkImg(file, 768, 0.7);
-    const fd = new FormData(); fd.append('site', st.site); fd.append('title', t.title || ''); fd.append('info', t.info || ''); fd.append('photo', small);
-    const r = await Promise.race([api('photo_ai', { body: fd }), new Promise((res) => setTimeout(() => res(null), 10000))]);
-    if (r && r.ok && r.ai && typeof r.verdict === 'boolean') return { v: r.verdict, why: r.why || '' };
-    return null;
-  } catch (e) { return null; } finally { o.remove(); }
 }
 async function tap(i) {
   if (busy || D.closed) return;
@@ -408,7 +394,7 @@ async function tap(i) {
   if (!t.done && D.assign && t.assignee && !t.mine_task && !(await askHelp(t.assignee))) return;
   if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); return; }
   if (!t.photo_req) return send({ task_id: t.id, done: 1 });
-  const need = Math.max(1, t.photos_needed || 1), got = [], notes = [];
+  const need = Math.max(1, t.photos_needed || 1), got = [], notes = []; let askrv = false;
   const snap = () => {
     document.querySelectorAll('input.snapin').forEach((x) => x.remove());
     const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.className = 'snapin'; f.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0;width:1px;height:1px';
@@ -416,12 +402,12 @@ async function tap(i) {
     const got1 = async () => {
       if (!f.files || !f.files[0] || f.dataset.used) return; f.dataset.used = '1';
       const file = f.files[0], bad = await photoCheck(file, /sol|serpill|balai|lave|mop|carrel/i.test(t.title || ''));
-      if (bad && !(await photoWarn(bad))) { f.remove(); return snap(); } // « Reprendre » : on relance l'appareil photo
-      let ai = await photoAI(file, t);
-      if (ai && ai.v === false) { if (!(await photoWarn({ ico: '🤖', t: 'Cette photo ne semble pas bonne', m: ai.why || 'Elle ne montre pas ce qu\'il faut pour cette tâche.' }))) { f.remove(); return snap(); } ai = { note: 'Gardée malgré l\'avis de l\'IA : ' + (ai.why || '') }; }
-      if (ai && ai.note) notes.push(ai.note);
+      let why = null;
+      if (bad) { if ((await photoWarn(bad)) === 'retake') { f.remove(); return snap(); } why = bad.t; } // « Reprendre » : on relance l'appareil photo
+      if (!why) { const ai = await photoAI(file, t); if (ai && ai.v === false) { if ((await photoWarn({ ico: '🤖', t: 'Cette photo ne semble pas bonne', m: ai.why || 'Elle ne montre pas ce qu\'il faut pour cette tâche.' })) === 'retake') { f.remove(); return snap(); } why = 'IA : ' + (ai.why || 'photo douteuse'); } }
+      if (why) { notes.push(why); askrv = true; }
       got.push(file); f.remove();
-      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send(Object.assign({ task_id: t.id, done: 1 }, notes.length ? { ai_note: notes.join(' | ').slice(0, 200) } : {}), got); } else ask();
+      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send(Object.assign({ task_id: t.id, done: 1 }, notes.length ? { ai_note: notes.join(' | ').slice(0, 200) } : {}, askrv ? { ask_review: '1' } : {}), got); } else ask();
     };
     f.addEventListener('change', got1); f.addEventListener('input', got1);
     f.click();

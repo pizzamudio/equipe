@@ -348,6 +348,7 @@ function ensure_check_photos(): void {
 function ensure_ai_cols(): void {
   static $d = false; if ($d) return; $d = true;
   if (!setting('checks_ai_col')) { try { db()->exec('ALTER TABLE checks ADD COLUMN ai_note VARCHAR(220) NULL'); } catch (Throwable $e) {} set_setting('checks_ai_col', '1'); }
+  if (!setting('checks_rv_col')) { foreach (['rv VARCHAR(8) NULL', 'rv_by VARCHAR(100) NULL', 'rv_at VARCHAR(19) NULL'] as $c) { try { db()->exec('ALTER TABLE checks ADD COLUMN ' . $c); } catch (Throwable $e) {} } set_setting('checks_rv_col', '1'); }
 }
 // choisit un modèle Gemini rapide encore disponible (la liste des modèles change souvent chez Google)
 function gemini_models(string $key): array {

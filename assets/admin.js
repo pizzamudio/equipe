@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const app = $('#app');
 const FLAME = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>';
 const SVCN = { midi: 'Service du midi', soir: 'Service du soir', both: 'Midi et soir' };
-let SM = '', IVP = '', IVE = null, PW = '', SITES = {}, tab = 'tour', pend = { alerts: 0, reports: 0 }, tsite = '400';
+let SM = '', IVP = '', IVE = null, PW = '', SITES = {}, tab = 'tour', pend = { alerts: 0, reports: 0, verif: 0 }, tsite = '400';
 
 async function api(a, o = {}) {
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
@@ -22,7 +22,7 @@ function checkVer(v) {
   location.reload();
 }
 document.addEventListener('click', async (e) => { const a = e.target.closest && e.target.closest('[data-as]'); if (!a) return; e.preventDefault(); const r = await api('view_as', { body: { id: +a.dataset.as } }); if (r.ok) location.href = '/'; else alert(r.error); });
-const LIVE = ['tour', 'semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
+const LIVE = ['tour', 'verif', 'semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
 function liveRefresh() {
   if (document.hidden || !idle() || !LIVE.includes(tab) || location.hash.startsWith('#rapport-')) return;
   const y = window.scrollY; Promise.resolve(shell()).then(() => window.scrollTo(0, y));
@@ -121,10 +121,10 @@ async function refreshPending() { const p = await api('pending'); if (p.ok) { pe
 function route() {
   const h = location.hash;
   if (h.startsWith('#rapport-')) { tab = 'rapports'; shell(() => reportDetail(+h.slice(9))); }
-  else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
+  else { if (h === '#verif') tab = 'verif'; else if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'tour';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -135,7 +135,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  return ({ tour, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  return ({ tour, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -413,6 +413,23 @@ async function corvees(edit) {
     const r = await api('chore_save', { body: { id: e.id, site: $('#cs').value, title: $('#ct').value, info: $('#ci').value, service: $('#cv').value, every_days: +$('#ce').value, weekday: +$('#cw').value, photo_req: +$('#cp').value } });
     if (!r.ok) { $('#er').textContent = r.error; return; } corvees();
   };
+}
+
+// ---------- photos à vérifier ----------
+async function verif() {
+  const j = await api('verif_list');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  refreshPending();
+  if (!j.items.length) { V().innerHTML = '<div class="banner">✅ Aucune photo en attente. Les employés peuvent t\'en envoyer quand l\'IA doute d\'une photo.</div>'; return; }
+  V().innerHTML = `<p class="mut" style="margin:0 0 10px">L'employé n'est pas bloqué : la tâche est déjà cochée. Si tu refuses, elle redevient à faire et il est prévenu.</p><div class="stack">${j.items.map((x) => `<div class="card stack" style="padding:14px" data-v="${x.id}">
+    <div class="row" style="flex-wrap:wrap;gap:6px"><b class="grow">${esc(x.task_title)}</b><span class="tag y">${esc(x.user_name.split(' ')[0])}</span></div>
+    <small class="mut">${esc(SITES[x.site]?.name || x.site)} · service du ${x.svc === 'midi' ? 'midi' : 'soir'} · ${esc(hm(x.done_at))}${x.closed_at ? ' · service clôturé' : ''}</small>
+    ${x.ai_note ? `<div class="banner" style="border-color:var(--gold)">🤖 ${esc(x.ai_note)}</div>` : ''}
+    <div class="thumbs">${(x.photo || '').split(',').filter(Boolean).map((f) => `<img src="api.php?a=photo&f=${encodeURIComponent(f)}" alt="Photo" loading="lazy">`).join('')}</div>
+    <div class="row" style="gap:8px"><button class="btn ok grow" data-ok="${x.id}">✅ Valider</button><button class="btn ghost grow" data-no="${x.id}" style="border-color:var(--bad);color:var(--bad)">❌ Refuser</button></div></div>`).join('')}</div>`;
+  V().querySelectorAll('.thumbs img').forEach((im) => im.onclick = () => lightbox(im.src));
+  V().querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { b.disabled = true; await api('verif_decide', { body: { id: +b.dataset.ok, ok: 1 } }); verif(); });
+  V().querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { const why = prompt('Pourquoi ? (court, l\'employé le verra)', 'Photo pas assez claire, reprends-la.'); if (why === null) return; b.disabled = true; await api('verif_decide', { body: { id: +b.dataset.no, ok: 0, why } }); verif(); });
 }
 
 // ---------- tour de contrôle ----------

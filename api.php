@@ -44,7 +44,7 @@ function norm_task(array $t, array $checks, ?array $me = null, array $asg = [], 
   return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(3, (int)$t['photo_req']),
           'only' => $ids ? implode(', ', $names) : '', 'locked' => (bool)$locked,
           'assignee' => isset($asg[(int)$t['id']]) ? ($nmap[$asg[(int)$t['id']]] ?? '') : '', 'mine_task' => $me && isset($asg[(int)$t['id']]) && $asg[(int)$t['id']] === (int)$me['id'],
-          'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo'])];
+          'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo']), 'rv' => $c['rv'] ?? null];
 }
 
 switch ($a) {
@@ -139,7 +139,7 @@ switch ($a) {
 
   // ---------- employés ----------
   case 'service': {
-    need_staff(); need_site($site); ensure_finish(); ensure_notices();
+    need_staff(); need_site($site); ensure_finish(); ensure_notices(); ensure_ai_cols();
     $svc = current_svc();
     $sv = service_row($site, $svc);
     $checks = [];
@@ -285,7 +285,7 @@ switch ($a) {
       if ($chore && $chore['last_done'] === today()) q('UPDATE chores SET next_day=?, last_done=NULL WHERE id=?', [today(), $chore['id']]);
       jout(['ok' => true]);
     }
-    ensure_check_photos(); ensure_ai_cols(); $ainote = mb_substr(trim((string)($in['ai_note'] ?? '')), 0, 210) ?: null;
+    ensure_check_photos(); ensure_ai_cols(); $ainote = mb_substr(trim((string)($in['ai_note'] ?? '')), 0, 210) ?: null; $askrv = !empty($in['ask_review']);
     $files = [];
     if (!empty($_FILES['photos']['tmp_name']) && is_array($_FILES['photos']['tmp_name'])) {
       foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) $files[] = ['tmp_name' => $tmp, 'error' => $_FILES['photos']['error'][$i], 'size' => $_FILES['photos']['size'][$i]];
@@ -301,13 +301,33 @@ switch ($a) {
       try { ensure_assign(); $ow = row('SELECT user_id FROM svc_assign WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]); if ($ow && (int)$ow['user_id'] !== (int)$u['id']) q('INSERT INTO help_log(helper_id,owner_id,task_id,day,at) VALUES(?,?,?,?,?)', [(int)$u['id'], (int)$ow['user_id'], (int)$t['id'], today(), now()]); } catch (Throwable $e) {}
     }
     if ($old) {
-      if ($photo) { del_photos($old['photo']); q('UPDATE checks SET photo=?, ai_note=? WHERE id=?', [$photo, $ainote, $old['id']]); }
+      if ($photo) { del_photos($old['photo']); q('UPDATE checks SET photo=?, ai_note=?, rv=? WHERE id=?', [$photo, $ainote, ($askrv && $photo) ? 'pending' : null, $old['id']]); }
     } else {
-      q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo,ai_note) VALUES(?,?,?,?,?,?,?,?)',
-        [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo, $ainote]);
+      q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo,ai_note,rv) VALUES(?,?,?,?,?,?,?,?,?)',
+        [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo, $ainote, ($askrv && $photo) ? 'pending' : null]);
     }
     if ($chore && $chore['last_done'] !== today()) q('UPDATE chores SET last_done=?, next_day=?, notified_day=NULL WHERE id=?', [today(), chore_next_after_done($chore), $chore['id']]);
+    if ($askrv && $photo) { // photo douteuse : le gérant et les responsables sont prévenus, l'employé n'est pas bloqué
+      $msg = explode(' ', $u['name'])[0] . ' demande de vérifier sa photo : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ').';
+      push_admins('📸 Photo à vérifier', $msg, '/admin.html#verif'); push_roles(['manager'], '📸 Photo à vérifier', $msg, '/admin.html#verif', 'latest_push_mgr');
+    }
     jout(['ok' => true, 'closed' => try_close($site, $svc, $sv)]);
+  }
+  case 'verif_list': {
+    need_mgr(); ensure_ai_cols();
+    $it = rows("SELECT c.id,c.task_title,c.user_name,c.done_at,c.photo,c.ai_note,v.site,v.svc,v.day,v.closed_at FROM checks c JOIN services v ON v.id=c.service_id WHERE c.rv='pending' ORDER BY c.id");
+    jout(['ok' => true, 'items' => $it, 'sites' => $SITES]);
+  }
+  case 'verif_decide': {
+    need_mgr(); ensure_ai_cols();
+    $c = row("SELECT c.*,v.closed_at sc FROM checks c JOIN services v ON v.id=c.service_id WHERE c.id=? AND c.rv='pending'", [(int)($in['id'] ?? 0)]);
+    if (!$c) fail('Déjà traité.', 404);
+    if (!empty($in['ok']) && $in['ok'] !== 'false') { q("UPDATE checks SET rv='ok', rv_by=?, rv_at=? WHERE id=?", [$u['name'], now(), $c['id']]); jout(['ok' => true]); }
+    $why = mb_substr(trim((string)($in['why'] ?? '')), 0, 120);
+    if ($c['sc']) q("UPDATE checks SET rv='no', rv_by=?, rv_at=? WHERE id=?", [$u['name'], now(), $c['id']]); // service déjà clôturé : on garde la trace du refus
+    else { del_photos($c['photo']); q('DELETE FROM checks WHERE id=?', [$c['id']]); } // la tâche redevient à faire
+    push_user((int)$c['user_id'], '📸 Photo refusée', 'Refais la tâche « ' . $c['task_title'] . ' »' . ($why !== '' ? ' : ' . $why : '.') . ' (refusé par ' . explode(' ', $u['name'])[0] . ')', '/');
+    jout(['ok' => true]);
   }
   case 'finish': { // « J'ai fini mes tâches » : chacun valide sa part sans attendre les autres
     need_staff(); need_site($site); ensure_finish();
@@ -927,7 +947,8 @@ switch ($a) {
   case 'pending': { // pastille « à vérifier »
     need_mgr();
     jout(['ok' => true, 'alerts' => is_admin($u) ? (int)row('SELECT COUNT(*) c FROM alerts WHERE acked_at IS NULL')['c'] : 0,
-          'reports' => (int)row('SELECT COUNT(*) c FROM services WHERE closed_at IS NOT NULL AND reviewed=0')['c']]);
+          'reports' => (int)row('SELECT COUNT(*) c FROM services WHERE closed_at IS NOT NULL AND reviewed=0')['c'],
+          'verif' => (function () { try { ensure_ai_cols(); return (int)row("SELECT COUNT(*) c FROM checks WHERE rv='pending'")['c']; } catch (Throwable $e) { return 0; } })()]);
   }
   default: fail('Action inconnue', 404);
 }
