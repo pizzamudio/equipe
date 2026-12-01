@@ -15,13 +15,21 @@ const RO = () => !!(D && D.readonly && !st.clean); // responsable en mode vérif
 
 const MYV = ((document.querySelector('script[src*="app.js"]') || {}).src || '').split('v=')[1] || '';
 // nouvelle version disponible : l'appli se recharge toute seule dès qu'on ne fait rien d'important (pas pendant une photo ou une saisie)
-function checkVer(v) {
-  if (!v || !MYV || v === MYV || st.demo) return;
+function checkVer(v, resume) {
+  if (!v || !MYV || v === MYV || (st.demo && !resume)) return; // en essai : seulement quand l'appli est rouverte
+  if (resume) return Promise.all(['index.html', 'assets/app.js?v=' + v, 'assets/style.css?v=' + v].map((u) => fetch(u, { cache: 'reload' }).catch(() => 0))).then(() => checkVer2(v));
+  checkVer2(v);
+}
+function checkVer2(v) {
   const ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
-  if (busy || typing || document.getElementById('ph2') || document.querySelector('input.snapin') || document.getElementById('swp')) { setTimeout(() => checkVer(v), 5000); return; }
+  if (busy || typing || document.getElementById('ph2') || document.querySelector('input.snapin') || document.getElementById('swp')) { setTimeout(() => checkVer2(v), 5000); return; }
   try { if (sessionStorage.getItem('rv') === v) return; sessionStorage.setItem('rv', v); } catch (e) {}
   location.reload();
 }
+// l'appli vérifie toute seule s'il y a une nouvelle version : toutes les minutes, et à chaque réouverture (même sans rien toucher)
+function pollVer(resume) { fetch('api.php?a=state', { credentials: 'same-origin', headers: { 'X-EQ': '1' }, cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j && j.ver) checkVer(j.ver, resume); }).catch(() => {}); }
+setInterval(() => { if (!document.hidden) pollVer(false); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollVer(true); });
 async function api(a, o = {}) {
   const r0 = await api0(a, o); if (r0 && r0.ver) checkVer(r0.ver); return r0;
 }
