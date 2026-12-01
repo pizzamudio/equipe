@@ -94,27 +94,27 @@ async function scanLive() {
     document.body.appendChild(o);
     const v = o.querySelector('video'), cv = o.querySelector('canvas'), txt = o.querySelector('#slt'); v.srcObject = stream; v.muted = true; v.play().catch(() => {});
     const sm = document.createElement('canvas'), sg = sm.getContext('2d', { willReadFrequently: true });
-    let timer = 0, prev = null, stable = 0, done = false;
+    let timer = 0, prev = null, stable = 0, done = false, miss = 0;
     const finish = (r) => { if (done) return; done = true; clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); o.remove(); resolve(r); };
     const detect = () => { // cherche la plus grande zone claire (la feuille) et ses 4 coins
       const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return null;
       const w = 160, h = Math.max(8, Math.round(160 * vh / vw)); sm.width = w; sm.height = h; sg.drawImage(v, 0, 0, w, h);
       const d = sg.getImageData(0, 0, w, h).data, n = w * h, L = new Float32Array(n), hist = new Array(256).fill(0);
-      for (let i = 0; i < n; i++) { L[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; hist[Math.round(L[i])]++; }
+      const Sat = new Float32Array(n); for (let i = 0; i < n; i++) { const R = d[i * 4], G = d[i * 4 + 1], B = d[i * 4 + 2]; L[i] = 0.299 * R + 0.587 * G + 0.114 * B; Sat[i] = (Math.max(R, G, B) - Math.min(R, G, B)) / (Math.max(R, G, B) + 1); hist[Math.round(L[i])]++; }
       let sB = 0; for (let t = 0; t < 256; t++) sB += t * hist[t]; let wB = 0, sumB = 0, best = 0, th = 128;
       for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sumB += t * hist[t]; const mB = sumB / wB, mF = (sB - sumB) / wF, vv = wB * wF * (mB - mF) ** 2; if (vv > best) { best = vv; th = t; } }
       const lab = new Int32Array(n); let bestC = 0, bestId = 0, id = 0; const st = [];
       for (let s0 = 0; s0 < n; s0++) {
-        if (lab[s0] || L[s0] <= th) continue; id++; let cnt = 0; st.push(s0); lab[s0] = id;
-        while (st.length) { const p = st.pop(); cnt++; const x = p % w, y = (p / w) | 0; for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (q >= 0 && !lab[q] && L[q] > th) { lab[q] = id; st.push(q); } }
+        if (lab[s0] || L[s0] <= th || Sat[s0] > 0.45) continue; id++; let cnt = 0; st.push(s0); lab[s0] = id;
+        while (st.length) { const p = st.pop(); cnt++; const x = p % w, y = (p / w) | 0; for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) if (q >= 0 && !lab[q] && L[q] > th && Sat[q] <= 0.45) { lab[q] = id; st.push(q); } }
         if (cnt > bestC) { bestC = cnt; bestId = id; }
       }
-      if (bestC < n * 0.2 || bestC > n * 0.97) return null;
+      if (bestC < n * 0.12 || bestC > n * 0.985) return null;
       let tl = null, tr = null, br = null, bl = null, a1 = 1e9, a2 = -1e9, b1 = -1e9, b2 = 1e9;
       for (let p = 0; p < n; p++) { if (lab[p] !== bestId) continue; const x = p % w, y = (p / w) | 0, sA = x + y, dA = x - y; if (sA < a1) { a1 = sA; tl = [x, y]; } if (sA > a2) { a2 = sA; br = [x, y]; } if (dA > b1) { b1 = dA; tr = [x, y]; } if (dA < b2) { b2 = dA; bl = [x, y]; } }
       const q = [tl, tr, br, bl].map((p) => [p[0] / w, p[1] / h]);
       const area = Math.abs((q[0][0] * q[1][1] - q[1][0] * q[0][1]) + (q[1][0] * q[2][1] - q[2][0] * q[1][1]) + (q[2][0] * q[3][1] - q[3][0] * q[2][1]) + (q[3][0] * q[0][1] - q[0][0] * q[3][1])) / 2;
-      if (area * n < bestC * 0.7 || area < 0.18) return null; // forme pas assez « rectangulaire » ou trop petite
+      if (area * n < bestC * 0.6 || area < 0.1) return null; // forme pas assez « rectangulaire » ou trop petite
       return q;
     };
     const draw = (q, prog) => {
@@ -123,9 +123,17 @@ async function scanLive() {
       g.beginPath(); q.forEach((p, i) => { const X = ox + p[0] * vw * k, Y = oy + p[1] * vh * k; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath();
       g.fillStyle = 'rgba(47,191,104,' + (0.15 + 0.25 * prog) + ')'; g.fill(); g.lineWidth = 4; g.strokeStyle = prog > 0.5 ? '#2fbf68' : '#ff6a26'; g.stroke();
     };
+    const review = async (fp) => { // aperçu du scan : on garde ou on recommence (comme sur iPhone)
+      clearInterval(timer); const f = await fp; if (done) return; const url = URL.createObjectURL(f), box = document.createElement('div');
+      box.style.cssText = 'position:absolute;inset:0;background:#111;display:flex;align-items:center;justify-content:center';
+      box.innerHTML = '<img src="' + url + '" style="max-width:100%;max-height:100%;object-fit:contain">'; v.parentNode.appendChild(box);
+      txt.textContent = 'Le scan est bon ?'; const bar = o.querySelector('.row'); bar.innerHTML = '<button class="btn ghost" id="slr">Reprendre</button><button class="btn" id="slu">✅ Utiliser ce scan</button>';
+      bar.querySelector('#slu').onclick = () => finish(f);
+      bar.querySelector('#slr').onclick = () => { box.remove(); URL.revokeObjectURL(url); bar.innerHTML = '<button class="btn ghost" id="slx">Annuler</button><button class="btn" id="slc">📸 Prendre maintenant</button>'; bar.querySelector('#slx').onclick = () => finish(null); bar.querySelector('#slc').onclick = () => { txt.textContent = 'Scan…'; grab(prev); }; prev = null; stable = 0; miss = 0; timer = setInterval(tick, 170); };
+    };
     const grab = (q) => { // image en pleine résolution, redressée sur les 4 coins puis éclaircie
       const vw = v.videoWidth, vh = v.videoHeight, fc = document.createElement('canvas'); fc.width = vw; fc.height = vh; const fg = fc.getContext('2d', { willReadFrequently: true }); fg.drawImage(v, 0, 0, vw, vh);
-      if (!q) return fc.toBlob((b) => scanDoc(new File([b], 'p.jpg', { type: 'image/jpeg', lastModified: Date.now() })).then(finish), 'image/jpeg', 0.92);
+      if (!q) return fc.toBlob((b) => review(scanDoc(new File([b], 'p.jpg', { type: 'image/jpeg', lastModified: Date.now() }))), 'image/jpeg', 0.92);
       const P = q.map((p) => [p[0] * vw, p[1] * vh]), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       const wpx = (dist(P[0], P[1]) + dist(P[3], P[2])) / 2, hpx = (dist(P[0], P[3]) + dist(P[1], P[2])) / 2, kk = Math.min(1, 1600 / Math.max(wpx, hpx)), W = Math.max(50, Math.round(wpx * kk)), H = Math.max(50, Math.round(hpx * kk));
       const [x0, y0] = P[0], [x1, y1] = P[1], [x2, y2] = P[2], [x3, y3] = P[3], dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3, den = dx1 * dy2 - dx2 * dy1;
@@ -134,18 +142,19 @@ async function scanLive() {
       const src = fg.getImageData(0, 0, vw, vh).data, oc = document.createElement('canvas'); oc.width = W; oc.height = H; const og = oc.getContext('2d', { willReadFrequently: true }), out = og.createImageData(W, H), od = out.data;
       for (let j = 0; j < H; j++) { const vv = j / (H - 1); for (let i = 0; i < W; i++) { const u = i / (W - 1), z = gg * u + hh * vv + 1, sx = (A * u + B * vv + C) / z, sy = (D * u + E * vv + F) / z, ix = Math.max(0, Math.min(vw - 2, Math.floor(sx))), iy = Math.max(0, Math.min(vh - 2, Math.floor(sy))), fx = Math.min(1, Math.max(0, sx - ix)), fy = Math.min(1, Math.max(0, sy - iy)), p0 = (iy * vw + ix) * 4, p1 = p0 + 4, p2 = p0 + vw * 4, p3 = p2 + 4, o4 = (j * W + i) * 4;
         for (let c = 0; c < 3; c++) od[o4 + c] = src[p0 + c] * (1 - fx) * (1 - fy) + src[p1 + c] * fx * (1 - fy) + src[p2 + c] * (1 - fx) * fy + src[p3 + c] * fx * fy; od[o4 + 3] = 255; } }
-      og.putImageData(out, 0, 0); finish(enhanceCanvas(oc, new File([], 'x.jpg')));
+      og.putImageData(out, 0, 0); review(enhanceCanvas(oc, new File([], 'x.jpg')));
     };
     o.querySelector('#slx').onclick = () => finish(null);
     o.querySelector('#slc').onclick = () => { txt.textContent = 'Scan…'; grab(prev); };
-    timer = setInterval(() => {
-      if (done) return; const q = detect();
-      if (!q) { prev = null; stable = 0; draw(null, 0); txt.textContent = 'Pose la feuille à plat et cadre-la en entier'; return; }
+    const tick = () => {
+      if (done) return; let q = detect();
+      if (!q) { if (++miss > 2) { prev = null; stable = 0; draw(null, 0); txt.textContent = miss > 30 ? 'Pose la feuille sur un fond plus foncé, ou appuie sur « Prendre maintenant »' : 'Pose la feuille à plat et cadre-la en entier'; } return; }
       const move = prev ? Math.max(...q.map((p, i) => Math.hypot(p[0] - prev[i][0], p[1] - prev[i][1]))) : 1;
-      stable = move < 0.03 ? stable + 1 : 0; prev = q; draw(q, Math.min(1, stable / 7));
-      txt.textContent = stable >= 2 ? 'Ne bouge plus… ' + Math.min(100, Math.round(stable / 7 * 100)) + ' %' : 'Feuille détectée, garde-la bien cadrée';
-      if (stable >= 7) { txt.textContent = 'Scan…'; clearInterval(timer); grab(q); }
-    }, 170);
+      stable = move < 0.05 ? stable + 1 : 0; const sq = prev && move < 0.12 ? q.map((p, i) => [prev[i][0] * 0.5 + p[0] * 0.5, prev[i][1] * 0.5 + p[1] * 0.5]) : q; prev = sq; draw(sq, Math.min(1, stable / 5)); q = sq; miss = 0;
+      txt.textContent = stable >= 2 ? 'Ne bouge plus… ' + Math.min(100, Math.round(stable / 5 * 100)) + ' %' : 'Feuille détectée, garde-la bien cadrée';
+      if (stable >= 5) { txt.textContent = 'Scan…'; clearInterval(timer); if (navigator.vibrate) navigator.vibrate(30); grab(q); }
+    };
+    timer = setInterval(tick, 170);
   });
 }
 
