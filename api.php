@@ -756,6 +756,13 @@ switch ($a) {
     need_mgr(); $day = (string)($_GET['day'] ?? today()); if (!preg_match('~^\d{4}-\d{2}-\d{2}$~', $day)) $day = today();
     jout(['ok' => true, 'day' => $day, 'today' => today(), 'sites' => $SITES, 'items' => rows('SELECT id,site,equip_name,val,tmin,tmax,ok,action,user_name,created_at FROM temps WHERE day=? ORDER BY site, created_at', [$day])]);
   }
+  case 'service_force_close': { // clôture manuelle d'un service resté ouvert (admin)
+    need_admin(); $id = (int)($in['id'] ?? 0); $sv = row('SELECT * FROM services WHERE id=?', [$id]);
+    if (!$sv) fail('Introuvable', 404);
+    if ($sv['closed_at']) jout(['ok' => true, 'already' => true]);
+    q('UPDATE services SET closed_at=?, closed_by=?, alerted=1 WHERE id=? AND closed_at IS NULL', [now(), 'Clôturé par ' . $u['name'], $id]);
+    jout(['ok' => true]);
+  }
   case 'review': need_mgr(); ensure_review_cols(); q('UPDATE services SET reviewed=1, reviewed_by=?, reviewed_at=? WHERE id=?', [$u['name'], now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'photo': {
     need_mgr();
