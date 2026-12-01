@@ -913,6 +913,10 @@ switch ($a) {
   case 'test_push': need_mgr();
     if (is_admin($u)) push_admins('Pizza Mudio', 'Test : les notifications fonctionnent ✓', '/admin.html'); else push_roles(['manager'], 'Pizza Mudio', 'Test : les notifications fonctionnent ✓', '/admin.html', 'latest_push_mgr');
     jout(['ok' => true, 'subs' => (int)row('SELECT COUNT(*) c FROM push_subs')['c']]);
+  case 'smtp_test': need_admin(); // teste l'envoi avec le mot de passe déjà enregistré, sans rien modifier
+    if (setting('smtp_user', '') === '' || setting('smtp_pass', '') === '') fail('Aucun mot de passe enregistré : entre-le ci-dessus puis « Enregistrer et tester ».');
+    $e = ''; if (!send_mail(OWNER_MAIL, 'Test e-mail Pizza Mudio', "Si tu lis ceci, l'envoi d'e-mails fonctionne ✓", $e)) fail('Échec : ' . $e);
+    jout(['ok' => true]);
   case 'smtp_set': need_admin();
     $su = trim((string)($in['user'] ?? '')); $sp = preg_replace('/\s+/', '', (string)($in['pass'] ?? ''));
     if (!filter_var($su, FILTER_VALIDATE_EMAIL) || $sp === '') fail('Adresse Gmail et mot de passe d\'application requis.');
