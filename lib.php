@@ -357,20 +357,26 @@ function gemini_ask(string $prompt, ?string $jpegPath = null): array {
   $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 120, 'responseMimeType' => 'application/json']]);
   $err = '';
   foreach (['gemini-2.5-flash-lite', 'gemini-2.5-flash'] as $model) {
-    // clés « AQ. » (Google Cloud / Vertex express) : autre adresse ; clés « AIza » (AI Studio) : adresse classique
-    $url = strncmp($key, 'AQ.', 3) === 0 ? 'https://aiplatform.googleapis.com/v1/publishers/google/models/' . $model . ':generateContent' : 'https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent';
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4,
-      CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
-    $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-    $j = json_decode((string)$res, true);
-    if ($code === 200 && isset($j['candidates'][0]['content']['parts'][0]['text'])) {
-      $t = json_decode($j['candidates'][0]['content']['parts'][0]['text'], true);
-      if (is_array($t) && array_key_exists('ok', $t)) return [(bool)$t['ok'], mb_substr((string)($t['why'] ?? ''), 0, 160), ''];
-      return [null, '', 'réponse inattendue'];
+    $urls = ['https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent']; // clés AI Studio (« AIza » ou « AQ. »)
+    if (strncmp($key, 'AQ.', 3) === 0) $urls[] = 'https://aiplatform.googleapis.com/v1/publishers/google/models/' . $model . ':generateContent'; // secours : clé Google Cloud express
+    $stop = false;
+    foreach ($urls as $url) {
+      $ch = curl_init($url);
+      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
+      $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+      $j = json_decode((string)$res, true);
+      if ($code === 200 && isset($j['candidates'][0]['content']['parts'][0]['text'])) {
+        $t = json_decode($j['candidates'][0]['content']['parts'][0]['text'], true);
+        if (is_array($t) && array_key_exists('ok', $t)) return [(bool)$t['ok'], mb_substr((string)($t['why'] ?? ''), 0, 160), ''];
+        return [null, '', 'réponse inattendue'];
+      }
+      $err = 'HTTP ' . $code . (isset($j['error']['message']) ? ' : ' . mb_substr((string)$j['error']['message'], 0, 140) : '');
+      if (in_array($code, [401, 403], true)) continue; // autre service pour les clés « AQ. »
+      if ($code !== 404 && $code !== 400) $stop = true; // quota, panne… : inutile d'insister
+      break;
     }
-    $err = 'HTTP ' . $code . (isset($j['error']['message']) ? ' : ' . mb_substr((string)$j['error']['message'], 0, 140) : '');
-    if ($code !== 404 && $code !== 400) break; // modèle inconnu : on essaie le suivant ; sinon (quota, clé…) inutile
+    if ($stop) break;
   }
   return [null, '', $err];
 }
