@@ -455,8 +455,9 @@ switch ($a) {
     $out['help'] = rows("SELECT u.name n, COUNT(*) c FROM help_log h JOIN users u ON u.id=h.helper_id WHERE h.day>=? GROUP BY h.helper_id,u.name ORDER BY c DESC LIMIT 3", [$d0]);
     // ponctualité : planning de la semaine contre la 1re connexion du jour (dans l'une ou l'autre pizzeria)
     $lateL = []; $abs = [];
+    $pstart = (string)(row('SELECT MIN(SUBSTR(at,1,10)) d FROM svc_presence')['d'] ?? ''); // le suivi des connexions n'existe que depuis cette date
     for ($i = 0; $i < 7; $i++) {
-      $day = date('Y-m-d', strtotime($d0 . ' 12:00:00 +' . $i . ' days')); if ($day > today()) break; $dn = (string)date('N', strtotime($day . ' 12:00:00'));
+      $day = date('Y-m-d', strtotime($d0 . ' 12:00:00 +' . $i . ' days')); if ($day > today()) break; if ($pstart === '' || $day < $pstart) continue; $dn = (string)date('N', strtotime($day . ' 12:00:00'));
       foreach (rows("SELECT s.user_id,s.t_from,s.name FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND u.role='staff' AND u.active=1", [$dn]) as $sh) {
         $svc = $sh['t_from'] < '16:00' ? 'midi' : 'soir';
         if ($day === today() && time() < strtotime($day . ' ' . $sh['t_from'] . ':00') + 7200) continue; // pas encore jugé
