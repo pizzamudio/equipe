@@ -44,6 +44,16 @@ switch ($a) {
     jout(['ok' => true, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
           'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
   }
+  case 'demo_data': { // contenu réel des tâches pour le mode essai : mêmes tâches qu'au vrai service + tous les grands nettoyages du service
+    need_user(); ensure_chores(); $svc = current_svc(); $out = [];
+    foreach (array_keys($SITES) as $sk) {
+      $ts = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$sk, $svc]);
+      foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? ORDER BY id', [$sk, $svc]) as $c) $ts[] = chore_task($c);
+      $eq = array_map(fn($e) => ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'], 'last' => null], rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$sk]));
+      $out[$sk] = ['tasks' => array_map(fn($t) => norm_task($t, []), $ts), 'equips' => $eq];
+    }
+    jout(['ok' => true, 'svc' => $svc, 'sites' => $out]);
+  }
   case 'demo_start': { // un employé lance le mode essai : le gérant est prévenu (une fois par 10 min et par personne)
     need_user();
     if ($u['role'] !== 'admin') {

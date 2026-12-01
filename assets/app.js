@@ -639,17 +639,25 @@ const nowS = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0')
 let DM = null;
 function demoReset() {
   const T = (id, title, photo_req, info) => ({ id, title, info: info || '', photo_req, done: false, by: null, has_photo: false });
-  DM = { closed: false, meDone: false, tasks: [T(1, 'Nettoyer le plan de travail', false), T(2, 'Dégraisser la hotte', true, 'Exemple : cette tâche demande une photo.'), T(3, 'Vider et laver les poubelles', true), T(4, 'Balayer et laver le sol', false), T(5, 'Plonge (vaisselle + dessous plonge)', false), T(6, 'Ranger la réserve', false)],
+  DM = { svc: 'midi', closed: false, meDone: false, tasks: [T(1, 'Nettoyer le plan de travail', false), T(2, 'Dégraisser la hotte', true, 'Exemple : cette tâche demande une photo.'), T(3, 'Vider et laver les poubelles', true), T(4, 'Balayer et laver le sol', false), T(5, 'Plonge (vaisselle + dessous plonge)', false), T(6, 'Ranger la réserve', false)],
     equips: [{ id: 1, name: 'Frigo 1', tmin: 0, tmax: 4, last: null }, { id: 2, name: 'Congélateur', tmin: -25, tmax: -18, last: null }, { id: 3, name: 'Chambre froide', tmin: 0, tmax: 4, last: null }],
     recep: [], oil: null, oilItems: [] };
 }
-function demoClose() { if (!DM.closed && DM.meDone && DM.tasks.every((t) => t.done) && !DM.equips.some((e) => !e.last)) DM.closed = true; return DM.closed; }
+function demoClose() { if (!DM.closed && DM.meDone && DM.tasks.every((t) => t.done) && !(st.user && st.user.tacc && DM.equips.some((e) => !e.last))) DM.closed = true; return DM.closed; }
+function demoSite() {
+  if (!DM.src || DM.cur === st.site) return;
+  if (DM.cur) DM.store[DM.cur] = { tasks: DM.tasks, equips: DM.equips, closed: DM.closed, meDone: DM.meDone };
+  const f = DM.src.sites[st.site] || { tasks: [], equips: [] };
+  Object.assign(DM, DM.store[st.site] || { tasks: f.tasks.map((t) => ({ ...t, done: false, by: null, has_photo: false })), equips: f.equips.map((e) => ({ ...e })), closed: false, meDone: false });
+  DM.cur = st.site;
+}
 async function demoApi(a, o = {}) {
+  demoSite();
   const fd = o.body instanceof FormData ? o.body : null, g = (k) => (fd ? fd.get(k) : (o.body || {})[k]);
   const err = (error, code) => ({ ok: false, error, code });
-  const miss = () => DM.equips.filter((e) => !e.last).map((e) => e.name);
+  const miss = () => (st.user && st.user.tacc ? DM.equips.filter((e) => !e.last).map((e) => e.name) : []);
   switch (a) {
-    case 'service': return { ok: true, svc: 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
+    case 'service': return { ok: true, svc: DM.svc || 'midi', closed: DM.closed, closed_by: st.user.name, tasks: DM.tasks, temps_missing: miss(), done: DM.tasks.filter((t) => t.done).length, mine: DM.tasks.filter((t) => t.by === st.user.name).length, notices: [{ id: 1, body: 'Exemple de consigne : le four 2 est en panne aujourd\'hui, utilisez le four 1.' }], me_done: DM.meDone, finishers: DM.meDone ? [{ name: st.user.name }] : [] };
     case 'check': {
       if (DM.closed) return err('Service déjà clôturé.');
       const t = DM.tasks.find((x) => x.id === +g('task_id')); if (!t) return err('Tâche introuvable.');
@@ -701,9 +709,12 @@ async function demoApi(a, o = {}) {
     default: return { ok: true };
   }
 }
-function startDemo() {
+async function startDemo() {
   api('demo_start', { body: {} }); // prévient le gérant (réel), avant de passer en mode essai
-  stopPoll(); demoReset(); st.demo = true; st._acc = st.access; st.access = true; st.tgo = '';
+  let dd = null; try { dd = await api('demo_data'); } catch (e) {}
+  stopPoll(); demoReset();
+  if (dd && dd.ok) { DM.src = dd; DM.svc = dd.svc; DM.store = {}; DM.cur = null; }
+  st.demo = true; st._acc = st.access; st.access = true; st.tgo = '';
   if (!st.sites[st.site]) st.site = Object.keys(st.sites)[0];
   const b = document.createElement('div'); b.id = 'demo';
   b.innerHTML = '<span>🧪 <b>MODE ESSAI</b> : rien n\'est enregistré, teste tout !</span><button id="dx">Quitter l\'essai</button>';
