@@ -529,9 +529,11 @@ function push_closure(string $title, string $body, string $url): void {
   push_roles(['admin'], $title, $body, $url, 'latest_push');
   push_roles(['manager'], $title, $body, $url, 'latest_push_mgr');
 }
-// relevés de températures obligatoires pour chaque service (midi : avant 16h, soir : à partir de 16h)
+// relevés de températures obligatoires pour chaque service (midi : avant 16h, soir : un nouveau relevé à partir de 16h)
+function temps_from(string $svc): string { return today() . (($svc === 'soir' && today() >= '2026-12-02') ? ' 16:00:00' : ' 00:00:00'); } // début de la période d'un relevé valable pour ce service
 function missing_temps(string $site, string $svc): array {
-  $from = today() . ' 00:00:00'; $to = today() . ' 23:59:59'; // un relevé fait le matin vaut pour toute la journée
+  // midi : un relevé de la journée suffit ; soir : un nouveau relevé est obligatoire après 16h (à partir du 2 décembre 2026, pour ne pas bloquer la clôture du soir déjà en cours)
+  $from = temps_from($svc); $to = today() . ' 23:59:59';
   $m = [];
   foreach (rows('SELECT id,name FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$site]) as $e)
     if (!row('SELECT id FROM temps WHERE equip_id=? AND created_at>=? AND created_at<=?', [$e['id'], $from, $to])) $m[] = $e['name'];
