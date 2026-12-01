@@ -21,10 +21,21 @@ async function api(a, o = {}) {
     if (o.body instanceof FormData) init.body = o.body;
     else { init.body = JSON.stringify(o.body); init.headers['Content-Type'] = 'application/json'; }
   }
-  if (init.body instanceof FormData) init.body = await shrinkForm(init.body);
+  if (init.body instanceof FormData) { if (o.onstage) o.onstage('prep'); init.body = await shrinkForm(init.body); }
   const up = init.body instanceof FormData; let last = null;
   for (let k = 0; k < (up ? 3 : 1); k++) { // les envois de photos sont retentés automatiquement (réseau faible en cuisine)
     try {
+      if (up && o.onprogress) { // envoi avec barre de progression
+        const res = await new Promise((resolve, reject) => {
+          const x = new XMLHttpRequest(); x.open('POST', url); x.withCredentials = true; x.setRequestHeader('X-EQ', '1');
+          x.upload.onprogress = (e) => { if (e.lengthComputable) o.onprogress(Math.round(e.loaded / e.total * 100)); };
+          x.onload = () => { o.onprogress(100); try { resolve({ status: x.status, json: JSON.parse(x.responseText) }); } catch (er) { resolve({ status: x.status, json: null }); } };
+          x.onerror = () => reject(new Error('net')); x.ontimeout = x.onerror; x.timeout = 90000; x.send(init.body);
+        });
+        if (res.status === 413) return { ok: false, error: 'Photos trop lourdes, réessaie.' };
+        if (!res.json) throw new Error('json');
+        return res.json;
+      }
       const r = await fetch(url, init);
       if (r.status === 413) return { ok: false, error: 'Photos trop lourdes, réessaie.' };
       return await r.json();
@@ -324,8 +335,12 @@ async function send(data, photo) {
   Object.entries(data).forEach(([k, v]) => fd.append(k, v));
   if (photo) (Array.isArray(photo) ? photo : [photo]).forEach((p) => fd.append('photos[]', p));
   app.style.opacity = '.7';
-  let up = null; if (photo) { up = document.createElement('div'); up.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px;text-align:center;padding:24px'; up.innerHTML = '<div>📤 Envoi de la photo…<br><small style="font-weight:500">Ne ferme pas l\'appli</small></div>'; document.body.appendChild(up); }
-  const j = await api('check', { body: fd });
+  let up = null, setP = () => {}; if (photo) {
+    up = document.createElement('div'); up.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:24px';
+    up.innerHTML = '<div class="card" style="max-width:340px;width:100%;padding:22px"><div style="font-size:40px">📤</div><b id="upt" style="font-size:18px">Préparation de la photo…</b><div class="bar" style="margin:14px 0 8px"><i id="upb" style="width:6%"></i></div><small class="mut" id="upn">Ne ferme pas l\'appli</small></div>'; document.body.appendChild(up);
+    setP = (n) => { const b = $('#upb'), t = $('#upt'), m = $('#upn'); if (b) b.style.width = Math.max(6, n) + '%'; if (t) t.textContent = n >= 100 ? 'Photo reçue ✓ validation…' : 'Envoi de la photo… ' + n + ' %'; if (m && n >= 100) m.textContent = 'Presque fini'; };
+  }
+  const j = await api('check', { body: fd, onprogress: photo ? setP : null });
   if (up) up.remove();
   app.style.opacity = ''; busy = false;
   if (guard(j)) return;
