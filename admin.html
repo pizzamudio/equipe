@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="icon" href="assets/icon-192.png?v=2">
-<link rel="stylesheet" href="assets/style.css?v=19">
+<link rel="stylesheet" href="assets/style.css?v=20">
 </head>
 <body class="wide">
 <div id="app"><div id="spl" class="spl" style="--p:0">
@@ -26,6 +26,6 @@ function set(v){p=v;s.style.setProperty('--p',v.toFixed(1));pc.textContent=Math.
 (function tick(){if(end||!document.getElementById('spl'))return;set(92*(1-Math.exp(-(Date.now()-t0)/1600)));requestAnimationFrame(tick)})();
 window.splashEnd=function(){if(!document.getElementById('spl'))return Promise.resolve();end=true;set(100);return new Promise(function(r){setTimeout(r,450)})}})();</script>
 <noscript><p style="padding:20px">JavaScript est nécessaire.</p></noscript>
-<script src="assets/admin.js?v=57"></script>
+<script src="assets/admin.js?v=58"></script>
 </body>
 </html>
