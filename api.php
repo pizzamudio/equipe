@@ -256,9 +256,9 @@ switch ($a) {
     jout(['ok' => true, 'ai' => true, 'verdict' => $v, 'why' => $why]);
   }
   case 'gemini_set': {
-    need_admin(); $k = trim((string)($in['key'] ?? ''));
+    need_admin(); $k = preg_replace('~[\s"\'«»]+~u', '', (string)($in['key'] ?? ''));
     if ($k === '') { set_setting('gemini_key', ''); jout(['ok' => true, 'on' => false]); }
-    if (!preg_match('~^[A-Za-z0-9_\-]{20,100}$~', $k)) fail('Clé invalide : copie-la entièrement depuis Google AI Studio.');
+    if (strlen($k) < 15 || strlen($k) > 300) fail('Clé trop courte ou trop longue (' . strlen($k) . ' caractères reçus) : copie-la entièrement depuis Google AI Studio.');
     set_setting('gemini_key', $k);
     [$v, $why, $err] = gemini_ask('Réponds uniquement en JSON {"ok": true, "why": "test"}');
     if ($v === null) { set_setting('gemini_key', ''); fail('La clé ne marche pas : ' . ($err ?: 'pas de réponse') . '.'); }
