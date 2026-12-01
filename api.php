@@ -582,6 +582,7 @@ switch ($a) {
     if (!empty($in['id'])) {
       q('UPDATE tasks SET site=?,service=?,title=?,info=?,photo_req=? WHERE id=?', [$site, $svc, $title, $info, $pr, (int)$in['id']]);
       if ($ou !== null) q('UPDATE tasks SET only_users=? WHERE id=?', [$ou === '' ? null : $ou, (int)$in['id']]);
+      if (array_key_exists('group_only', $in)) q('UPDATE tasks SET group_only=? WHERE id=?', [empty($in['group_only']) ? 0 : 1, (int)$in['id']]);
     } else {
       $pos = (int)row('SELECT COALESCE(MAX(pos),0)+1 p FROM tasks WHERE site=?', [$site])['p'];
       q('INSERT INTO tasks(site,service,title,info,photo_req,pos,only_users) VALUES(?,?,?,?,?,?,?)', [$site, $svc, $title, $info, $pr, $pos, ($ou ?? '') === '' ? null : $ou]);

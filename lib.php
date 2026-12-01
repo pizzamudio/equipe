@@ -166,32 +166,45 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   };
   $drop = function (int $tid) use ($svid, &$ex) { if (isset($ex[$tid])) { unset($ex[$tid]); q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $tid]); } };
   $isDish = fn($t) => (bool)preg_match('~plonge|serpilli~iu', (string)$t['title']);
+  // cœur de la répartition dans un groupe de personnes ; $dishRule : une seule personne fait plonge + serpillière et rien d'autre
+  $run = function (array $ts, array $people, bool $dishRule) use (&$ex, $checks, $put, $drop, $isDish) {
+    if (!$people || !$ts) return;
+    $pp = null;
+    if ($dishRule && count($people) >= 2) {
+      foreach ($ts as $t) if ($isDish($t) && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $people, true)) { $pp = $ex[(int)$t['id']]; break; }
+      if ($pp === null) $pp = $people[array_rand($people)];
+    }
+    $pool = $pp === null ? $people : array_values(array_diff($people, [$pp]));
+    $normal = []; $dish = [];
+    foreach ($ts as $t) { if ($pp !== null && $isDish($t)) $dish[] = $t; else $normal[] = $t; }
+    foreach ($dish as $t) { $tid = (int)$t['id']; if (!isset($checks[$tid]) && ($ex[$tid] ?? 0) !== $pp) $put($tid, $pp); }
+    $load = array_fill_keys($pool, 0); $pending = []; $un = [];
+    foreach ($normal as $t) {
+      $tid = (int)$t['id']; $done = isset($checks[$tid]);
+      if (isset($ex[$tid]) && in_array($ex[$tid], $pool, true)) { $load[$ex[$tid]]++; if (!$done) $pending[$ex[$tid]][] = $tid; }
+      elseif (!$done) $un[] = $tid;
+      else $drop($tid);
+    }
+    $minu = function () use (&$load) { $m = min($load); $c = array_keys(array_filter($load, fn($v) => $v === $m)); return $c[array_rand($c)]; };
+    shuffle($un);
+    foreach ($un as $tid) { $u = $minu(); $put($tid, $u); $load[$u]++; $pending[$u][] = $tid; }
+    for ($i = 0; $i < 60; $i++) {
+      $mx = array_keys($load, max($load))[0]; $mn = $minu();
+      if ($load[$mx] - $load[$mn] < 2 || empty($pending[$mx])) break;
+      $k = array_rand($pending[$mx]); $tid = $pending[$mx][$k]; array_splice($pending[$mx], $k, 1);
+      $put($tid, $mn); $load[$mx]--; $load[$mn]++; $pending[$mn][] = $tid;
+    }
+  };
   $free = array_values(array_filter($tasks, fn($t) => empty($t['only_users'])));
-  // à partir de 2 personnes : une seule fait la plonge + la serpillière, et rien d'autre
-  $pp = null;
-  if (count($elig) >= 2) {
-    foreach ($free as $t) if ($isDish($t) && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $elig, true)) { $pp = $ex[(int)$t['id']]; break; }
-    if ($pp === null) $pp = $elig[array_rand($elig)];
-  }
-  $pool = $pp === null ? $elig : array_values(array_diff($elig, [$pp]));
-  $normal = []; $dish = [];
-  foreach ($free as $t) { if ($pp !== null && $isDish($t)) $dish[] = $t; else $normal[] = $t; }
-  foreach ($dish as $t) { $tid = (int)$t['id']; if (!isset($checks[$tid]) && ($ex[$tid] ?? 0) !== $pp) $put($tid, $pp); }
-  $load = array_fill_keys($pool, 0); $pending = []; $un = [];
-  foreach ($normal as $t) {
-    $tid = (int)$t['id']; $done = isset($checks[$tid]);
-    if (isset($ex[$tid]) && in_array($ex[$tid], $pool, true)) { $load[$ex[$tid]]++; if (!$done) $pending[$ex[$tid]][] = $tid; }
-    elseif (!$done) $un[] = $tid;
-    else $drop($tid);
-  }
-  $minu = function () use (&$load) { $m = min($load); $c = array_keys(array_filter($load, fn($v) => $v === $m)); return $c[array_rand($c)]; };
-  shuffle($un);
-  foreach ($un as $tid) { $u = $minu(); $put($tid, $u); $load[$u]++; $pending[$u][] = $tid; }
-  for ($i = 0; $i < 60; $i++) {
-    $mx = array_keys($load, max($load))[0]; $mn = $minu();
-    if ($load[$mx] - $load[$mn] < 2 || empty($pending[$mx])) break;
-    $k = array_rand($pending[$mx]); $tid = $pending[$mx][$k]; array_splice($pending[$mx], $k, 1);
-    $put($tid, $mn); $load[$mx]--; $load[$mn]++; $pending[$mn][] = $tid;
+  // groupe « températures » (Sanah, Chloé, Fabiola…) : seulement les tâches marquées « groupe », les autres n'ont pas ces tâches
+  $in = implode(',', array_map('intval', $elig));
+  $grp = array_map('intval', array_column(rows("SELECT id FROM users WHERE temp_access=1 AND id IN ($in)"), 'id'));
+  $oth = array_values(array_diff($elig, $grp));
+  if ($grp && $oth) {
+    $run(array_values(array_filter($free, fn($t) => !empty($t['group_only']))), $grp, false);
+    $run(array_values(array_filter($free, fn($t) => empty($t['group_only']))), $oth, true);
+  } else {
+    $run($free, $elig, true);
   }
   return $ex;
 }
@@ -220,6 +233,7 @@ function try_close(string $site, string $svc, array $sv): bool {
 }
 function ensure_task_cols(): void {
   static $d = false; if ($d) return; $d = true;
+  if (!setting('tasks_group_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN group_only TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_group_col', '1'); }
   if (!setting('tasks_only_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN only_users VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('tasks_only_col', '1'); }
 }
 function tasks_for(string $site, string $svc): array {
