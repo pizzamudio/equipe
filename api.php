@@ -646,7 +646,7 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'oil_hist': need_mgr(); ensure_oil(); jout(['ok' => true, 'items' => rows('SELECT * FROM oil_log ORDER BY id DESC LIMIT 60'), 'sites' => $SITES, 'labels' => OIL_ACTIONS]);
-  case 'recep_hist': need_mgr(); ensure_recep(); jout(['ok' => true, 'items' => rows('SELECT * FROM receptions ORDER BY id DESC LIMIT 80'), 'sites' => $SITES]);
+  case 'recep_hist': need_mgr(); ensure_recep(); jout(['ok' => true, 'items' => $u['role'] === 'admin' ? rows('SELECT * FROM receptions ORDER BY id DESC LIMIT 80') : rows('SELECT * FROM receptions WHERE created_at>=? ORDER BY id DESC LIMIT 80', [date('Y-m-d H:i:s', time() - 86400)]), 'sites' => $SITES]);
 
   // ---------- gérant ----------
   case 'reports': {
@@ -672,6 +672,7 @@ switch ($a) {
     need_mgr();
     $f = $_GET['f'] ?? '';
     if (!preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $f) || !is_file(DATA_DIR . '/photos/' . $f)) { http_response_code(404); exit; }
+    if ($u['role'] !== 'admin' && filemtime(DATA_DIR . '/photos/' . $f) < time() - 86400) { http_response_code(403); exit; } // l'historique des photos est réservé au gérant ; les responsables ne voient que les dernières 24 h (vérification du service)
     header('Content-Type: image/jpeg'); header('Cache-Control: private, max-age=86400');
     readfile(DATA_DIR . '/photos/' . $f); exit;
   }
