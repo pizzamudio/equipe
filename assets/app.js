@@ -410,6 +410,9 @@ function askHelp(name) {
   });
 }
 // contrôle qualité de la photo avant envoi : trop sombre, trop claire, uniforme (objectif caché) ou floue
+// la photo doit être prise avec l'appareil photo, pas choisie dans la galerie : une image dont la date n'est pas de maintenant est refusée
+const PHOTO_MSG = 'Prends la photo maintenant avec l\'appareil photo : les images de la galerie ne sont pas acceptées.';
+const freshPhoto = (f) => !f || !f.lastModified || Math.abs(Date.now() - f.lastModified) < 10 * 60 * 1000;
 async function photoCheck(f, floor) {
   try {
     let bmp; try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { bmp = null; }
@@ -468,6 +471,7 @@ async function tap(i) {
     document.body.appendChild(f); // l'input reste dans la page : sur certains téléphones l'événement est perdu quand il est détaché
     const got1 = async () => {
       if (!f.files || !f.files[0] || f.dataset.used) return; f.dataset.used = '1';
+      if (!freshPhoto(f.files[0])) { alert(PHOTO_MSG); f.remove(); return snap(); }
       const file = f.files[0], bad = await photoCheck(file, /sol|serpill|balai|lave|mop|carrel/i.test(t.title || ''));
       let why = null, to = 0;
       if (bad) { const r = await photoWarn(bad); if (r.a === 'retake') { f.remove(); return snap(); } why = bad.t; to = r.to; } // « Reprendre » : on relance l'appareil photo
@@ -570,6 +574,7 @@ async function viewTemps() {
     const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment');
     f.onchange = async () => {
       if (!f.files[0]) return;
+      if (!freshPhoto(f.files[0])) { alert(PHOTO_MSG); return; }
       b.disabled = true; const fd = new FormData(); fd.append('site', st.site); fd.append('kind', b.dataset.o); fd.append('photo', f.files[0]);
       const r = await api('oil_save', { body: fd }); if (guard(r)) return;
       if (!r.ok) { $('#oe').textContent = r.error; b.disabled = false; return; }
@@ -622,7 +627,7 @@ async function viewRecep() {
     <div style="height:20px"></div>${nav('recep')}</div>`;
   bindNav();
   const lab = () => { $('#ph').innerHTML = photos.length ? `${IC.cam} ${photos.length} bon${photos.length > 1 ? 's' : ''} photographié${photos.length > 1 ? 's' : ''} ✓ — ajouter un autre bon` : `${IC.cam} Photographier ou choisir les bons de livraison`; };
-  $('#ph').onclick = () => { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.multiple = true; f.onchange = () => { for (const x of f.files) { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; break; } photos.push(x); } lab(); }; f.click(); };
+  $('#ph').onclick = () => { if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = () => { for (const x of f.files) { if (!freshPhoto(x)) { alert(PHOTO_MSG); continue; } if (photos.length >= 8) { $('#er').textContent = '8 photos maximum.'; break; } photos.push(x); } lab(); }; f.click(); };
   $('#sv').onclick = async () => {
     const er = $('#er'); er.textContent = '';
     if (!$('#sup').value.trim()) { er.textContent = 'Indique le fournisseur.'; return; }
@@ -813,7 +818,7 @@ async function viewSignal(tab) {
   if (st.sgTab !== 'new') return;
   const fill = () => { $('#sc').innerHTML = SG_CATS[$('#sk').value].map((c) => `<option>${esc(c)}</option>`).join(''); }; fill(); $('#sk').onchange = fill;
   const lab = () => { $('#sp').innerHTML = photos.length ? `${IC.cam} ${photos.length} photo${photos.length > 1 ? 's' : ''} ✓ — en ajouter une autre` : `${IC.cam} Ajouter une photo (obligatoire)`; };
-  $('#sp').onclick = () => { if (photos.length >= 3) { $('#er').textContent = '3 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.multiple = true; f.onchange = () => { [...f.files].forEach((x) => { if (photos.length < 3) photos.push(x); }); lab(); }; f.click(); };
+  $('#sp').onclick = () => { if (photos.length >= 3) { $('#er').textContent = '3 photos maximum.'; return; } const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.onchange = () => { [...f.files].forEach((x) => { if (!freshPhoto(x)) { alert(PHOTO_MSG); return; } if (photos.length < 3) photos.push(x); }); lab(); }; f.click(); };
   $('#sgf').onsubmit = async (e) => {
     e.preventDefault(); const er = $('#er'); er.textContent = '';
     if (!photos.length) { er.textContent = 'Ajoute au moins une photo.'; return; }
