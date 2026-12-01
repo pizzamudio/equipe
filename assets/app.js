@@ -322,6 +322,8 @@ function renderService() {
   const allDone = !D.closed && total > 0 && rem === 0, hideDone = calm && !st.showDone;
   const nDone = D.tasks.filter((t) => t.done).length;
   const myLeft = D.tasks.filter((t) => !t.done && !(D.assign && t.assignee && !t.mine_task)).length;
+  const oth = D.tasks.filter((t) => D.assign && t.assignee && !t.mine_task), mineTot = D.tasks.filter((t) => t.mine_task).length, nOth = new Set(oth.map((t) => t.assignee)).size;
+  const lightLoad = !!(st.user && st.user.tacc && D.assign && !D.closed && !D.readonly && !RO() && nOth && oth.some((t) => !t.done) && mineTot < oth.length / nOth); // Sanah, Chloé, Fabiola… : moins de tâches que les autres
   const helpMode = !D.closed && !D.readonly && !RO() && rem > 0 && total > 0 && (D.me_done || (D.assign && myLeft === 0));
   const mineIdx = [], otherIdx = [];
   D.tasks.forEach((t, i) => { if (hideDone && t.done) return; (D.assign && t.assignee && !t.mine_task ? otherIdx : mineIdx).push(i); });
@@ -333,6 +335,7 @@ function renderService() {
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
     ${calm ? `<div style="display:flex;justify-content:center;margin:0 0 12px"><div class="sfl" style="--p:${pct};width:56px;height:68px"><img src="assets/flame.svg" class="dim" alt=""><img src="assets/flame.svg" class="hot" alt=""></div></div>` : ''}
     ${helpMode ? `<div class="helpc"><div class="hh">🦸</div><b>Tes tâches sont finies, bravo !</b><span>Il reste ${rem} tâche${rem > 1 ? 's' : ''} chez tes collègues.<br>Un vrai pro donne un coup de main 💛</span><button class="btn helpb" id="hlp">🤝 Je vais aider un collègue</button></div>` : ''}
+    ${lightLoad && !helpMode ? `<div class="banner" style="border-color:var(--ok);margin-bottom:10px"><b style="color:var(--ok)">💪 Tu as moins de tâches que tes collègues</b><br>Tu n'as pas beaucoup à faire : pense à aider un collègue, ça fait avancer toute l'équipe.<br><button class="btn small" id="hlp" style="margin-top:10px">🤝 Voir qui je peux aider</button></div>` : ''}
     ${allDone ? `<div class="banner" style="border-color:var(--ok);text-align:center"><b style="color:var(--ok);font-size:20px">Service terminé, bravo ! 🍕</b><br>Merci à toute l'équipe.<br><button class="btn small ghost" id="sd" style="margin-top:10px">${st.showDone ? 'Masquer ce que j\'ai fait' : 'Voir ce que j\'ai fait'}</button></div>` : ''}
     ${!D.closed && (D.temps_missing || []).length ? `<div class="banner" style="border-color:var(--bad)"><b style="color:var(--bad)">🌡️ Relevés de températures : à faire dès le début du service</b><br>Il manque : ${esc(D.temps_missing.join(', '))}.<br><button class="btn small" id="gt" style="margin-top:10px">Faire les relevés</button></div>` : ''}
     ${calm ? '' : motiv()}
