@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const app = $('#app');
 const FLAME = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>';
 const SVCN = { midi: 'Service du midi', soir: 'Service du soir', both: 'Midi et soir' };
-let SM = '', IVP = '', IVE = null, PW = '', SITES = {}, tab = 'rapports', pend = { alerts: 0, reports: 0 }, tsite = '400';
+let SM = '', IVP = '', IVE = null, PW = '', SITES = {}, tab = 'tour', pend = { alerts: 0, reports: 0 }, tsite = '400';
 
 async function api(a, o = {}) {
   const url = 'api.php?a=' + a + (o.q ? '&' + new URLSearchParams(o.q) : '');
@@ -22,7 +22,7 @@ function checkVer(v) {
   location.reload();
 }
 document.addEventListener('click', async (e) => { const a = e.target.closest && e.target.closest('[data-as]'); if (!a) return; e.preventDefault(); const r = await api('view_as', { body: { id: +a.dataset.as } }); if (r.ok) location.href = '/'; else alert(r.error); });
-const LIVE = ['semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
+const LIVE = ['tour', 'semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
 function liveRefresh() {
   if (document.hidden || !idle() || !LIVE.includes(tab) || location.hash.startsWith('#rapport-')) return;
   const y = window.scrollY; Promise.resolve(shell()).then(() => window.scrollTo(0, y));
@@ -124,8 +124,8 @@ function route() {
   else { if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
-  if (!T.some((t) => t[0] === tab)) tab = 'rapports';
+  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  if (!T.some((t) => t[0] === tab)) tab = 'tour';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
 }
@@ -135,7 +135,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  return ({ semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  return ({ tour, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -179,7 +179,7 @@ async function alertes() {
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
   if (!j.alerts.length) { V().innerHTML = '<div class="banner">Aucune alerte. Tout va bien ✓</div>'; return; }
   const seen = j.alerts.filter((a) => a.acked_at).length;
-  V().innerHTML = `${seen ? `<button class="btn ghost small" id="clr" style="margin-bottom:12px">🧹 Effacer les ${seen} alerte${seen > 1 ? 's' : ''} déjà vue${seen > 1 ? 's' : ''}</button>` : ''}<div class="stack">${j.alerts.map((a) => `<div class="card stack ${a.acked_at ? '' : 'temp bad'}"><div class="row"><span class="tag ${a.kind === 'temp' ? 'o' : 'y'}">${a.kind === 'temp' ? 'TEMPÉRATURE' : a.kind === 'inactif' ? 'INACTIVITÉ' : 'SERVICE'}</span><span class="mut grow" style="font-size:13px">${esc(SITES[a.site]?.name || a.site)} · ${esc(fdate(a.created_at.slice(0, 10)))} ${hm(a.created_at)}</span></div>
+  V().innerHTML = `${seen ? `<button class="btn ghost small" id="clr" style="margin-bottom:12px">🧹 Effacer les ${seen} alerte${seen > 1 ? 's' : ''} déjà vue${seen > 1 ? 's' : ''}</button>` : ''}<div class="stack">${j.alerts.map((a) => `<div class="card stack ${a.acked_at ? '' : 'temp bad'}"><div class="row"><span class="tag ${a.kind === 'temp' || a.kind === 'derive' ? 'o' : 'y'}">${a.kind === 'temp' ? 'TEMPÉRATURE' : a.kind === 'inactif' ? 'INACTIVITÉ' : a.kind === 'derive' ? '📈 DÉRIVE' : a.kind === 'rapide' ? '⚡ TROP RAPIDE' : 'SERVICE'}</span><span class="mut grow" style="font-size:13px">${esc(SITES[a.site]?.name || a.site)} · ${esc(fdate(a.created_at.slice(0, 10)))} ${hm(a.created_at)}</span></div>
     <div>${esc(a.msg)}</div>${a.acked_at ? `<span class="mut" style="font-size:13px">Confirmée à ${hm(a.acked_at)}</span>` : `<button class="btn small" data-id="${a.id}">OK, pris en compte</button>`}</div>`).join('')}</div>`;
   const clr = $('#clr'); if (clr) clr.onclick = async () => { if (confirm('Effacer toutes les alertes déjà confirmées ? Les alertes non confirmées restent.')) { await api('alerts_clear', { body: {} }); await refreshPending(); alertes(); } };
   V().querySelectorAll('button[data-id]').forEach((b) => b.onclick = async () => { await api('alert_ack', { body: { id: +b.dataset.id } }); await refreshPending(); alertes(); });
@@ -413,6 +413,27 @@ async function corvees(edit) {
     const r = await api('chore_save', { body: { id: e.id, site: $('#cs').value, title: $('#ct').value, info: $('#ci').value, service: $('#cv').value, every_days: +$('#ce').value, weekday: +$('#cw').value, photo_req: +$('#cp').value } });
     if (!r.ok) { $('#er').textContent = r.error; return; } corvees();
   };
+}
+
+// ---------- tour de contrôle ----------
+async function tour() {
+  const j = await api('control');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const C = { '-1': ['#8a8178', '⚪', 'Fermé'], 0: ['var(--ok)', '🟢', 'Tout va bien'], 1: ['var(--gold)', '🟠', 'À surveiller'], 2: ['var(--bad)', '🔴', 'Urgent'] };
+  const worst = Math.max(...j.sites.map((x) => x.lvl));
+  V().innerHTML = `<p class="mut" style="margin:0 0 10px">${worst < 0 ? 'Les deux pizzerias sont fermées pour le moment.' : worst === 0 ? '✅ Tout est en ordre dans les deux pizzerias.' : worst === 1 ? '🟠 Quelques points à surveiller.' : '🔴 Il y a de l\'urgent à regarder.'} · mis à jour à ${esc(j.now)} (actualisé tout seul)</p>
+  <div class="stack">${j.sites.map((x) => {
+    const c = C[x.lvl], pc = x.total ? Math.round(100 * x.done / x.total) : 0;
+    return `<div class="card stack" style="padding:16px;border:2px solid ${c[0]}">
+      <div class="row" style="gap:10px"><b class="grow" style="font-size:19px">${esc(x.name)}</b><span class="tag" style="background:${c[0]};color:#191517;font-weight:800">${c[1]} ${c[2]}</span></div>
+      ${x.why.length ? `<div style="color:${c[0]}">${x.why.map((w) => '• ' + esc(w)).join('<br>')}</div>` : ''}
+      ${x.alerts.map((a) => `<div class="banner" style="border-color:var(--bad)">⚠️ <small class="mut">${esc(a.at)}</small> ${esc(a.msg)}</div>`).join('')}
+      <div><small class="mut">Service du ${x.svc === 'midi' ? 'midi' : 'soir'}${x.closed ? ' · ✅ clôturé' : ''}</small>
+        <div class="bar" style="margin:6px 0 4px"><i style="width:${pc}%"></i></div><b>${x.done}</b> / ${x.total} tâches (${pc} %)</div>
+      <div>👥 ${x.present.length ? x.present.map((p) => `<b>${esc(p.name)}</b> <small class="mut">${esc(p.at)}</small>`).join(' · ') : '<span class="mut">personne de connecté</span>'}</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px"><span class="tag ${x.miss.length ? 'y' : ''}">🌡️ ${x.miss.length ? 'manque : ' + esc(x.miss.join(', ')) : 'températures OK'}</span>${x.nc ? `<span class="tag" style="background:var(--bad);color:#fff">${x.nc} hors limites</span>` : ''}<span class="tag">📦 ${x.recep} livraison${x.recep > 1 ? 's' : ''} aujourd'hui</span>${x.reports ? `<span class="tag y">⚠️ ${x.reports} signalement${x.reports > 1 ? 's' : ''}</span>` : ''}</div>
+    </div>`;
+  }).join('')}</div>${ROLE === 'admin' ? `<a class="btn ghost" style="margin-top:14px;display:block;text-align:center" href="api.php?a=export&month=${new Date().toISOString().slice(0, 7)}" target="_blank">📄 Rapport HACCP du mois (PDF)</a>` : ''}`;
 }
 
 // ---------- export mensuel ----------

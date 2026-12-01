@@ -606,6 +606,15 @@ switch ($a) {
       $ol = rows('SELECT * FROM oil_log WHERE site=? AND day LIKE ? ORDER BY day,id', [$code, $like]);
       $closed = count(array_filter($sv, fn($x) => $x['closed_at']));
       echo '<p><b>' . count($sv) . '</b> service(s) enregistré(s), dont <b>' . $closed . '</b> clôturé(s) · <b>' . count($tp) . '</b> relevé(s) de température dont <b class="' . ($nc ? 'bad' : 'ok') . '">' . count($nc) . ' hors limites</b> · <b>' . count($rc) . '</b> livraison(s) · <b>' . count($ol) . '</b> opération(s) friteuse/huile.</p>';
+      $pt = count($tp) ? (int)round(100 * (count($tp) - count($nc)) / count($tp)) : null; $ps = count($sv) ? (int)round(100 * $closed / count($sv)) : null;
+      $nph = (int)row('SELECT COUNT(*) c FROM checks c JOIN services v ON v.id=c.service_id WHERE v.site=? AND v.day LIKE ? AND c.photo IS NOT NULL', [$code, $like])['c'];
+      $ntk = (int)row('SELECT COUNT(*) c FROM checks c JOIN services v ON v.id=c.service_id WHERE v.site=? AND v.day LIKE ?', [$code, $like])['c'];
+      $kp = fn($lab, $val, $good) => '<div style="flex:1;min-width:120px;border:2px solid ' . ($val === null ? '#bbb' : ($good ? '#146c2e' : '#b00020')) . ';border-radius:8px;padding:8px 10px"><div class="mut" style="font-size:11px;text-transform:uppercase">' . $lab . '</div><div style="font-size:22px;font-weight:800;color:' . ($val === null ? '#666' : ($good ? '#146c2e' : '#b00020')) . '">' . ($val === null ? '—' : $val) . '</div></div>';
+      echo '<h3>Synthèse du mois</h3><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
+        . $kp('Relevés conformes', $pt === null ? null : $pt . ' %', $pt === null || $pt >= 98)
+        . $kp('Services clôturés', $ps === null ? null : $ps . ' %', $ps === null || $ps >= 90)
+        . $kp('Tâches faites', $ntk, true) . $kp('Avec photo', $nph, true)
+        . $kp('Non-conformités', count($nc), count($nc) === 0) . $kp('Livraisons', count($rc), true) . '</div>';
       echo '<h3>Non-conformités de température</h3>';
       if ($nc) { echo '<table><tr><th>Date</th><th>Heure</th><th>Appareil</th><th>Relevé</th><th>Limites</th><th>Action corrective</th><th>Par</th></tr>'; foreach ($nc as $r) echo '<tr><td>' . $fd($r['day']) . '</td><td>' . $hm($r['created_at']) . '</td><td>' . $h($r['equip_name']) . '</td><td class="bad">' . $h($r['val']) . ' °C</td><td>' . $h($r['tmin']) . ' à ' . $h($r['tmax']) . ' °C</td><td>' . $h($r['action']) . '</td><td>' . $h($r['user_name']) . '</td></tr>'; echo '</table>'; }
       else echo '<p class="mut">Aucune température hors limites ce mois-ci.</p>';
@@ -629,6 +638,7 @@ switch ($a) {
       echo '<h3>Huile de friture et friteuse</h3>';
       if ($ol) { echo '<table><tr><th>Date</th><th>Heure</th><th>Opération</th><th>Par</th></tr>'; foreach ($ol as $r) echo '<tr><td>' . $fd($r['day']) . '</td><td>' . $hm($r['created_at']) . '</td><td>' . $h(OIL_ACTIONS[$r['kind']] ?? $r['kind']) . $imgs($r['photo']) . '</td><td>' . $h($r['user_name']) . '</td></tr>'; echo '</table>'; }
       else echo '<p class="mut">Aucune opération enregistrée.</p>';
+      echo '<div style="display:flex;gap:30px;margin-top:26px"><div style="flex:1;border-top:1px solid #111;padding-top:4px">Date et signature du responsable<br><br><br></div><div style="flex:1;border-top:1px solid #111;padding-top:4px">Visa du gérant (GRECH)<br><br><br></div></div>';
       echo '</div>';
     }
     echo '<p class="mut" style="margin-top:20px">Les photos sont conservées 40 jours dans l\'application ; les données (températures, services, livraisons, huile) restent consultables.</p></body></html>';
@@ -851,6 +861,49 @@ switch ($a) {
     if (!$ok) { set_setting('smtp_pass', ''); fail('Échec : ' . $e); }
     jout(['ok' => true]);
   case 'update_run': need_admin(); jout(run_update());
+  case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
+    need_mgr(); ensure_assign(); ensure_planning(); ensure_reports(); ensure_recep(); global $SITES;
+    $now = time(); $h = hours()[(string)date('w')] ?? []; $open = false; $start = null;
+    foreach ($h as $w) { if ($now >= hm_ts($w[0]) - 1800 && $now <= hm_ts($w[1]) + 1800) { $open = true; $start = hm_ts($w[0]); } }
+    $svc = current_svc(); $out = [];
+    foreach ($SITES as $code => $si) {
+      $why = []; $lvl = 0; // 0 vert, 1 orange, 2 rouge
+      $sv = service_row($code, $svc, false);
+      $raw = tasks_for($code, $svc); $total = count($raw); $done = 0; $pres = [];
+      if ($sv) {
+        $done = (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=?', [$sv['id']])['c'];
+        foreach (rows("SELECT p.user_id,p.at,u.name FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff' ORDER BY p.at", [$sv['id']]) as $r) {
+          $other = row('SELECT p2.at FROM svc_presence p2 JOIN services v2 ON v2.id=p2.service_id WHERE v2.day=? AND v2.svc=? AND p2.user_id=? AND v2.site<>? AND p2.at>?', [$sv['day'], $svc, $r['user_id'], $code, $r['at']]);
+          if (!$other) $pres[] = ['name' => explode(' ', $r['name'])[0], 'at' => substr($r['at'], 11, 5)];
+        }
+      }
+      $miss = $open ? missing_temps($code, $svc) : [];
+      $dl = hm_ts(setting($svc === 'midi' ? 'deadline_midi' : 'deadline_soir', $svc === 'midi' ? '14:45' : '23:15'));
+      $closed = $sv && $sv['closed_at'];
+      $planned = [];
+      foreach (rows("SELECT s.user_id,s.t_from,s.name FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.site=? AND s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND u.active=1 AND u.role='staff'", [$code, (string)date('N')]) as $sh) {
+        if (($svc === 'midi') !== ($sh['t_from'] < '16:00')) continue;
+        if ($now < strtotime(today() . ' ' . $sh['t_from'] . ':00') + 900) continue;
+        $in = false; foreach ($pres as $pp) if ($pp['name'] === explode(' ', $sh['name'])[0]) $in = true;
+        if (!$in && $sv) { $elsewhere = row('SELECT p.id FROM svc_presence p JOIN services v ON v.id=p.service_id WHERE v.day=? AND v.svc=? AND p.user_id=?', [today(), $svc, $sh['user_id']]); if ($elsewhere) continue; }
+        if (!$in) $planned[] = explode(' ', $sh['name'])[0] . ' (prévu ' . $sh['t_from'] . ')';
+      }
+      $al = rows('SELECT msg,created_at FROM alerts WHERE site=? AND acked_at IS NULL AND created_at>=? ORDER BY id DESC LIMIT 3', [$code, date('Y-m-d H:i:s', $now - 86400)]);
+      if ($al) { $lvl = 2; $why[] = count($al) . ' alerte' . (count($al) > 1 ? 's' : '') . ' non vue' . (count($al) > 1 ? 's' : ''); }
+      if ($open && !$closed && $now > $dl) { $lvl = 2; $why[] = 'service non clôturé après ' . date('H:i', $dl); }
+      if ($open && $miss && $start && $now > $start + 1800) { $lvl = max($lvl, 1); $why[] = 'relevés de températures manquants'; }
+      if ($open && $planned) { $lvl = max($lvl, 1); $why[] = 'pas connecté : ' . implode(', ', $planned); }
+      if ($open && !$pres && !$closed && $start && $now > $start + 1800 && !$planned) { $lvl = max($lvl, 1); $why[] = 'personne n\'est connecté'; }
+      $rp = (int)row("SELECT COUNT(*) c FROM reports WHERE site=? AND status='open'", [$code])['c'];
+      if ($rp) { $lvl = max($lvl, 1); $why[] = $rp . ' signalement' . ($rp > 1 ? 's' : '') . ' en attente'; }
+      $rc = (int)row('SELECT COUNT(*) c FROM receptions WHERE site=? AND day=?', [$code, today()])['c'];
+      $nc = (int)row('SELECT COUNT(*) c FROM temps WHERE site=? AND day=? AND ok=0', [$code, today()])['c'];
+      $out[] = ['code' => $code, 'name' => $si['name'], 'place' => $si['place'] ?? '', 'lvl' => $open || $lvl ? $lvl : -1, 'why' => $why, 'svc' => $svc, 'open' => $open, 'closed' => (bool)$closed,
+                'done' => $done, 'total' => $total, 'present' => $pres, 'miss' => $miss, 'alerts' => array_map(fn($a) => ['msg' => $a['msg'], 'at' => substr($a['created_at'], 11, 5)], $al),
+                'reports' => $rp, 'recep' => $rc, 'nc' => $nc];
+    }
+    jout(['ok' => true, 'sites' => $out, 'now' => date('H:i')]);
+  }
   case 'pending': { // pastille « à vérifier »
     need_mgr();
     jout(['ok' => true, 'alerts' => is_admin($u) ? (int)row('SELECT COUNT(*) c FROM alerts WHERE acked_at IS NULL')['c'] : 0,

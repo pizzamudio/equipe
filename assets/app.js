@@ -357,6 +357,36 @@ function askHelp(name) {
     $('#hy').onclick = () => { o.remove(); res(true); }; $('#hn').onclick = () => { o.remove(); res(false); };
   });
 }
+// contrôle qualité de la photo avant envoi : trop sombre, trop claire, uniforme (objectif caché) ou floue
+async function photoCheck(f, floor) {
+  try {
+    let bmp; try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { bmp = null; }
+    if (!bmp) bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(f); });
+    const w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight, k = Math.min(1, 240 / Math.max(w0, h0));
+    const w = Math.max(8, Math.round(w0 * k)), h = Math.max(8, Math.round(h0 * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, n = w * h, L = new Float32Array(n); let sum = 0;
+    for (let i = 0; i < n; i++) { L[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; sum += L[i]; }
+    const mean = sum / n; let v = 0; for (let i = 0; i < n; i++) v += (L[i] - mean) ** 2; const sd = Math.sqrt(v / n);
+    let ls = 0, lq = 0, m = 0;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, lap = 4 * L[i] - L[i - 1] - L[i + 1] - L[i - w] - L[i + w]; ls += lap; lq += lap * lap; m++; }
+    const lv = lq / m - (ls / m) ** 2;
+    if (mean < (floor ? 25 : 40)) return { ico: '🌑', t: 'Photo trop sombre', m: 'Allume la lumière ou utilise le flash, puis reprends la photo.' };
+    if (mean > (floor ? 247 : 238)) return { ico: '☀️', t: 'Photo trop claire', m: 'Évite le reflet ou le contre-jour, puis reprends la photo.' };
+    if (floor) return null; // un sol uni et brillant est normal : pas de contrôle de netteté
+    if (sd < 6) return { ico: '🙈', t: 'Photo presque unie', m: 'On ne voit rien : l\'objectif est peut-être caché ou collé au mur. Reprends la photo.' };
+    if (lv < 5) return { ico: '🌫️', t: 'Photo floue', m: 'Tiens bien le téléphone, attends la mise au point, puis reprends la photo.' };
+    return null;
+  } catch (e) { return null; } // en cas de doute on accepte la photo
+}
+function photoWarn(b) {
+  return new Promise((res) => {
+    const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:24px';
+    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">${b.ico}</div><h2 style="margin:0">${esc(b.t)}</h2><p class="mut" style="margin:0">${esc(b.m)}</p><button class="btn" id="pwr">${IC.cam} Reprendre la photo</button><button class="btn ghost small" id="pwk">Elle est bonne, garder</button></div>`;
+    document.body.appendChild(o);
+    $('#pwr').onclick = () => { o.remove(); res(false); }; $('#pwk').onclick = () => { o.remove(); res(true); };
+  });
+}
 async function tap(i) {
   if (busy || D.closed) return;
   const t = D.tasks[i];
@@ -368,7 +398,13 @@ async function tap(i) {
     document.querySelectorAll('input.snapin').forEach((x) => x.remove());
     const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'environment'); f.className = 'snapin'; f.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0;width:1px;height:1px';
     document.body.appendChild(f); // l'input reste dans la page : sur certains téléphones l'événement est perdu quand il est détaché
-    const got1 = () => { if (!f.files || !f.files[0] || f.dataset.used) return; f.dataset.used = '1'; got.push(f.files[0]); f.remove(); if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send({ task_id: t.id, done: 1 }, got); } else ask(); };
+    const got1 = async () => {
+      if (!f.files || !f.files[0] || f.dataset.used) return; f.dataset.used = '1';
+      const file = f.files[0], bad = await photoCheck(file, /sol|serpill|balai|lave|mop|carrel/i.test(t.title || ''));
+      if (bad && !(await photoWarn(bad))) { f.remove(); return snap(); } // « Reprendre » : on relance l'appareil photo
+      got.push(file); f.remove();
+      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send({ task_id: t.id, done: 1 }, got); } else ask();
+    };
     f.addEventListener('change', got1); f.addEventListener('input', got1);
     f.click();
   };

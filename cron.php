@@ -151,5 +151,36 @@ try {
   }
 } catch (Throwable $e) {}
 try { ensure_security(); q('DELETE FROM login_log WHERE at<?', [date('Y-m-d H:i:s', time() - 90 * 86400)]); } catch (Throwable $e) {}
+// Alertes intelligentes : (1) dérive d'une température vers sa limite, (2) tâches validées beaucoup trop vite
+try {
+  foreach (rows('SELECT * FROM equips WHERE active=1') as $e) {
+    $rs = rows('SELECT val,day FROM temps WHERE equip_id=? AND day>=? ORDER BY id DESC LIMIT 3', [$e['id'], date('Y-m-d', time() - 10 * 86400)]);
+    if (count($rs) < 3) continue;
+    [$v1, $v2, $v3] = [(float)$rs[0]['val'], (float)$rs[1]['val'], (float)$rs[2]['val']];
+    $tmin = (float)$e['tmin']; $tmax = (float)$e['tmax']; $mg = max(1.5, ($tmax - $tmin) * 0.25);
+    $dir = null;
+    if ($v1 > $v2 && $v2 > $v3 && $v1 - $v3 >= 1.0 && $v1 <= $tmax && $tmax - $v1 <= $mg) $dir = ['monte', $tmax, 'max'];
+    elseif ($v1 < $v2 && $v2 < $v3 && $v3 - $v1 >= 1.0 && $v1 >= $tmin && $v1 - $tmin <= $mg) $dir = ['descend', $tmin, 'min'];
+    if (!$dir) continue;
+    $k = 'dr_' . $e['id'] . '_' . today(); if (setting($k)) continue; set_setting($k, '1');
+    $f = fn($x) => rtrim(rtrim(number_format($x, 1, '.', ''), '0'), '.');
+    new_alert('derive', (string)$e['site'], $e['name'] . ' : la température ' . $dir[0] . ' à chaque relevé (' . $f($v3) . ' → ' . $f($v2) . ' → ' . $f($v1) . '°C) et approche la limite ' . $dir[2] . ' de ' . $f($dir[1]) . '°C. À contrôler avant que ça dépasse (joint, thermostat, porte, aération).');
+    $out[] = 'dérive ' . $e['name'];
+  }
+} catch (Throwable $e) {}
+try {
+  foreach (rows('SELECT id,site,svc,day FROM services WHERE closed_at IS NOT NULL AND closed_at>=?', [date('Y-m-d H:i:s', time() - 86400)]) as $sv) {
+    $k = 'qf_' . $sv['id']; if (setting($k)) continue; set_setting($k, '1');
+    $by = [];
+    foreach (rows('SELECT user_id,user_name,done_at,photo FROM checks WHERE service_id=? ORDER BY done_at', [$sv['id']]) as $c) $by[$c['user_id']][] = $c;
+    foreach ($by as $cs) {
+      if (count($cs) < 5) continue;
+      $span = strtotime(end($cs)['done_at']) - strtotime($cs[0]['done_at']);
+      if ($span > 120) continue;
+      new_alert('rapide', (string)$sv['site'], explode(' ', $cs[0]['user_name'])[0] . ' a validé ' . count($cs) . ' tâches en ' . ($span < 60 ? $span . ' secondes' : '2 minutes') . ' (service du ' . $sv['svc'] . ' du ' . $sv['day'] . ') : le nettoyage a-t-il vraiment été fait ? Regarde les photos dans Rapports.', false);
+      $out[] = 'trop rapide ' . $cs[0]['user_name'];
+    }
+  }
+} catch (Throwable $e) {}
 set_setting('cron_last', now());
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n]);
