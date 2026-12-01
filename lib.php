@@ -167,7 +167,12 @@ function try_close(string $site, string $svc, array $sv): bool {
   push_closure($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé', count($tasks) . ' tâches · ' . implode(', ', $names), '/admin.html#rapport-' . $sv['id']);
   return true;
 }
+function ensure_task_cols(): void {
+  static $d = false; if ($d) return; $d = true;
+  if (!setting('tasks_only_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN only_users VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('tasks_only_col', '1'); }
+}
 function tasks_for(string $site, string $svc): array {
+  ensure_task_cols();
   $r = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
   ensure_chores();
   foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? AND (next_day=? OR last_done=?)', [$site, $svc, today(), today()]) as $c) $r[] = chore_task($c);

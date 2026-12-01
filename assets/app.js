@@ -199,11 +199,11 @@ function renderService() {
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
     <div class="stack ${firstIn ? 'cascade' : ''}" style="margin-top:10px">${D.tasks.map((t, i) => `
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
-        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px" ${D.closed ? 'disabled' : ''}>
+        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
-          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) : t.locked ? '🔒 Réservé à ' + esc(t.only) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
-        ${t.photo_req && !t.done && !D.closed ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
+        ${t.photo_req && !t.done && !D.closed && !t.locked ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
       </div>`).join('')}</div>
     ${total === 0 ? '<p class="mut">Aucune tâche pour ce service.</p>' : ''}
@@ -648,7 +648,7 @@ function demoSite() {
   if (!DM.src || DM.cur === st.site) return;
   if (DM.cur) DM.store[DM.cur] = { tasks: DM.tasks, equips: DM.equips, closed: DM.closed, meDone: DM.meDone };
   const f = DM.src.sites[st.site] || { tasks: [], equips: [] };
-  Object.assign(DM, DM.store[st.site] || { tasks: f.tasks.map((t) => ({ ...t, done: false, by: null, has_photo: false })), equips: f.equips.map((e) => ({ ...e })), closed: false, meDone: false });
+  Object.assign(DM, DM.store[st.site] || { tasks: f.tasks.map((t) => ({ ...t, locked: false, done: false, by: null, has_photo: false })), equips: f.equips.map((e) => ({ ...e })), closed: false, meDone: false });
   DM.cur = st.site;
 }
 async function demoApi(a, o = {}) {

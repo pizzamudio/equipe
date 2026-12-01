@@ -30,9 +30,17 @@ function notices_for(int $uid): array {
   }
   return $out;
 }
-function norm_task(array $t, array $checks): array {
+function task_only_names(array $t): array {
+  static $nm = null; if ($nm === null) { $nm = []; foreach (rows('SELECT id,name FROM users') as $r) $nm[(int)$r['id']] = explode(' ', $r['name'])[0]; }
+  $ids = array_values(array_filter(array_map('intval', explode(',', (string)($t['only_users'] ?? '')))));
+  return [$ids, array_map(fn($i) => $nm[$i] ?? '?', $ids)];
+}
+function norm_task(array $t, array $checks, ?array $me = null): array {
   $c = $checks[$t['id']] ?? null;
+  [$ids, $names] = task_only_names($t);
+  $locked = $ids && $me && $me['role'] === 'staff' && !in_array((int)$me['id'], $ids, true);
   return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(3, (int)$t['photo_req']),
+          'only' => $ids ? implode(', ', $names) : '', 'locked' => (bool)$locked,
           'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo'])];
 }
 
@@ -50,7 +58,7 @@ switch ($a) {
       $ts = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$sk, $svc]);
       foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 ORDER BY id', [$sk]) as $c) $ts[] = chore_task($c);
       $eq = array_map(fn($e) => ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'], 'last' => null], rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$sk]));
-      $out[$sk] = ['tasks' => array_map(fn($t) => norm_task($t, []), $ts), 'equips' => $eq];
+      $out[$sk] = ['tasks' => array_map(fn($t) => norm_task($t, [], $u), $ts), 'equips' => $eq];
     }
     jout(['ok' => true, 'svc' => $svc, 'sites' => $out]);
   }
@@ -123,7 +131,7 @@ switch ($a) {
     $sv = service_row($site, $svc);
     $checks = [];
     foreach (rows('SELECT * FROM checks WHERE service_id=?', [$sv['id']]) as $c) $checks[$c['task_id']] = $c;
-    $tasks = array_map(fn($t) => norm_task($t, $checks), tasks_for($site, $svc));
+    $tasks = array_map(fn($t) => norm_task($t, $checks, $u), tasks_for($site, $svc));
     jout(['ok' => true, 'svc' => $svc, 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
@@ -141,6 +149,8 @@ switch ($a) {
       $t = $chore ? chore_task($chore) : null;
     } else $t = row("SELECT * FROM tasks WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [$tid, $site, $svc]);
     if (!$t) fail('Tâche introuvable.', 404);
+    [$oids, $onames] = task_only_names($t);
+    if ($oids && $u['role'] === 'staff' && !in_array((int)$u['id'], $oids, true)) fail('Cette tâche est réservée à : ' . implode(', ', $onames) . '.', 403);
     $old = row('SELECT * FROM checks WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]);
     $done = !in_array($in['done'] ?? '1', ['0', 0, false, 'false'], true);
     if (!$done) {
@@ -545,10 +555,13 @@ switch ($a) {
     $title = trim($in['title'] ?? ''); $svc = in_array($in['service'] ?? '', ['midi', 'soir', 'both']) ? $in['service'] : 'both';
     if ($title === '') fail('Nom de tâche requis.');
     $info = trim($in['info'] ?? ''); $pr = ($in['photo_req'] ?? 0) === true || ($in['photo_req'] ?? '') === 'true' ? 1 : max(0, min(3, (int)($in['photo_req'] ?? 0)));
-    if (!empty($in['id'])) q('UPDATE tasks SET site=?,service=?,title=?,info=?,photo_req=? WHERE id=?', [$site, $svc, $title, $info, $pr, (int)$in['id']]);
-    else {
+    ensure_task_cols(); $ou = array_key_exists('only_users', $in) ? implode(',', array_filter(array_map('intval', (array)$in['only_users']))) : null;
+    if (!empty($in['id'])) {
+      q('UPDATE tasks SET site=?,service=?,title=?,info=?,photo_req=? WHERE id=?', [$site, $svc, $title, $info, $pr, (int)$in['id']]);
+      if ($ou !== null) q('UPDATE tasks SET only_users=? WHERE id=?', [$ou === '' ? null : $ou, (int)$in['id']]);
+    } else {
       $pos = (int)row('SELECT COALESCE(MAX(pos),0)+1 p FROM tasks WHERE site=?', [$site])['p'];
-      q('INSERT INTO tasks(site,service,title,info,photo_req,pos) VALUES(?,?,?,?,?,?)', [$site, $svc, $title, $info, $pr, $pos]);
+      q('INSERT INTO tasks(site,service,title,info,photo_req,pos,only_users) VALUES(?,?,?,?,?,?,?)', [$site, $svc, $title, $info, $pr, $pos, ($ou ?? '') === '' ? null : $ou]);
     }
     jout(['ok' => true]);
   }
