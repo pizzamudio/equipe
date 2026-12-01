@@ -140,3 +140,5 @@ body.demo{padding-top:46px}
 .floaty span{position:absolute;bottom:-40px;left:var(--x);font-size:calc(34px * var(--s));opacity:0;animation:floatup var(--d) linear infinite}
 @keyframes floatup{0%{transform:translateY(0) rotate(0);opacity:0}12%{opacity:.35}85%{opacity:.25}100%{transform:translateY(-112vh) rotate(40deg);opacity:0}}
 .enter{position:relative;z-index:1}
+.wide .tabs{justify-content:center}
+.wide h1,.wide .eyebrow{justify-content:center;text-align:center}
