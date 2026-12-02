@@ -128,8 +128,16 @@ function route() {
 function renderTabs() {
   const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'tour';
-  $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
-  $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
+  // 5 menus au lieu de ~20 onglets : rien n'est retiré, tout est regroupé
+  const GR = [['Aujourd\'hui', ['tour', 'alertes', 'verif']], ['Rapports', ['rapports', 'semaine', 'releves', 'livraisons', 'signalements']], ['Équipe', ['planning', 'fermes', 'equipe', 'suivi', 'entretiens']], ['Réglages', ['taches', 'temps', 'corvees', 'messages', 'export', 'reglages', 'notifs']], ['Assistant IA', ['assistant']]];
+  const byK = Object.fromEntries(T.map((t) => [t[0], t])), G = GR.map(([l, ks]) => [l, ks.filter((k) => byK[k]).map((k) => byK[k])]).filter((g) => g[1].length);
+  const cur = G.find((g) => g[1].some((t) => t[0] === tab)) || G[0];
+  const badge = (n) => n ? `<span class="badge">${n}</span>` : '';
+  $('#tabs').style.display = 'block';
+  $('#tabs').innerHTML = `<div class="tabs">${G.map(([l, ts]) => `<button data-g="${esc(l)}" class="${cur[0] === l ? 'on' : ''}">${l}${badge(ts.reduce((n, t) => n + (+t[2] || 0), 0))}</button>`).join('')}</div>` +
+    (cur[1].length > 1 ? `<div class="tabs" style="padding-top:0">${cur[1].map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}" style="min-height:36px;font-size:13px;padding:0 13px">${l}${badge(n)}</button>`).join('')}</div>` : '');
+  $('#tabs').querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { const g = G.find((x) => x[0] === b.dataset.g); tab = g[1][0][0]; history.replaceState(null, '', location.pathname); shell(); });
+  $('#tabs').querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
 }
 function shell(custom) {
   app.innerHTML = `<div><div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio"><div class="row"><a class="btn ghost small" href="/" style="white-space:nowrap">Mode service</a><button class="btn ghost small" id="lo">Quitter</button></div></div>

@@ -3,6 +3,11 @@
   var d = new Date(), m = d.getMonth() + 1, j = d.getDate();
   var on = m === 12 || (m === 1 && j <= 6);
   if (/[?&]noel=1/.test(location.search)) on = true; if (/[?&]noel=0/.test(location.search)) on = false;
+  var off = false; try { off = localStorage.getItem('nl_off') === '1'; } catch (e) {}
+  if (on && off) { // décoration coupée sur cet appareil : seul un petit bouton permet de la remettre
+    var bt = document.createElement('button'); bt.textContent = '🎄 Remettre la déco'; bt.style.cssText = 'position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0));z-index:7;font:700 11px/1 Archivo,system-ui,sans-serif;color:#ffd9b8;background:rgba(20,16,18,.72);border:1px solid rgba(255,255,255,.12);padding:7px 11px;border-radius:99px';
+    bt.onclick = function () { try { localStorage.removeItem('nl_off'); } catch (e) {} location.reload(); }; document.body.appendChild(bt); return;
+  }
   if (!on) return;
   var HAT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 112"><defs><linearGradient id="nr" x1="0" y1="0" x2="1" y2="0.4"><stop offset="0" stop-color="#f24a4a"/><stop offset=".55" stop-color="#d3202a"/><stop offset="1" stop-color="#8f0b14"/></linearGradient><radialGradient id="nf" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#f4eee6"/><stop offset="1" stop-color="#d9cfc2"/></radialGradient><linearGradient id="ns" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient></defs><path d="M14 84 C12 42 40 14 80 14 C102 14 118 30 114 52 C112 62 108 70 112 84 Z" fill="url(#nr)"/><path d="M30 80 C28 50 44 30 66 24" fill="none" stroke="#7d0910" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/><path d="M62 82 C60 60 72 40 94 34" fill="none" stroke="#7d0910" stroke-opacity=".3" stroke-width="3.5" stroke-linecap="round"/><path d="M20 72 C22 46 42 24 70 19" fill="none" stroke="#ff9a9a" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/><rect x="8" y="80" width="106" height="12" fill="url(#ns)" opacity=".0"/><g fill="url(#nf)" stroke="#d6ccbf" stroke-width="1.2"><circle cx="10" cy="83" r="9"/><circle cx="22" cy="88" r="9"/><circle cx="36" cy="90" r="9"/><circle cx="50" cy="91" r="9"/><circle cx="64" cy="91" r="9"/><circle cx="78" cy="90" r="9"/><circle cx="92" cy="89" r="9"/><circle cx="104" cy="86" r="9"/><circle cx="112" cy="80" r="8"/><circle cx="10" cy="72" r="8"/><circle cx="104" cy="70" r="8"/><rect x="8" y="72" width="108" height="20" rx="9"/></g><path d="M14 86 C40 92 86 92 112 86" fill="none" stroke="#d9cfc2" stroke-opacity=".7" stroke-width="2"/><g class="nl-pom"><g fill="url(#nf)" stroke="#d6ccbf" stroke-width="1"><circle cx="112" cy="62" r="7"/><circle cx="120" cy="58" r="6"/><circle cx="104" cy="58" r="6"/><circle cx="116" cy="70" r="6"/><circle cx="106" cy="68" r="6"/><circle cx="112" cy="52" r="6"/><circle cx="112" cy="60" r="9"/></g></g></svg>';
   var css = document.createElement('style');
@@ -14,7 +19,7 @@
   css.textContent += '.nl-gl{position:fixed;left:0;top:env(safe-area-inset-top,0);z-index:9;pointer-events:none;overflow:visible}' +
     '.nl-b{transform-box:fill-box;transform-origin:50% 0;animation:nlg 1.6s ease-in-out infinite}@keyframes nlg{0%,100%{opacity:.5}50%{opacity:1}}' +
     '.nl-ball{transform-box:view-box;animation:nlsw 3.6s ease-in-out infinite alternate}@keyframes nlsw{from{transform:rotate(-6deg)}to{transform:rotate(6deg)}}' +
-    '.nl-cd{position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0));z-index:7;pointer-events:none;font:700 11px/1 Archivo,system-ui,sans-serif;color:#ffd9b8;background:rgba(20,16,18,.72);border:1px solid rgba(255,255,255,.12);padding:6px 10px;border-radius:99px}' +
+    '.nl-cd{position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0));z-index:7;pointer-events:auto;display:flex;align-items:center;font:700 11px/1 Archivo,system-ui,sans-serif;color:#ffd9b8;background:rgba(20,16,18,.72);border:1px solid rgba(255,255,255,.12);padding:6px 10px;border-radius:99px}' +
     '.nl-modal{position:fixed;inset:0;z-index:95;background:rgba(10,8,9,.82);display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden}.nl-card{background:#1b1719;border:1px solid rgba(255,255,255,.14);border-radius:22px;padding:26px 22px;text-align:center;max-width:340px;position:relative;z-index:2}.nl-card h2{margin:6px 0 10px;color:#ffd34d}.nl-card p{margin:0 0 18px;color:#e9ddd0;line-height:1.45}' +
     '.nl-conf{position:absolute;top:-12px;width:8px;height:12px;border-radius:2px;animation:nlc linear infinite}@keyframes nlc{to{transform:translateY(110vh) rotate(720deg)}}' +
     '.nl-tree{display:flex;flex-direction:column;align-items:center;margin:2px auto 10px}.nl-tree svg{overflow:visible}' +
@@ -85,7 +90,7 @@
     if (mo === 12) return { pill: '🎄 Joyeuses fêtes' };
     return { pill: '🎄 Joyeuses fêtes' };
   }
-  var di = dayInfo(); cd.textContent = di.pill;
+  var di = dayInfo(); cd.innerHTML = '<span></span><button type="button" aria-label="Enlever la déco" style="margin-left:8px;border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:99px;font:700 10px Archivo,system-ui,sans-serif;padding:4px 8px">✕ déco</button>'; cd.firstChild.textContent = di.pill; cd.lastChild.onclick = function () { try { localStorage.setItem('nl_off', '1'); } catch (e) {} location.reload(); };
   if (di.big) {
     var key = 'nl_seen_' + new Date().toISOString().slice(0, 10), seen = false; try { seen = localStorage.getItem(key); } catch (e) {}
     if (!seen) setTimeout(function () {
