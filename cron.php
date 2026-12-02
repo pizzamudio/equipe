@@ -210,13 +210,17 @@ try {
 $upd = null;
 try {
   if (setting('auto_update', '1') !== '0') {
-    $ch = curl_init('https://api.github.com/repos/' . UPDATE_REPO . '/commits/main');
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_USERAGENT => 'equipe-updater', CURLOPT_HTTPHEADER => ['Accept: application/vnd.github.sha']]);
-    $sha = trim((string)curl_exec($ch)); $hc = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-    if ($hc === 200 && preg_match('/^[0-9a-f]{40}$/', $sha) && $sha !== setting('upd_sha', '')) {
+    $sha = gh_sha();
+    if ($sha && $sha !== setting('upd_sha', '') && $sha !== setting('skip_sha', '')) {
       $r = run_update();
-      if (!empty($r['ok'])) { set_setting('upd_sha', $sha); $upd = $r['changed'] ?? []; }
-      else $upd = 'échec : ' . ($r['error'] ?? '?');
+      if (!empty($r['ok'])) {
+        set_setting('upd_sha', $sha); $upd = $r['changed'] ?? [];
+        if ($upd) { // contrôle : le site répond encore ? sinon retour automatique à la version d'avant
+          $ch = curl_init('https://equipe.pizzamudio.re/api.php?a=state'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => ['X-EQ: 1']]);
+          $body = (string)curl_exec($ch); curl_close($ch); $js = json_decode($body, true);
+          if (!is_array($js) || empty($js['ok'])) { $rb = rollback_last(); $upd = 'plantage détecté, retour à la version précédente : ' . (!empty($rb['ok']) ? 'ok' : ($rb['error'] ?? '?')); }
+        }
+      } else $upd = 'échec : ' . ($r['error'] ?? '?');
     }
   }
 } catch (Throwable $e) {}

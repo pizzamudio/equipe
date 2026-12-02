@@ -674,6 +674,25 @@ function run_update(): array {
   if ($code !== 200) { @unlink($zipf); return ['ok' => false, 'error' => "Téléchargement impossible (code $code)."]; }
   $r = apply_zip($zipf); @unlink($zipf); return $r;
 }
+function gh_sha(): string { // numéro de la dernière version publiée sur GitHub
+  $ch = curl_init('https://api.github.com/repos/' . UPDATE_REPO . '/commits/main');
+  curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_USERAGENT => 'equipe-updater', CURLOPT_HTTPHEADER => ['Accept: application/vnd.github.sha']]);
+  $sha = trim((string)curl_exec($ch)); $hc = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+  return ($hc === 200 && preg_match('/^[0-9a-f]{40}$/', $sha)) ? $sha : '';
+}
+function rollback_last(): array { // remet les fichiers tels qu'ils étaient avant la dernière mise à jour
+  $dirs = glob(DATA_DIR . '/backup/*', GLOB_ONLYDIR) ?: []; sort($dirs);
+  $bk = end($dirs);
+  if (!$bk) return ['ok' => false, 'error' => 'Aucune sauvegarde à restaurer.'];
+  $back = []; $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($bk, FilesystemIterator::SKIP_DOTS));
+  foreach ($it as $f) { if ($f->isFile()) $back[substr($f->getPathname(), strlen($bk) + 1)] = $f->getPathname(); }
+  if (!$back) return ['ok' => false, 'error' => 'La dernière sauvegarde est vide.'];
+  foreach ($back as $rel => $src) { if (strpos($rel, '..') !== false) continue; $dst = __DIR__ . '/' . $rel; @mkdir(dirname($dst), 0775, true); if (!@copy($src, $dst . '.new') || !rename($dst . '.new', $dst)) return ['ok' => false, 'error' => "Restauration impossible : $rel"]; }
+  @rename($bk, $bk . '-restaure'); // une sauvegarde ne sert qu'une fois
+  $sha = gh_sha(); if ($sha) set_setting('skip_sha', $sha); // la version fautive ne sera pas réinstallée toute seule : seulement la prochaine
+  set_setting('last_update', now() . ' (retour en arrière)');
+  return ['ok' => true, 'restored' => array_keys($back)];
+}
 function apply_zip(string $zipf): array {
   if (!class_exists('ZipArchive')) return ['ok' => false, 'error' => 'ZipArchive indisponible sur ce serveur.'];
   $z = new ZipArchive();

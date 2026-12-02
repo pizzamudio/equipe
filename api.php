@@ -1061,6 +1061,7 @@ switch ($a) {
     readfile($zf); @unlink($zf); exit;
   }
   case 'update_run': need_admin(); jout(run_update());
+  case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
     need_mgr(); ensure_assign(); ensure_planning(); ensure_reports(); ensure_recep(); global $SITES;
     $now = time(); $h = closure_on(today()) ? [] : (hours()[(string)date('w')] ?? []); $open = false; $start = null;
