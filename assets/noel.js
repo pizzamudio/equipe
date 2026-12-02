@@ -161,7 +161,7 @@
   document.body.appendChild(fp);
   setInterval(function () {
     var lg = document.querySelector('#app img.logo.big'), en = lg && lg.closest('.enter, div'), show = false;
-    if (lg && !document.querySelector('.over,.nl-modal')) { var bt = 0; document.querySelectorAll('#app .enter > *').forEach(function (c) { var r = c.getBoundingClientRect(); if (r.height && r.bottom > bt) bt = r.bottom; }); show = innerHeight - bt > 175 && innerHeight > 620; }
+    if (lg && !/admin/.test(location.pathname) && !document.querySelector('.over,.nl-modal')) { var bt = 0; document.querySelectorAll('#app .enter > *').forEach(function (c) { var r = c.getBoundingClientRect(); if (r.height && r.bottom > bt) bt = r.bottom; }); show = innerHeight - bt > 175 && innerHeight > 620; }
     fp.style.display = show ? '' : 'none';
   }, 600);
 
