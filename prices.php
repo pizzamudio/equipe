@@ -50,7 +50,7 @@ function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'
   $parts = [['text' => $prompt]];
   foreach (array_slice($files, 0, 5) as $f) { $b = @file_get_contents($f['path']); if ($b === false) continue; $parts[] = ['inline_data' => ['mime_type' => $f['mime'], 'data' => base64_encode($b)]]; }
   if (count($parts) < 2) return [null, 'document illisible'];
-  $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 6000, 'responseMimeType' => 'application/json']]);
+  $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 16000, 'responseMimeType' => 'application/json']]);
   $models = array_filter([setting('gemini_model', '')]) ?: array_slice(gemini_models($key), 0, 2);
   if (!$models) return [null, 'aucun modèle Gemini disponible'];
   $err = '';
@@ -58,14 +58,18 @@ function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'
     $urls = ['https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent'];
     if (strncmp($key, 'AQ.', 3) === 0) $urls[] = 'https://aiplatform.googleapis.com/v1/publishers/google/models/' . $model . ':generateContent';
     foreach ($urls as $url) {
+      for ($try = 0; $try < 2; $try++) {
       $ch = curl_init($url);
-      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 40, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
+      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 100, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
       $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+      if ($try === 0 && in_array($code, [0, 429, 500, 502, 503, 504], true)) { sleep(4); continue; } // surcharge passagère : on réessaie une fois
+      break; }
       $j = json_decode((string)$res, true);
       if ($code === 200 && isset($j['candidates'][0]['content']['parts'][0]['text'])) {
-        $t = json_decode($j['candidates'][0]['content']['parts'][0]['text'], true);
+        $raw = trim((string)$j['candidates'][0]['content']['parts'][0]['text']); $raw = preg_replace('~^```(?:json)?\s*|\s*```$~', '', $raw);
+        $t = json_decode($raw, true);
         if (is_array($t) && isset($t['lines'])) return [$t, ''];
-        return [null, 'réponse inattendue de l\'IA'];
+        return [null, 'réponse inattendue de l\'IA' . (($j['candidates'][0]['finishReason'] ?? '') === 'MAX_TOKENS' ? ' (facture trop longue)' : '')];
       }
       $err = 'HTTP ' . $code . (isset($j['error']['message']) ? ' : ' . mb_substr((string)$j['error']['message'], 0, 120) : '');
       if (in_array($code, [401, 403], true)) continue;
