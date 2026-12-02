@@ -482,7 +482,7 @@ function new_alert(string $kind, string $site, string $msg, bool $mail = true): 
   global $SITES;
   q('INSERT INTO alerts(kind,site,msg,created_at) VALUES(?,?,?,?)', [$kind, $site, $msg, now()]);
   $label = $SITES[$site]['name'] ?? ($site ?: 'Pizza Mudio');
-  if ($mail) mail_owner("⚠ $label : alerte", "$msg\n\nÀ confirmer avec « OK » dans le panneau : " . BASE_URL . "/admin.html");
+  // plus d'e-mail d'alerte (demande d'Emmanuel) : les alertes arrivent par notification et dans l'onglet Alertes
   push_admins("⚠ $label", $msg, '/admin.html#alertes');
   if ($kind === 'inactif') push_roles(['manager'], "⚠ $label", $msg, '/admin.html', 'latest_push_mgr');
 }
