@@ -26,7 +26,8 @@ document.addEventListener('click', async (e) => { const a = e.target.closest && 
 const LIVE = ['direct', 'tour', 'verif', 'semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
 function liveRefresh() {
   if (document.hidden || !idle() || !LIVE.includes(tab) || location.hash.startsWith('#rapport-')) return;
-  const y = window.scrollY; Promise.resolve(shell()).then(() => window.scrollTo(0, y));
+  const y = window.scrollY, f = tabFn(); if (!f || !$('#v')) return; // on ne reconstruit plus tout l'écran : seul le contenu change, et seulement s'il a changé
+  Promise.resolve(f()).then(() => window.scrollTo(0, y));
 }
 setInterval(() => { if (typeof shell === 'function' && $('#tabs')) liveRefresh(); }, 20000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#tabs')) { refreshPending(); liveRefresh(); } });
@@ -152,7 +153,14 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  return ({ direct, fermes, tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  guardV();
+  return tabFn()();
+}
+function tabFn() { return ({ direct, fermes, tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]; }
+// si le contenu à afficher est identique à celui déjà affiché, on ne touche à rien (plus de clignotement)
+function guardV() {
+  const el = $('#v'); if (!el || el.__g) return; el.__g = 1; const d = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+  Object.defineProperty(el, 'innerHTML', { configurable: true, get() { return d.get.call(el); }, set(v) { const sig = String(v).replace(/data-st="[^"]*"/g, ''); if (el.__last === sig && el.firstChild) return; el.__last = sig; d.set.call(el, v); } });
 }
 const V = () => $('#v');
 

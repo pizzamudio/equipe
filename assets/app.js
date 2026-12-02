@@ -443,7 +443,7 @@ function renderService() {
   const mineIdx = [], otherIdx = [];
   D.tasks.forEach((t, i) => { if (hideDone && t.done) return; (D.assign && t.assignee && !t.mine_task ? otherIdx : mineIdx).push(i); });
   const s = st.sites[st.site];
-  app.innerHTML = `<div>${head(s.name)}
+  const HTMLV = `<div>${head(s.name)}
     <div class="eyebrow">${IC.flame}<span>${esc(s.place)}</span></div>
     <h1>${lastWordOrange('Service du ' + D.svc)}</h1>
     <div class="bar ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${firstIn ? 0 : (st.prevPct ?? pct)}%" data-w="${pct}"></i></div>
@@ -477,6 +477,8 @@ function renderService() {
     ${!D.closed && (D.finishers || []).length ? `<p class="mut" style="font-size:13px;margin:10px 2px 0">Ont validé leur part : ${D.finishers.map((f) => esc(f.name)).join(', ')}</p>` : ''}
     <button class="btn ghost full" id="sg" style="margin-top:14px">⚠️ Signaler un problème ou du matériel à réparer</button>
     <div style="height:20px"></div>${nav('service')}</div>`;
+  { const sig = HTMLV.replace(/data-st="[^"]*"/g, '').replace(/data-t0="[^"]*"/g, ''), cur = app.firstElementChild; // même écran qu'avant : on ne le redessine pas (plus de clignotement)
+    if (!(cur && cur.__sig === sig)) { const y = window.scrollY; app.innerHTML = HTMLV; if (app.firstElementChild) app.firstElementChild.__sig = sig; window.scrollTo(0, y); } }
   bindNav();
   const bi = $('.bar i'); if (bi) requestAnimationFrame(() => requestAnimationFrame(() => { bi.style.width = bi.dataset.w + '%'; st.prevPct = pct; }));
   app.querySelectorAll('.main').forEach((b) => b.onclick = () => tap(+b.dataset.i));
