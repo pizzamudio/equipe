@@ -39,7 +39,7 @@
     if (closed) m = pick(MSG.closed, cur); else if (done) m = pick(MSG.done, cur); else if (pct <= 0) m = pick(MSG.start, 0); else if (rem > 0 && rem <= 2) m = 'Plus que ' + rem + ' tâche' + (rem > 1 ? 's' : '') + ' ! 💪'; else if (pct < 34) m = pick(MSG.low, cur); else if (pct < 67) m = pick(MSG.mid, cur); else m = pick(MSG.high, cur);
     var hop = last.pct !== null && pct > last.pct ? ' fx-hop' : ''; last.pct = pct;
     var ch = o.chrono, cr = '';
-    if (ch && ch.start && !closed) cr = '<div class="fx-chr" data-st="' + (ch.start - ch.now) + '" data-best="' + (ch.best || '') + '"><span class="fx-t">⏱ --:--</span>' + (ch.best ? '<span class="fx-b"> · record ' + fm(ch.best) + ' 🏆</span>' : '') + '</div>';
+    if (ch && ch.start && !closed) cr = '<div class="fx-chr" data-at="' + (ch.at || '') + '" data-st="' + (ch.start - ch.now) + '" data-best="' + (ch.best || '') + '"><span class="fx-t">⏱ --:--</span>' + (ch.best ? '<span class="fx-b"> · record ' + fm(ch.best) + ' 🏆</span>' : '') + '</div>';
     else if (ch && ch.dur && closed) cr = '<div class="fx-chr">⏱ Bouclé en <b>' + fm(ch.dur) + '</b>' + (ch.best ? ' · record ' + fm(ch.best) + ' 🏆' : '') + '</div>';
     return '<div class="fx-card' + (done ? ' fx-win' : '') + '"><div class="fx-m' + hop + '">' + face(done || closed, done) + '</div><div class="fx-b2"><div class="fx-say">' + m + '</div>' + cr + '</div><button type="button" class="fx-snd" data-fxsnd aria-label="Son">' + (OFF ? '🔇' : '🔊') + '</button></div>';
   };
@@ -51,7 +51,7 @@
   setInterval(function () { // le chrono tourne en direct (basé sur l'heure du serveur)
     document.querySelectorAll('.fx-chr[data-st]').forEach(function (el) {
       var st = +el.dataset.st, el0 = +el.dataset.t0 || (el.dataset.t0 = Date.now()), sec = (Date.now() - el0) / 1000 - st, best = +el.dataset.best || 0, t = el.querySelector('.fx-t');
-      if (t) { t.textContent = '⏱ ' + fm(sec); t.style.color = best && sec > best ? '#ff9b5c' : '#5ee08a'; }
+      if (t && sec < 0) { t.textContent = '⏱ départ à ' + (el.dataset.at || '').replace(':', 'h'); t.style.color = '#aaa'; } else if (t) { t.textContent = '⏱ ' + fm(sec); t.style.color = best && sec > best ? '#ff9b5c' : '#5ee08a'; }
     });
   }, 1000);
   window.funPrevPct = function () { return last.pct; };

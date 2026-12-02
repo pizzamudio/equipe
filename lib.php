@@ -267,11 +267,15 @@ function ensure_finish(): void {
 }
 // Clôture automatique : toutes les tâches cochées + relevés de températures faits + au moins une personne a validé sa part
 // ----- chrono et record de rapidité (du 1er pointage à la clôture) -----
-function svc_first(int $svid): ?string { $r = row('SELECT MIN(done_at) f FROM checks WHERE service_id=?', [$svid]); return $r && $r['f'] ? (string)$r['f'] : null; }
+function svc_first(int $svid): ?string { // départ du chrono : 13h15 le midi, 21h15 le soir (réglable : chrono_midi, chrono_soir)
+  $s = row('SELECT day,svc FROM services WHERE id=?', [$svid]); if (!$s) return null;
+  $hm = (string)setting($s['svc'] === 'midi' ? 'chrono_midi' : 'chrono_soir', $s['svc'] === 'midi' ? '13:15' : '21:15');
+  return $s['day'] . ' ' . $hm . ':00';
+}
 function svc_record(string $site, string $svc, int $excl = 0): ?array { // meilleur temps : [secondes, jour] (au moins 8 min : en dessous, ce n'est pas crédible)
   $best = null;
-  foreach (rows('SELECT s.id,s.day,s.closed_at,(SELECT MIN(done_at) FROM checks c WHERE c.service_id=s.id) f FROM services s WHERE s.site=? AND s.svc=? AND s.closed_at IS NOT NULL AND s.id<>?', [$site, $svc, $excl]) as $r) {
-    if (!$r['f']) continue; $d = strtotime((string)$r['closed_at']) - strtotime((string)$r['f']);
+  foreach (rows('SELECT s.id,s.day,s.closed_at FROM services s WHERE s.site=? AND s.svc=? AND s.closed_at IS NOT NULL AND s.id<>?', [$site, $svc, $excl]) as $r) {
+    $r['f'] = svc_first((int)$r['id']); if (!$r['f']) continue; $d = strtotime((string)$r['closed_at']) - strtotime((string)$r['f']);
     if ($d >= 480 && $d <= 6 * 3600 && ($best === null || $d < $best[0])) $best = [$d, $r['day']];
   }
   return $best;
@@ -279,7 +283,7 @@ function svc_record(string $site, string $svc, int $excl = 0): ?array { // meill
 function svc_chrono(string $site, string $svc, array $sv): array {
   $f = svc_first((int)$sv['id']); $rec = svc_record($site, $svc, (int)$sv['id']);
   $dur = ($f && !empty($sv['closed_at'])) ? strtotime((string)$sv['closed_at']) - strtotime($f) : null;
-  return ['now' => time(), 'start' => $f ? strtotime($f) : null, 'best' => $rec ? $rec[0] : null, 'dur' => $dur];
+  return ['now' => time(), 'at' => $f ? substr($f, 11, 5) : null, 'start' => $f ? strtotime($f) : null, 'best' => $rec ? $rec[0] : null, 'dur' => $dur];
 }
 function svc_record_check(string $site, string $svc, array $sv): void { // appelée juste après la clôture : record battu ? l'équipe et les gérants sont félicités
   global $SITES; $f = svc_first((int)$sv['id']); if (!$f) return;
