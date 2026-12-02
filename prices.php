@@ -36,16 +36,16 @@ function price_supplier(string $name): string { // réutilise le fournisseur dé
   }
   return $name;
 }
-function price_vat($v): ?float { // seuls 2,1 % et 8,5 % sont connus ; le reste = non connu
-  if (!is_numeric($v)) return null; $v = (float)$v;
-  if (abs($v - 2.1) < 0.35) return 2.1; if (abs($v - 8.5) < 0.35) return 8.5; return null;
+function price_vat($v): ?float { // taux lu sur le document : 2,1 % et 8,5 % (arrondis si proches), tout autre taux indiqué est gardé tel quel ; rien d'indiqué = non connu
+  if (!is_numeric($v)) return null; $v = (float)$v; if ($v < 0 || $v > 30) return null;
+  if (abs($v - 2.1) < 0.15) return 2.1; if (abs($v - 8.5) < 0.15) return 8.5; return round($v, 2);
 }
 
 // Envoie les images/PDF à Gemini et renvoie le JSON lu : [tableau|null, erreur]
 function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'=>...], ...]
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, 'pas de clé Gemini'];
   $prompt = "Tu lis une facture ou un bon de livraison d'un fournisseur de pizzeria (La Réunion : TVA 8,5 % ou 2,1 %). "
-    . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"unit\":\"kg|pce|l|colis|carton|sac|barquette|autre\",\"price_ht\":prix HT tel que facturé pour UNE unité de vente ou null,\"price_ttc\":prix TTC tel que facturé ou null,\"pack_qty\":nombre d'articles contenus dans l'unité de vente SI le prix est pour un lot/pack/colis de plusieurs articles (ex 6, 12, 24) sinon null,\"vat_rate\":taux de TVA de la ligne (8.5 ou 2.1) ou null si non indiqué,\"line_total_ht\":total HT de la ligne ou null,\"qty\":quantité commandée ou null}]}. "
+    . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"unit\":\"kg|pce|l|colis|carton|sac|barquette|autre\",\"price_ht\":prix HT tel que facturé pour UNE unité de vente ou null,\"price_ttc\":prix TTC tel que facturé ou null,\"pack_qty\":nombre d'articles contenus dans l'unité de vente SI le prix est pour un lot/pack/colis de plusieurs articles (ex 6, 12, 24) sinon null,\"vat_rate\":taux de TVA de la ligne en % tel qu'indiqué (8.5, 2.1, ou un autre taux s'il est écrit) ou null si non indiqué,\"line_total_ht\":total HT de la ligne ou null,\"qty\":quantité commandée ou null}]}. "
     . "Règles : donne le prix d'UNE unité de vente (pas le total de la ligne) ; si le prix concerne un pack de plusieurs articles, mets le prix du pack dans price_ht et le nombre d'articles dans pack_qty ; ne mélange pas les colonnes ; recopie les désignations telles qu'écrites ; ignore transport, remises globales, consignes et totaux. Si le document n'a aucun prix, mets has_prices à false et lines à []. N'invente jamais : null si tu n'es pas sûr (surtout la TVA).";
   $parts = [['text' => $prompt]];
   foreach (array_slice($files, 0, 5) as $f) { $b = @file_get_contents($f['path']); if ($b === false) continue; $parts[] = ['inline_data' => ['mime_type' => $f['mime'], 'data' => base64_encode($b)]]; }
