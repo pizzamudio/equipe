@@ -206,5 +206,19 @@ try {
     }
   }
 } catch (Throwable $e) {}
+// Mise à jour automatique : si une nouvelle version est publiée sur GitHub, elle s'installe toute seule (contrôle de syntaxe + copie de sauvegarde déjà prévus). Pour l'arrêter : réglage auto_update = 0.
+$upd = null;
+try {
+  if (setting('auto_update', '1') !== '0') {
+    $ch = curl_init('https://api.github.com/repos/' . UPDATE_REPO . '/commits/main');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_USERAGENT => 'equipe-updater', CURLOPT_HTTPHEADER => ['Accept: application/vnd.github.sha']]);
+    $sha = trim((string)curl_exec($ch)); $hc = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    if ($hc === 200 && preg_match('/^[0-9a-f]{40}$/', $sha) && $sha !== setting('upd_sha', '')) {
+      $r = run_update();
+      if (!empty($r['ok'])) { set_setting('upd_sha', $sha); $upd = $r['changed'] ?? []; }
+      else $upd = 'échec : ' . ($r['error'] ?? '?');
+    }
+  }
+} catch (Throwable $e) {}
 set_setting('cron_last', now());
-echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n]);
+echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n, 'update' => $upd]);
