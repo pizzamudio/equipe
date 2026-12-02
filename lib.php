@@ -239,6 +239,30 @@ function ensure_finish(): void {
   db()->exec("CREATE TABLE IF NOT EXISTS service_done(id $ai, service_id INT, user_id INT, user_name VARCHAR(100), done_at VARCHAR(19))$tail");
 }
 // Clôture automatique : toutes les tâches cochées + relevés de températures faits + au moins une personne a validé sa part
+// ----- chrono et record de rapidité (du 1er pointage à la clôture) -----
+function svc_first(int $svid): ?string { $r = row('SELECT MIN(done_at) f FROM checks WHERE service_id=?', [$svid]); return $r && $r['f'] ? (string)$r['f'] : null; }
+function svc_record(string $site, string $svc, int $excl = 0): ?array { // meilleur temps : [secondes, jour] (au moins 8 min : en dessous, ce n'est pas crédible)
+  $best = null;
+  foreach (rows('SELECT s.id,s.day,s.closed_at,(SELECT MIN(done_at) FROM checks c WHERE c.service_id=s.id) f FROM services s WHERE s.site=? AND s.svc=? AND s.closed_at IS NOT NULL AND s.id<>?', [$site, $svc, $excl]) as $r) {
+    if (!$r['f']) continue; $d = strtotime((string)$r['closed_at']) - strtotime((string)$r['f']);
+    if ($d >= 480 && $d <= 6 * 3600 && ($best === null || $d < $best[0])) $best = [$d, $r['day']];
+  }
+  return $best;
+}
+function svc_chrono(string $site, string $svc, array $sv): array {
+  $f = svc_first((int)$sv['id']); $rec = svc_record($site, $svc, (int)$sv['id']);
+  $dur = ($f && !empty($sv['closed_at'])) ? strtotime((string)$sv['closed_at']) - strtotime($f) : null;
+  return ['now' => time(), 'start' => $f ? strtotime($f) : null, 'best' => $rec ? $rec[0] : null, 'dur' => $dur];
+}
+function svc_record_check(string $site, string $svc, array $sv): void { // appelée juste après la clôture : record battu ? l'équipe et les gérants sont félicités
+  global $SITES; $f = svc_first((int)$sv['id']); if (!$f) return;
+  $d = time() - strtotime($f); $prev = svc_record($site, $svc, (int)$sv['id']);
+  if ($d < 480 || $d > 6 * 3600 || !$prev || $d >= $prev[0]) return;
+  $fm = fn($s) => floor($s / 60) . ' min ' . str_pad((string)($s % 60), 2, '0', STR_PAD_LEFT) . ' s';
+  $GLOBALS['svc_rec'] = ['secs' => $d, 'prev' => $prev[0]];
+  $t = '🏆 Record battu à ' . ($SITES[$site]['name'] ?? $site) . ' !'; $b = 'Service du ' . $svc . ' bouclé en ' . $fm($d) . ' (ancien record : ' . $fm($prev[0]) . '). Bravo à l\'équipe !';
+  push_roles(['staff'], $t, $b, '/', 'latest_push_staff'); push_roles(['manager'], $t, $b, '/admin.html', 'latest_push_mgr'); push_roles(['admin'], $t, $b, '/admin.html', 'latest_push');
+}
 function try_close(string $site, string $svc, array $sv): bool {
   global $SITES;
   if (!empty($sv['closed_at'])) return false;
@@ -252,6 +276,7 @@ function try_close(string $site, string $svc, array $sv): bool {
   $names = array_values(array_unique(array_column($done, 'user_name')));
   q('UPDATE services SET closed_at=?, closed_by=? WHERE id=? AND closed_at IS NULL', [now(), implode(', ', $names), $sv['id']]);
   push_closure($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé', count($tasks) . ' tâches · ' . implode(', ', $names), '/admin.html#rapport-' . $sv['id']);
+  try { svc_record_check($site, $svc, $sv); } catch (Throwable $e) {}
   return true;
 }
 function ensure_task_cols(): void {

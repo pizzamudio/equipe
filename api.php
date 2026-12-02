@@ -222,7 +222,7 @@ switch ($a) {
         usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
       } catch (Throwable $e) {}
     }
-    jout(['ok' => true, 'reviewers' => array_map(fn($r) => ['id' => (int)$r['id'], 'name' => explode(' ', $r['name'])[0]], rows("SELECT id,name FROM users WHERE active=1 AND role IN ('admin','manager') AND id<>? ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, name", [(int)$u['id']])), 'ai' => setting('gemini_key', '') !== '', 'readonly' => $u['role'] === 'manager', 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
+    jout(['ok' => true, 'chrono' => (function () use ($site, $svc, $sv) { try { return svc_chrono($site, $svc, $sv); } catch (Throwable $e) { return null; } })(), 'reviewers' => array_map(fn($r) => ['id' => (int)$r['id'], 'name' => explode(' ', $r['name'])[0]], rows("SELECT id,name FROM users WHERE active=1 AND role IN ('admin','manager') AND id<>? ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, name", [(int)$u['id']])), 'ai' => setting('gemini_key', '') !== '', 'readonly' => $u['role'] === 'manager', 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
           'notices' => notices_for((int)$u['id']),
@@ -318,7 +318,7 @@ switch ($a) {
       $rid = (int)db()->lastInsertId();
       push_user($askrv, '📸 Photo à vérifier', explode(' ', $u['name'])[0] . ' te demande de vérifier : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ').', '/admin.html#verif-' . $rid);
     }
-    jout(['ok' => true, 'closed' => try_close($site, $svc, $sv)]);
+    jout(['ok' => true, 'closed' => try_close($site, $svc, $sv), 'rec' => $GLOBALS['svc_rec'] ?? null]);
   }
   case 'verif_list': {
     need_mgr(); ensure_ai_cols();
@@ -366,7 +366,7 @@ switch ($a) {
     if ($mt) fail('Relevés de températures obligatoires avant de valider : ' . implode(', ', $mt) . '.', 422, ['code' => 'temps_required', 'missing' => $mt]);
     if (!row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]))
       q('INSERT INTO service_done(service_id,user_id,user_name,done_at) VALUES(?,?,?,?)', [$sv['id'], $u['id'], $u['name'], now()]);
-    jout(['ok' => true, 'closed' => try_close($site, $svc, $sv)]);
+    jout(['ok' => true, 'closed' => try_close($site, $svc, $sv), 'rec' => $GLOBALS['svc_rec'] ?? null]);
   }
   case 'close': {
     need_staff(); need_site($site);
@@ -381,6 +381,7 @@ switch ($a) {
     $names = array_values(array_unique(array_column($done, 'user_name')));
     q('UPDATE services SET closed_at=?, closed_by=? WHERE id=? AND closed_at IS NULL', [now(), implode(', ', $names), $sv['id']]);
     global $SITES;
+    try { svc_record_check($site, $svc, $sv); } catch (Throwable $e) {}
     push_closure($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé',
                 count($tasks) . ' tâches · ' . implode(', ', $names), '/admin.html#rapport-' . $sv['id']);
     jout(['ok' => true]);
