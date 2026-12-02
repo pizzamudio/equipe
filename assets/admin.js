@@ -224,7 +224,7 @@ async function taches(edit) {
     <form id="tf" class="card stack"><div><label>Nom</label><input id="tt" value="${esc(e.title)}" placeholder="Ex. Dégraisser la hotte" required></div>
     <div><label>Service</label><select id="ts">${['soir', 'midi', 'both'].map((v) => `<option value="${v}" ${e.service === v ? 'selected' : ''}>${SVCN[v]}</option>`).join('')}</select></div>
     <div><label>Consignes (bouton ⓘ pour l'employé)</label><textarea id="ti" placeholder="Facultatif">${esc(e.info)}</textarea></div>
-    <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"></label><div><label>Photos obligatoires</label><select id="tp"><option value="0" ${e.photo_req == 0 ? 'selected' : ''}>Facultative</option><option value="1" ${e.photo_req == 1 ? 'selected' : ''}>1 photo obligatoire</option><option value="2" ${e.photo_req == 2 ? 'selected' : ''}>2 photos obligatoires (angles différents)</option></select></div>
+    <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"></label><div><label>Photos obligatoires</label><select id="tp"><option value="0" ${e.photo_req == 0 ? 'selected' : ''}>Facultative</option><option value="1" ${e.photo_req == 1 ? 'selected' : ''}>1 photo obligatoire</option><option value="2" ${e.photo_req == 2 ? 'selected' : ''}>2 photos obligatoires (angles différents)</option></select></div><label class="row" style="text-transform:none;letter-spacing:0;font-size:14px;color:#fff;gap:8px"><input type="checkbox" id="tn" ${e.none_ok == 1 ? 'checked' : ''}> Bouton « Rien à relever » (valide sans photo)</label>
     <div class="err" id="er"></div><div class="row"><button class="btn grow">${e.id ? 'Enregistrer' : 'Ajouter'}</button>${e.id ? '<button type="button" class="btn ghost" id="cx">Annuler</button>' : ''}</div></form>
     <p class="mut" style="font-size:13px">Retirer une tâche ne supprime pas les anciens rapports.</p>`;
   V().querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { tsite = b.dataset.s; taches(); });
@@ -236,7 +236,7 @@ async function taches(edit) {
   const cx = $('#cx'); if (cx) cx.onclick = () => taches();
   $('#tf').onsubmit = async (ev) => {
     ev.preventDefault();
-    const r = await api('task_save', { body: { id: e.id, site: tsite, service: $('#ts').value, title: $('#tt').value, info: $('#ti').value, photo_req: +$('#tp').value } });
+    const r = await api('task_save', { body: { id: e.id, site: tsite, service: $('#ts').value, title: $('#tt').value, info: $('#ti').value, photo_req: +$('#tp').value, none_ok: $('#tn') && $('#tn').checked ? 1 : 0 } });
     if (!r.ok) { $('#er').textContent = r.error; return; } taches();
   };
 }

@@ -83,9 +83,9 @@ function task_only_names(array $t): array {
 function norm_task(array $t, array $checks, ?array $me = null, array $asg = [], array $names = []): array {
   $c = $checks[$t['id']] ?? null;
   [$ids, $names] = task_only_names($t); $nmap = $GLOBALS['NAMES_MAP'] ?? [];
-  $locked = $ids && $me && $me['role'] === 'staff' && !in_array((int)$me['id'], $ids, true);
+  $locked = $me && (($ids && $me['role'] === 'staff' && !in_array((int)$me['id'], $ids, true)) || ($me['role'] === 'manager' && !in_array((int)$me['id'], $ids, true))); // le responsable (mode « Je fais du nettoyage ») ne peut cocher que les tâches qui lui sont réservées
   return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(3, (int)$t['photo_req']),
-          'only' => $ids ? implode(', ', $names) : '', 'locked' => (bool)$locked,
+          'only' => $ids ? implode(', ', $names) : '', 'locked' => (bool)$locked, 'none_ok' => (int)($t['none_ok'] ?? 0) === 1,
           'assignee' => isset($asg[(int)$t['id']]) ? ($nmap[$asg[(int)$t['id']]] ?? '') : '', 'mine_task' => $me && isset($asg[(int)$t['id']]) && $asg[(int)$t['id']] === (int)$me['id'],
           'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo']), 'rv' => $c['rv'] ?? null];
 }
@@ -299,6 +299,7 @@ switch ($a) {
     if (!$t) fail('Tâche introuvable.', 404);
     [$oids, $onames] = task_only_names($t);
     if ($oids && $u['role'] === 'staff' && !in_array((int)$u['id'], $oids, true)) fail('Cette tâche est réservée à : ' . implode(', ', $onames) . '.', 403);
+    if ($u['role'] === 'manager' && !in_array((int)$u['id'], $oids, true)) fail('En mode nettoyage, tu peux seulement cocher les tâches qui te sont réservées.', 403);
     $old = row('SELECT * FROM checks WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]);
     $done = !in_array($in['done'] ?? '1', ['0', 0, false, 'false'], true);
     if (!$done) {
@@ -315,7 +316,8 @@ switch ($a) {
     $files = array_slice($files, 0, 4);
     $need = max(0, min(3, (int)$t['photo_req']));
     $have = ($old && $old['photo']) ? count(explode(',', $old['photo'])) : 0;
-    if (count($files) < $need && !($have >= $need && !$files)) fail($need > 1 ? $need . ' photos sont obligatoires (angles différents).' : 'Une photo est obligatoire pour cette tâche.', 422, ['code' => 'photo_required']);
+    $none = !empty($in['none']) && (int)($t['none_ok'] ?? 0) === 1; if ($none) { $ainote = 'Rien à relever'; }
+    if (!$none && count($files) < $need && !($have >= $need && !$files)) fail($need > 1 ? $need . ' photos sont obligatoires (angles différents).' : 'Une photo est obligatoire pour cette tâche.', 422, ['code' => 'photo_required']);
     $names = [];
     foreach ($files as $f) { $n = save_photo($f, 's' . $sv['id']); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
     $photo = $names ? implode(',', $names) : null;
@@ -856,10 +858,13 @@ switch ($a) {
       q('UPDATE tasks SET site=?,service=?,title=?,info=?,photo_req=? WHERE id=?', [$site, $svc, $title, $info, $pr, (int)$in['id']]);
       if ($ou !== null) q('UPDATE tasks SET only_users=? WHERE id=?', [$ou === '' ? null : $ou, (int)$in['id']]);
       if (array_key_exists('group_only', $in)) q('UPDATE tasks SET group_only=? WHERE id=?', [(int)$in['group_only'], (int)$in['id']]);
+      if (array_key_exists('none_ok', $in)) q('UPDATE tasks SET none_ok=? WHERE id=?', [(int)!!$in['none_ok'], (int)$in['id']]);
     } else {
       $pos = (int)row('SELECT COALESCE(MAX(pos),0)+1 p FROM tasks WHERE site=?', [$site])['p'];
       q('INSERT INTO tasks(site,service,title,info,photo_req,pos,only_users) VALUES(?,?,?,?,?,?,?)', [$site, $svc, $title, $info, $pr, $pos, ($ou ?? '') === '' ? null : $ou]);
-      if (isset($in['group_only'])) q('UPDATE tasks SET group_only=? WHERE id=?', [(int)$in['group_only'], (int)db()->lastInsertId()]);
+      $newId = (int)db()->lastInsertId();
+      if (isset($in['group_only'])) q('UPDATE tasks SET group_only=? WHERE id=?', [(int)$in['group_only'], $newId]);
+      if (!empty($in['none_ok'])) q('UPDATE tasks SET none_ok=1 WHERE id=?', [$newId]);
     }
     jout(['ok' => true]);
   }

@@ -292,6 +292,7 @@ function try_close(string $site, string $svc, array $sv): bool {
 function ensure_task_cols(): void {
   static $d = false; if ($d) return; $d = true;
   if (!setting('tasks_group_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN group_only TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_group_col', '1'); }
+  if (!setting('tasks_none_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN none_ok TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_none_col', '1'); }
   if (!setting('tasks_only_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN only_users VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('tasks_only_col', '1'); }
 }
 function tasks_for(string $site, string $svc): array {

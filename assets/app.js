@@ -493,7 +493,7 @@ function renderService() {
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
         <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked || RO() ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
-          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.rv === 'pending' ? ' · ⏳ photo en cours de vérification' : '') : t.locked ? '🔒 Réservé à ' + esc(t.only) : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.rv === 'pending' ? ' · ⏳ photo en cours de vérification' : '') : t.locked ? (t.only ? '🔒 Réservé à ' + esc(t.only) : '🔒 Pas dans ta mission') : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
         ${t.photo_req && !t.done && !D.closed && !t.locked && !RO() ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
@@ -655,6 +655,10 @@ async function tap(i) {
   if (!t.done && D.assign && t.assignee && !t.mine_task && !(await askHelp(t.assignee))) return;
   if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); return; }
   if (!t.photo_req) return send({ task_id: t.id, done: 1 });
+  if (t.none_ok) { // bouton « Rien à relever » : valide la tâche sans photo
+    const c = await new Promise((res) => { const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:52;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px'; o.innerHTML = `<div class="card stack" style="max-width:380px;width:100%;text-align:center;padding:22px"><b style="font-size:18px">${esc(t.title)}</b><p class="mut" style="margin:0">${t.info ? esc(t.info) : ''}</p><button class="btn" id="nx1">${IC.cam} Prendre la photo</button><button class="btn ok" id="nx2">✅ Rien à relever</button><button class="btn ghost" id="nx3">Annuler</button></div>`; document.body.appendChild(o); const f = (v) => () => { o.remove(); res(v); }; o.querySelector('#nx1').onclick = f('photo'); o.querySelector('#nx2').onclick = f('none'); o.querySelector('#nx3').onclick = f('cancel'); });
+    if (c === 'cancel') return; if (c === 'none') return send({ task_id: t.id, done: 1, none: 1, ai_note: 'Rien à relever' });
+  }
   const need = Math.max(1, t.photos_needed || 1), got = [], notes = []; let askrv = 0;
   const snap = () => {
     document.querySelectorAll('input.snapin').forEach((x) => x.remove());
