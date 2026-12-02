@@ -194,7 +194,9 @@ switch ($a) {
     if ($u['role'] === 'staff' && !$sv['closed_at'] && empty($u['_as'])) {
       ensure_assign();
       $kicked = setting('kick_' . $sv['id'] . '_' . $u['id'], '') !== '';
-      if (!$kicked && !row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]); } catch (Throwable $e) {} }
+      if (!$kicked && !row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]);
+        // la personne est maintenant dans cette pizzeria : elle n'est plus comptée dans l'autre pour ce même service (ses tâches là-bas sont redistribuées)
+        q('DELETE FROM svc_presence WHERE user_id=? AND service_id IN (SELECT id FROM services WHERE day=? AND svc=? AND site<>?)', [$u['id'], $sv['day'], $svc, $site]); } catch (Throwable $e) {} }
       // les personnes prévues au planning pour ce service sont comptées d'avance (jusqu'à 30 min après le début), même si elles ne sont pas encore connectées
       $exp = [];
       try {
