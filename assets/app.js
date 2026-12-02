@@ -656,7 +656,7 @@ function celebrate() {
   o.innerHTML = `<div class="eyebrow">${IC.flame}<span>Service clôturé</span></div><h1>Tout est <em>OK !</em></h1>
     <svg width="96" height="96" viewBox="0 0 96 96" fill="none"><circle cx="48" cy="48" r="44" stroke="#2fbf68" stroke-width="6"/><path d="M28 50l14 14 28-32" stroke="#2fbf68" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="90" stroke-dashoffset="90"><animate attributeName="stroke-dashoffset" to="0" dur=".6s" fill="freeze"/></path></svg>
     <p style="font-size:18px;font-weight:700">${ph[Math.floor(Math.random() * ph.length)]}</p>${window.__rec ? `<p style="font-size:20px;font-weight:800;color:#ffd34d">🏆 Nouveau record ! ${Math.floor(window.__rec.secs / 60)} min ${String(window.__rec.secs % 60).padStart(2, '0')} s</p>` : ''}<button class="btn" id="end">Terminer</button>`;
-  document.body.appendChild(o); if (window.noelSleigh) window.noelSleigh(true);
+  document.body.appendChild(o); if (window.noelSleigh) window.noelSleigh(true); if (window.funBigParty) window.funBigParty(o);
   for (let i = 0; i < 26; i++) { const e = document.createElement('i'); e.className = 'flame'; e.style.left = Math.random() * 100 + '%'; e.style.animationDelay = Math.random() * 1.5 + 's'; e.style.background = Math.random() > .5 ? '#ff6a26' : '#f2b740'; o.appendChild(e); }
   $('#end').onclick = () => { o.remove(); viewService(true); };
 }

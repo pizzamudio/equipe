@@ -33,10 +33,11 @@ function live_board(string $svc): array { // vue en direct : qui est connecté, 
       foreach (rows("SELECT p.user_id,p.at,u.name FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$svr['id']]) as $r) {
         $uid = (int)$r['user_id'];
         if (isset($pres[$uid]) && $pres[$uid]['at'] >= $r['at']) continue; // on garde la connexion la plus récente (là où la personne est vraiment)
-        $left = []; $fin = 0;
-        foreach ($mine[$uid] ?? [] as $tid) { if (isset($ck[$tid])) $fin++; elseif (isset($titles[$tid])) $left[] = $titles[$tid]; }
-        $did = 0; $dn = []; foreach ($ck as $tid => $cu) if ($cu === $uid) { $did++; if (isset($titles[$tid])) $dn[] = $titles[$tid]; }
-        $pres[$uid] = ['name' => $r['name'], 'at' => $r['at'], 'site' => $sc, 'left' => $left, 'fin' => $fin, 'did' => $did, 'dn' => $dn];
+        $left = []; $dnIds = []; // une tâche faite n'est comptée qu'une fois (qu'elle soit assignée à la personne ou faite par elle)
+        foreach ($mine[$uid] ?? [] as $tid) { if (isset($ck[$tid])) $dnIds[$tid] = 1; elseif (isset($titles[$tid])) $left[] = $titles[$tid]; }
+        foreach ($ck as $tid => $cu) if ($cu === $uid) $dnIds[$tid] = 1;
+        $dn = []; foreach (array_keys($dnIds) as $tid) if (isset($titles[$tid])) $dn[] = $titles[$tid];
+        $pres[$uid] = ['name' => $r['name'], 'at' => $r['at'], 'site' => $sc, 'left' => $left, 'fin' => 0, 'did' => count($dnIds), 'dn' => $dn];
       }
     }
     $plan = [];
@@ -83,6 +84,16 @@ function norm_task(array $t, array $checks, ?array $me = null, array $asg = [], 
 
 switch ($a) {
   // ---------- public ----------
+  case 'fun_daily': { // blague du jour (une seule génération par jour, publique pour l'écran de connexion)
+    $k = 'joke_' . today(); $jk = setting($k, '');
+    if ($jk === '') {
+      $jk = ''; [$tx] = gemini_text("Raconte une blague courte, très gentille et drôle, sur la pizza ou la cuisine, en français. 1 ou 2 phrases maximum, sans emoji, sans introduction ni guillemets, sans commentaire.");
+      $tx = trim((string)$tx, " \t\n\r\"«»"); if ($tx !== '' && mb_strlen($tx) <= 220) $jk = $tx;
+      if ($jk === '') { $L = ['Pourquoi les pizzas ne se perdent jamais ? Parce qu\'elles ont toujours une bonne part de route.', 'Que dit une pizza qui a trop chaud ? « Sortez-moi de ce four ! »', 'Quelle est la pizza préférée des fantômes ? La Margh-booo-rita.', 'Pourquoi le chef est-il toujours calme ? Parce qu\'il sait garder la pâte.', 'Comment appelle-t-on une pizza qui fait de la musique ? Une pizz-icato.']; $jk = $L[(int)date('z') % count($L)]; }
+      set_setting($k, $jk);
+    }
+    jout(['ok' => true, 'joke' => $jk]);
+  }
   case 'state': {
     $tour = false;
     if ($u && $u['role'] !== 'admin') { ensure_user_cols(); $tr = row('SELECT tour_seen FROM users WHERE id=?', [$u['id']]); $tour = empty($tr['tour_seen']); }
