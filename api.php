@@ -775,6 +775,41 @@ switch ($a) {
     jout(['ok' => true, 'added' => $n]);
   }
   case 'closure_del': need_mgr(); ensure_closures(); q('DELETE FROM closures WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
+  case 'noel_gen': { // génère avec l'IA Gemini des images réalistes de Noël (fond noir, fondues dans l'appli) : admin seulement
+    need_admin(); @set_time_limit(150);
+    $P = [
+      'sleigh' => 'Photorealistic cinematic image of Santa Claus flying in his red sleigh full of gifts, pulled by two realistic reindeer with antlers, the lead reindeer has a softly glowing red nose, magical golden sparkles trailing behind. Side view, flying toward the right, wide 16:9 composition, isolated on a pure solid black background (#000000), no ground, no clouds, no text, no frame.',
+      'fireplace' => 'Photorealistic cozy red brick fireplace with a real crackling wood fire and glowing embers, a wooden mantel with three red and green Christmas stockings hanging, a few pine branches and tiny warm lights on the mantel. Front view, centered, the wall around the fireplace fades to pure black. Isolated on a pure solid black background (#000000), no text, no people.',
+      'tree' => 'Photorealistic fully decorated Christmas tree with warm white fairy lights, red and gold glass baubles, a golden star on top, light dusting of snow on the branches, a few wrapped gifts at its base. Front view, centered, tall portrait composition, isolated on a pure solid black background (#000000), no room, no text.',
+    ];
+    $what = (string)($in['what'] ?? ''); if (!isset($P[$what])) fail('Image inconnue.');
+    $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) fail('Clé Gemini manquante dans Réglages.');
+    $cands = [];
+    $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . $key]]); $lm = json_decode((string)curl_exec($ch), true); curl_close($ch);
+    foreach (($lm['models'] ?? []) as $m) { $n = preg_replace('~^models/~', '', (string)$m['name']); if (stripos($n, 'image') !== false && in_array('generateContent', $m['supportedGenerationMethods'] ?? [], true)) $cands[] = $n; }
+    if (!empty($in['model'])) $cands = [(string)$in['model']];
+    if (!$cands) fail('Aucun modèle d\'image disponible avec cette clé.', 422, ['models' => array_map(fn($m) => $m['name'], $lm['models'] ?? [])]);
+    $err = '';
+    foreach (array_slice($cands, 0, 4) as $model) {
+      $body = json_encode(['contents' => [['role' => 'user', 'parts' => [['text' => $P[$what]]]]], 'generationConfig' => ['responseModalities' => ['TEXT', 'IMAGE']]]);
+      $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent');
+      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
+      $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); $j = json_decode((string)$res, true);
+      foreach (($j['candidates'][0]['content']['parts'] ?? []) as $pt) {
+        $d = $pt['inlineData']['data'] ?? ($pt['inline_data']['data'] ?? null);
+        if ($d) {
+          $dir = __DIR__ . '/assets/noel'; if (!is_dir($dir)) @mkdir($dir, 0755, true);
+          $mime = $pt['inlineData']['mimeType'] ?? ($pt['inline_data']['mime_type'] ?? 'image/png'); $ext = strpos($mime, 'jpeg') !== false ? 'jpg' : 'png';
+          foreach (['png', 'jpg'] as $e) @unlink("$dir/$what.$e");
+          $n = file_put_contents("$dir/$what.$ext", base64_decode($d));
+          if (!$n) fail('Impossible d\'écrire le fichier sur le serveur.', 500);
+          jout(['ok' => true, 'file' => "assets/noel/$what.$ext", 'bytes' => $n, 'model' => $model]);
+        }
+      }
+      $err = $model . ' : HTTP ' . $code . (isset($j['error']['message']) ? ' ' . mb_substr((string)$j['error']['message'], 0, 160) : ' (pas d\'image renvoyée)');
+    }
+    fail('Génération impossible : ' . $err, 502, ['models' => $cands]);
+  }
   case 'review': need_mgr(); ensure_review_cols(); q('UPDATE services SET reviewed=1, reviewed_by=?, reviewed_at=? WHERE id=?', [$u['name'], now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'photo': {
     need_mgr();
