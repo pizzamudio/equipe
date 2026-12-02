@@ -325,7 +325,12 @@ switch ($a) {
       try { ensure_assign(); $ow = row('SELECT user_id FROM svc_assign WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]); if ($ow && (int)$ow['user_id'] !== (int)$u['id']) q('INSERT INTO help_log(helper_id,owner_id,task_id,day,at) VALUES(?,?,?,?,?)', [(int)$u['id'], (int)$ow['user_id'], (int)$t['id'], today(), now()]); } catch (Throwable $e) {}
     }
     if ($old) {
-      if ($photo) { del_photos($old['photo']); q('UPDATE checks SET photo=?, ai_note=?, rv=? WHERE id=?', [$photo, $ainote, ($askrv && $photo) ? 'pending' : null, $old['id']]); }
+      if ($photo) {
+        $add = !empty($in['add']) && (int)($t['none_ok'] ?? 0) === 1; // photo ajoutée après un « Rien à relever » : on garde les précédentes
+        if ($add && $old['photo'] && count(explode(',', $old['photo'])) + count($names) > 8) { foreach ($names as $x) del_photo($x); fail('Déjà beaucoup de photos pour cette tâche.'); }
+        if (!$add) del_photos($old['photo']); else $photo = ($old['photo'] ? $old['photo'] . ',' : '') . $photo;
+        q('UPDATE checks SET photo=?, ai_note=?, rv=? WHERE id=?', [$photo, $ainote, ($askrv && $photo) ? 'pending' : null, $old['id']]);
+      }
     } else {
       q('INSERT INTO checks(service_id,task_id,task_title,user_id,user_name,done_at,photo,ai_note,rv) VALUES(?,?,?,?,?,?,?,?,?)',
         [$sv['id'], $t['id'], $t['title'], $u['id'], $u['name'], now(), $photo, $ainote, ($askrv && $photo) ? 'pending' : null]);

@@ -493,7 +493,7 @@ function renderService() {
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
         <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked || RO() ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
-          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.rv === 'pending' ? ' · ⏳ photo en cours de vérification' : '') : t.locked ? (t.only ? '🔒 Réservé à ' + esc(t.only) : '🔒 Pas dans ta mission') : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.none_ok && t.done && !t.has_photo && !D.closed && !RO() ? ' · touche pour ajouter une photo' : '') + (t.rv === 'pending' ? ' · ⏳ photo en cours de vérification' : '') : t.locked ? (t.only ? '🔒 Réservé à ' + esc(t.only) : '🔒 Pas dans ta mission') : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
         ${t.photo_req && !t.done && !D.closed && !t.locked && !RO() ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
@@ -653,9 +653,10 @@ async function tap(i) {
   if (busy || D.closed) return;
   const t = D.tasks[i];
   if (!t.done && D.assign && t.assignee && !t.mine_task && !(await askHelp(t.assignee))) return;
-  if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); return; }
+  let addMode = false;
+  if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); if (!t.none_ok || RO()) return; if (!confirm('Ajouter une photo à cette tâche ?')) return; addMode = true; } // après « Rien à relever », on peut finalement ajouter une photo
   if (!t.photo_req) return send({ task_id: t.id, done: 1 });
-  if (t.none_ok) { // bouton « Rien à relever » : valide la tâche sans photo
+  if (t.none_ok && !addMode) { // bouton « Rien à relever » : valide la tâche sans photo
     const c = await new Promise((res) => { const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:52;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px'; o.innerHTML = `<div class="card stack" style="max-width:380px;width:100%;text-align:center;padding:22px"><b style="font-size:18px">${esc(t.title)}</b><p class="mut" style="margin:0">${t.info ? esc(t.info) : ''}</p><button class="btn" id="nx1">${IC.cam} Prendre la photo</button><button class="btn ok" id="nx2">✅ Rien à relever</button><button class="btn ghost" id="nx3">Annuler</button></div>`; document.body.appendChild(o); const f = (v) => () => { o.remove(); res(v); }; o.querySelector('#nx1').onclick = f('photo'); o.querySelector('#nx2').onclick = f('none'); o.querySelector('#nx3').onclick = f('cancel'); });
     if (c === 'cancel') return; if (c === 'none') return send({ task_id: t.id, done: 1, none: 1, ai_note: 'Rien à relever' });
   }
@@ -673,7 +674,7 @@ async function tap(i) {
       if (!why) { const ai = await photoAI(file, t); if (ai && ai.v === false) { const r = await photoWarn({ ico: '🤖', t: 'Cette photo ne semble pas bonne', m: ai.why || 'Elle ne montre pas ce qu\'il faut pour cette tâche.' }); if (r.a === 'retake') { f.remove(); return snap(); } why = 'IA : ' + (ai.why || 'photo douteuse'); to = r.to; } else if (ai && ai.v === true && ai.tip) { const r = await photoTip(ai.tip); if (r === 'retake') { f.remove(); return snap(); } why = 'IA (conseil propreté) : ' + ai.tip; } }
       if (why) { notes.push(why); askrv = to; }
       got.push(file); f.remove();
-      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send(Object.assign({ task_id: t.id, done: 1 }, notes.length ? { ai_note: notes.join(' | ').slice(0, 200) } : {}, askrv ? { ask_review: String(askrv) } : {}), got); } else ask();
+      if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); { const nn = addMode ? ['Photo ajoutée après coup'].concat(notes) : notes; send(Object.assign({ task_id: t.id, done: 1 }, addMode ? { add: '1' } : {}, nn.length ? { ai_note: nn.join(' | ').slice(0, 200) } : {}, askrv ? { ask_review: String(askrv) } : {}), got); } } else ask();
     };
     f.addEventListener('change', got1); f.addEventListener('input', got1);
     f.click();
