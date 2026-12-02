@@ -128,7 +128,7 @@ try {
 try {
   ensure_chores();
   foreach (rows('SELECT * FROM chores WHERE active=1') as $c) {
-    if ($c['next_day'] && $c['next_day'] < today() && $c['last_done'] !== $c['next_day']) { $c['next_day'] = !empty($c['weekday']) ? chore_weekday_next((int)$c['weekday']) : chore_pick(1, 7, $c['site'], (int)$c['id']); q('UPDATE chores SET next_day=?, notified_day=NULL WHERE id=?', [$c['next_day'], $c['id']]); }
+    if (empty($c['grp']) && $c['next_day'] && $c['next_day'] < today() && $c['last_done'] !== $c['next_day']) { $c['next_day'] = !empty($c['weekday']) ? chore_weekday_next((int)$c['weekday']) : chore_pick(1, 7, $c['site'], (int)$c['id']); q('UPDATE chores SET next_day=?, notified_day=NULL WHERE id=?', [$c['next_day'], $c['id']]); }
     $tom = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day'));
     if ($c['next_day'] === $tom && $c['notified_day'] !== $tom && (int)date('G') >= 17) {
       q('UPDATE chores SET notified_day=? WHERE id=?', [$tom, $c['id']]);

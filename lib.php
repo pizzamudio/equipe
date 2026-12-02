@@ -262,12 +262,38 @@ function tasks_for(string $site, string $svc): array {
   ensure_task_cols();
   $r = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
   ensure_chores();
-  foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? AND (next_day=? OR last_done=?)', [$site, $svc, today(), today()]) as $c) $r[] = chore_task($c);
+  foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? AND (next_day=? OR last_done=? OR (grp IS NOT NULL AND next_day IS NOT NULL AND next_day<=?))', [$site, $svc, today(), today(), today()]) as $c) $r[] = chore_task($c);
   return $r;
 }
 const CHORE_BASE = 100000;
 function chore_task(array $c): array {
-  return ['id' => CHORE_BASE + (int)$c['id'], 'site' => $c['site'], 'service' => $c['service'], 'title' => '🔁 ' . $c['title'], 'info' => $c['info'], 'photo_req' => (int)$c['photo_req'], 'pos' => 999, 'active' => 1, 'chore_id' => (int)$c['id']];
+  $t = ['id' => CHORE_BASE + (int)$c['id'], 'site' => $c['site'], 'service' => $c['service'], 'title' => '🔁 ' . $c['title'], 'info' => $c['info'], 'photo_req' => (int)$c['photo_req'], 'pos' => 999, 'active' => 1, 'chore_id' => (int)$c['id']];
+  if (!empty($c['grp']) && $c['next_day'] && $c['next_day'] <= today()) { $crew = chore_grp_crew((string)$c['grp'], (string)$c['site']); if ($crew) $t['only_users'] = implode(',', $crew); } // grand nettoyage à plusieurs jours : toujours les mêmes personnes
+  return $t;
+}
+// ----- grand nettoyage sur plusieurs jours (ex. étage labo : 2 jours de suite, tous les 15 jours, 2 personnes) -----
+function chore_grp_state(string $g): array {
+  $k = 'chg_' . $g; $s = json_decode((string)setting($k, ''), true); if (!is_array($s)) $s = [];
+  if (!empty($s['next']) && today() >= $s['next']) { $s = ['start' => $s['next'], 'next' => null, 'crew' => null]; set_setting($k, json_encode($s)); } // la série suivante commence
+  return $s;
+}
+function chore_grp_save(string $g, array $s): void { set_setting('chg_' . $g, json_encode($s)); }
+// jour 1 de la série : lundi à mercredi (le jour 2 reste en semaine), entre $from et $to jours d'aujourd'hui
+function chore_grp_pick(int $from, int $to): string {
+  $c = [];
+  for ($i = $from; $i <= $to; $i++) { $t = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $t) <= 3) $c[] = date('Y-m-d', $t); }
+  if (!$c) return chore_grp_pick($from + 7, $to + 7);
+  return $c[array_rand($c)];
+}
+function chore_grp_crew(string $g, string $site): array {
+  $s = chore_grp_state($g); if (!empty($s['crew'])) return array_map('intval', $s['crew']);
+  ensure_planning();
+  $cand = array_map('intval', array_column(rows("SELECT DISTINCT s.user_id FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.site=? AND s.day=? AND s.t_from>='16:00' AND u.active=1 AND u.role='staff' AND COALESCE(u.temp_access,0)=0 AND COALESCE(s.note,'')<>'École'", [$site, (string)date('N')]), 'user_id'));
+  if (count($cand) >= 2) { shuffle($cand); $crew = array_slice($cand, 0, 2); }
+  elseif ($cand) $crew = $cand;
+  else $crew = array_map('intval', array_column(rows("SELECT id FROM users WHERE active=1 AND role='staff' AND COALESCE(temp_access,0)=0"), 'id')); // personne de planifié : tout le monde sauf Sanah, Chloé, Fabiola
+  $s['crew'] = $crew; chore_grp_save($g, $s);
+  return $crew;
 }
 function ensure_chores(): void {
   static $d = false; if ($d) return; $d = true;
@@ -275,6 +301,7 @@ function ensure_chores(): void {
   $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS chores(id $ai, site VARCHAR(10), title VARCHAR(200), info TEXT NULL, service VARCHAR(10) DEFAULT 'soir', photo_req TINYINT DEFAULT 0, every_days INT DEFAULT 14, next_day VARCHAR(10) NULL, last_done VARCHAR(10) NULL, notified_day VARCHAR(10) NULL, active TINYINT DEFAULT 1)$tail");
+  if (!setting('chores_grp_col')) { foreach (['ALTER TABLE chores ADD COLUMN grp VARCHAR(30) NULL', 'ALTER TABLE chores ADD COLUMN day_off TINYINT DEFAULT 0'] as $q0) { try { db()->exec($q0); } catch (Throwable $e) {} } set_setting('chores_grp_col', '1'); }
   if (!setting('chores_weekday_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN weekday TINYINT NULL'); } catch (Throwable $e) {} set_setting('chores_weekday_col', '1'); }
 }
 // prochain jour de la semaine donné (1=lundi … 6=samedi), strictement après aujourd'hui
@@ -318,6 +345,11 @@ function chore_period_pick(string $kind, string $site, int $skipId, bool $now = 
   return $c[array_rand($c)];
 }
 function chore_next_after_done(array $c): string {
+  if (!empty($c['grp'])) {
+    $s = chore_grp_state((string)$c['grp']);
+    if (empty($s['next'])) { $e = max(7, (int)$c['every_days']); $b = !empty($s['start']) ? max(0, (int)round((strtotime($s['start'] . ' 12:00:00') - strtotime(today() . ' 12:00:00')) / 86400)) : 0; $s['next'] = chore_grp_pick(max(1, $b + $e - 1), $b + $e + 5); chore_grp_save((string)$c['grp'], $s); }
+    return date('Y-m-d', strtotime($s['next'] . ' 12:00:00 +' . (int)($c['day_off'] ?? 0) . ' day'));
+  }
   if (!empty($c['weekday'])) return chore_weekday_next((int)$c['weekday']);
   if ((int)$c['every_days'] === 7) return chore_period_pick('week', (string)$c['site'], (int)$c['id']);
   if ((int)$c['every_days'] === 30) return chore_period_pick('month', (string)$c['site'], (int)$c['id']);
