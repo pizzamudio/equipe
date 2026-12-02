@@ -434,7 +434,7 @@ function gemini_ask(string $prompt, ?string $jpegPath = null): array {
       $j = json_decode((string)$res, true);
       if ($code === 200 && isset($j['candidates'][0]['content']['parts'][0]['text'])) {
         $t = json_decode($j['candidates'][0]['content']['parts'][0]['text'], true);
-        if (is_array($t) && array_key_exists('ok', $t)) { set_setting('gemini_model', $model); return [(bool)$t['ok'], mb_substr((string)($t['why'] ?? ''), 0, 160), '']; }
+        if (is_array($t) && array_key_exists('ok', $t)) { set_setting('gemini_model', $model); $GLOBALS['gemini_tip'] = mb_substr(trim((string)($t['tip'] ?? '')), 0, 110); return [(bool)$t['ok'], mb_substr((string)($t['why'] ?? ''), 0, 160), '']; }
         return [null, '', 'réponse inattendue'];
       }
       $err = 'HTTP ' . $code . (isset($j['error']['message']) ? ' : ' . mb_substr((string)$j['error']['message'], 0, 140) : '');

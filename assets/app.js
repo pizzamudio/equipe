@@ -560,6 +560,14 @@ function photoWarn(b) { // { a: 'retake' } ou { a: 'ask', to: id du vérificateu
     o.querySelectorAll('[data-rv]').forEach((x) => x.onclick = () => { o.remove(); res({ a: 'ask', to: +x.dataset.rv }); });
   });
 }
+function photoTip(tip) { // conseil de propreté de l'IA : jamais bloquant, l'employé peut nettoyer puis reprendre la photo ou continuer
+  return new Promise((res) => {
+    const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:24px';
+    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">🧽</div><h2 style="margin:0">Nettoie encore un peu</h2><p style="margin:0;font-size:18px;font-weight:700">${esc(tip)}</p><button class="btn" id="ptr">${IC.cam} J'ai nettoyé, je reprends la photo</button><button class="btn ghost" id="ptk">Continuer quand même</button></div>`;
+    document.body.appendChild(o);
+    $('#ptr').onclick = () => { o.remove(); res('retake'); }; $('#ptk').onclick = () => { o.remove(); res('go'); };
+  });
+}
 async function photoAI(file, t) {
   if (!D.ai) return null;
   const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:75;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:24px';
@@ -569,7 +577,7 @@ async function photoAI(file, t) {
     const small = await shrinkImg(file, 768, 0.7);
     const fd = new FormData(); fd.append('site', st.site); fd.append('title', t.title || ''); fd.append('info', t.info || ''); fd.append('photo', small);
     const r = await Promise.race([api('photo_ai', { body: fd }), new Promise((res) => setTimeout(() => res(null), 10000))]);
-    if (r && r.ok && r.ai && typeof r.verdict === 'boolean') return { v: r.verdict, why: r.why || '' };
+    if (r && r.ok && r.ai && typeof r.verdict === 'boolean') return { v: r.verdict, why: r.why || '', tip: r.tip || '' };
     return null;
   } catch (e) { return null; } finally { o.remove(); }
 }
@@ -590,7 +598,7 @@ async function tap(i) {
       const file = f.files[0], bad = await photoCheck(file, /sol|serpill|balai|lave|mop|carrel/i.test(t.title || ''));
       let why = null, to = 0;
       if (bad) { const r = await photoWarn(bad); if (r.a === 'retake') { f.remove(); return snap(); } why = bad.t; to = r.to; } // « Reprendre » : on relance l'appareil photo
-      if (!why) { const ai = await photoAI(file, t); if (ai && ai.v === false) { const r = await photoWarn({ ico: '🤖', t: 'Cette photo ne semble pas bonne', m: ai.why || 'Elle ne montre pas ce qu\'il faut pour cette tâche.' }); if (r.a === 'retake') { f.remove(); return snap(); } why = 'IA : ' + (ai.why || 'photo douteuse'); to = r.to; } }
+      if (!why) { const ai = await photoAI(file, t); if (ai && ai.v === false) { const r = await photoWarn({ ico: '🤖', t: 'Cette photo ne semble pas bonne', m: ai.why || 'Elle ne montre pas ce qu\'il faut pour cette tâche.' }); if (r.a === 'retake') { f.remove(); return snap(); } why = 'IA : ' + (ai.why || 'photo douteuse'); to = r.to; } else if (ai && ai.v === true && ai.tip) { const r = await photoTip(ai.tip); if (r === 'retake') { f.remove(); return snap(); } why = 'IA (conseil propreté) : ' + ai.tip; } }
       if (why) { notes.push(why); askrv = to; }
       got.push(file); f.remove();
       if (got.length >= need) { const o = $('#ph2'); if (o) o.remove(); send(Object.assign({ task_id: t.id, done: 1 }, notes.length ? { ai_note: notes.join(' | ').slice(0, 200) } : {}, askrv ? { ask_review: String(askrv) } : {}), got); } else ask();
