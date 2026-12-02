@@ -1074,6 +1074,30 @@ switch ($a) {
     $cs = json_decode((string)setting('caisses', '{}'), true) ?: []; $cs['pending'] = 0; $cs['done_at'] = now(); $cs['by'] = $u['name']; set_setting('caisses', json_encode($cs));
     if ($u['role'] !== 'admin') push_roles(['admin'], '✅ Caisses remises', explode(' ', $u['name'])[0] . ' confirme t\'avoir remis les caisses.', '/admin.html', 'latest_push');
     jout(['ok' => true]); }
+  case 'prices': { need_admin(); ensure_prices();
+    $all = rows('SELECT supplier,name,nkey,ttc,est,unit,day,id FROM inv_items ORDER BY day, id'); $g = [];
+    foreach ($all as $r) { $k = $r['supplier'] . '|' . $r['nkey']; $g[$k]['h'][] = [$r['day'], (float)$r['ttc']]; $g[$k]['last'] = $r; }
+    $out = [];
+    foreach ($g as $x) { $l = $x['last']; $h = $x['h']; $n = count($h); $prev = $n > 1 ? $h[$n - 2][1] : null;
+      $out[] = ['id' => (int)$l['id'], 'supplier' => $l['supplier'], 'name' => $l['name'], 'ttc' => (float)$l['ttc'], 'est' => (int)$l['est'], 'unit' => $l['unit'], 'day' => $l['day'], 'prev' => $prev, 'pct' => $prev ? round(((float)$l['ttc'] / $prev - 1) * 100, 1) : null, 'hist' => array_slice($h, -8)]; }
+    usort($out, fn($a, $b) => strcmp($a['name'], $b['name']));
+    $pend = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='todo'")['c']; $err = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='error'")['c'];
+    jout(['ok' => true, 'items' => $out, 'pending' => $pend, 'errors' => $err, 'ai' => setting('gemini_key', '') !== '']); }
+  case 'price_add': { need_admin(); ensure_prices();
+    if (setting('gemini_key', '') === '') fail('L\'IA n\'est pas activée (clé Gemini dans Réglages).');
+    $fl = []; $names = []; $up = $_FILES['files'] ?? null;
+    if ($up && is_array($up['tmp_name'])) foreach ($up['tmp_name'] as $i => $tmp) {
+      if ($up['error'][$i] !== UPLOAD_ERR_OK || $up['size'][$i] > 15 * 1024 * 1024) continue;
+      $head = (string)@file_get_contents($tmp, false, null, 0, 5);
+      if ($head === '%PDF-') { @mkdir(DATA_DIR . '/invoices', 0775, true); $dst = DATA_DIR . '/invoices/' . date('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.pdf'; if (move_uploaded_file($tmp, $dst)) $fl[] = ['path' => $dst, 'mime' => 'application/pdf']; continue; }
+      $n = save_photo(['tmp_name' => $tmp, 'error' => $up['error'][$i], 'size' => $up['size'][$i]], 'i'); if ($n) { $names[] = $n; $fl[] = ['path' => DATA_DIR . '/photos/' . $n, 'mime' => 'image/jpeg']; }
+    }
+    if (!$fl) fail('Ajoute une photo ou un PDF de facture.');
+    q("INSERT INTO inv_docs(src,supplier,photo,status,tries,created_at) VALUES('manual',?,?,'todo',1,?)", [trim((string)($_POST['supplier'] ?? '')) ?: null, $names ? implode(',', $names) : null, now()]); $did = (int)db()->lastInsertId();
+    [$t, $err] = gemini_invoice($fl);
+    if ($t === null) { q("UPDATE inv_docs SET status='error', note=? WHERE id=?", [mb_substr($err, 0, 190), $did]); fail('L\'IA n\'a pas pu lire ce document : ' . $err); }
+    jout(['ok' => true] + price_store($did, $t, trim((string)($_POST['supplier'] ?? '')))); }
+  case 'price_del': need_admin(); ensure_prices(); q('DELETE FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
     need_mgr(); ensure_assign(); ensure_planning(); ensure_reports(); ensure_recep(); global $SITES;

@@ -923,3 +923,4 @@ function fun_quiz_get(): array {
   if (count($o) >= 6) set_setting($k, json_encode($o, JSON_UNESCAPED_UNICODE)); else $o = [];
   return $o;
 }
+require_once __DIR__ . '/prices.php';

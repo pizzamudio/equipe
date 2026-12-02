@@ -127,7 +127,7 @@ function route() {
   else { if (h.startsWith('#verif')) { tab = 'verif'; VF = +h.slice(7) || 0; } else if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['direct', 'En direct'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['direct', 'En direct'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['direct', 'En direct'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['direct', 'En direct'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['prix', 'Prix'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'tour';
   // 5 menus au lieu de ~20 onglets : rien n'est retiré, tout est regroupé
   const GR = [['Aujourd\'hui', ['tour', 'direct', 'alertes', 'verif']], ['Rapports', ['rapports', 'semaine', 'releves', 'livraisons', 'signalements']], ['Équipe', ['planning', 'fermes', 'equipe', 'suivi', 'entretiens']], ['Réglages', ['taches', 'temps', 'corvees', 'messages', 'export', 'reglages', 'notifs']], ['Assistant IA', ['assistant']]];
@@ -156,7 +156,7 @@ function shell(custom) {
   guardV();
   return tabFn()();
 }
-function tabFn() { return ({ direct, fermes, tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]; }
+function tabFn() { return ({ direct, fermes, tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, prix, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]; }
 // si le contenu à afficher est identique à celui déjà affiché, on ne touche à rien (plus de clignotement)
 function guardV() {
   const el = $('#v'); if (!el || el.__g) return; el.__g = 1; const d = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
@@ -696,6 +696,30 @@ async function livraisons() {
     ${i.photo ? `<div class="thumbs">${i.photo.split(',').map((f) => `<img src="api.php?a=photo&f=${encodeURIComponent(f)}" alt="Bon de livraison" loading="lazy">`).join('')}</div>` : ''}</div>`).join('') || '<div class="banner">Aucune livraison enregistrée.</div>'}</div>
     <h2>Huile de friture</h2><div class="stack">${(oh.ok ? oh.items : []).map((i) => `<div class="card stack" style="padding:10px 14px"><div class="row"><div class="grow"><b>${esc(oh.labels[i.kind] || '')}</b> <small class="mut">${esc(oh.sites[i.site]?.name || '')}</small><br><small class="mut">${esc(i.day)} ${hm(i.created_at)} · ${esc(i.user_name)}</small></div></div>${i.photo ? `<div class="thumbs"><img src="api.php?a=photo&f=${encodeURIComponent(i.photo)}" alt="Photo" loading="lazy"></div>` : ''}</div>`).join('') || '<div class="banner">Aucun relevé d\'huile.</div>'}</div>`;
   bindThumbs(V());
+}
+
+// ---------- prix (lus par l'IA sur les factures et bons de livraison) ----------
+async function prix() {
+  const j = await api('prices');
+  if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const eur = (x) => (x == null ? '' : x.toFixed(2).replace('.', ',') + ' €'), dm = (d) => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
+  const q0 = (window.__pq || '').toLowerCase(), list = j.items.filter((i) => !q0 || (i.name + ' ' + i.supplier).toLowerCase().includes(q0));
+  V().innerHTML = `<h2>Prix des articles (TTC)</h2>
+    <div class="card stack"><p class="mut" style="margin:0;font-size:13px">L'IA lit les factures et les bons de livraison (photos prises à la réception) et tient ce tableau à jour. Tu es prévenu à chaque hausse. Tu peux aussi ajouter une facture toi-même.</p>
+    ${j.ai ? '' : '<div class="banner" style="border-color:var(--bad)">L\'IA n\'est pas activée : ajoute la clé Gemini dans Réglages.</div>'}
+    ${j.pending || j.errors ? `<small class="mut">${j.pending ? j.pending + ' document(s) en cours de lecture. ' : ''}${j.errors ? j.errors + ' document(s) que l\'IA n\'a pas pu lire.' : ''}</small>` : ''}
+    <label class="btn" style="text-align:center;cursor:pointer">➕ Ajouter une facture (photo ou PDF)<input id="pf" type="file" accept="image/*,application/pdf" multiple hidden></label>
+    <input id="pq" placeholder="Chercher un article ou un fournisseur" value="${esc(window.__pq || '')}"><div id="pst" class="mut" style="font-size:13px"></div></div>
+    <div class="stack">${list.map((i) => `<div class="card stack" style="padding:10px 14px" data-pi="${i.id}"><div class="row"><div class="grow"><b>${esc(i.name)}</b><br><small class="mut">${esc(i.supplier)} · ${dm(i.day)}${i.unit ? ' · /' + esc(i.unit) : ''}${i.est ? ' · TVA estimée à 8,5 %' : ''}</small></div><div style="text-align:right"><b>${eur(i.ttc)}</b>${i.pct == null ? '' : `<br><small style="color:var(${i.pct > 0 ? '--bad' : i.pct < 0 ? '--ok' : '--mut'})">${i.pct > 0 ? '▲ +' : i.pct < 0 ? '▼ ' : '= '}${String(i.pct).replace('.', ',')} %</small>`}</div></div>
+      <div class="pd" hidden><small class="mut">${i.hist.map((h) => dm(h[0]) + ' : ' + eur(h[1])).join(' · ')}</small><div class="row"><button class="btn ghost small" data-pdel="${i.id}">Supprimer cette ligne (erreur de lecture)</button></div></div></div>`).join('') || '<div class="banner">Aucun prix pour l\'instant. Ajoute une facture, ou attends la prochaine livraison photographiée.</div>'}</div>`;
+  V().querySelectorAll('[data-pi]').forEach((c) => c.onclick = (e) => { if (e.target.closest('button')) return; const d = c.querySelector('.pd'); d.hidden = !d.hidden; });
+  V().querySelectorAll('[data-pdel]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer cette ligne de prix ?')) { await api('price_del', { body: { id: +b.dataset.pdel } }); prix(); } });
+  $('#pq').oninput = (e) => { window.__pq = e.target.value; const p = e.target.selectionStart; prix().then(() => { const x = $('#pq'); if (x) { x.focus(); x.setSelectionRange(p, p); } }); };
+  $('#pf').onchange = async (e) => {
+    const fs = [...e.target.files].slice(0, 5); if (!fs.length) return; const st = $('#pst'); st.textContent = '🤖 Lecture en cours… (10 à 30 secondes)';
+    const fd = new FormData(); fs.forEach((f) => fd.append('files[]', f));
+    try { const r = await (await fetch('api.php?a=price_add', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-EQ': '1' } })).json(); if (r.ok) { st.textContent = r.items ? '✅ ' + r.items + ' prix lus' + (r.hikes ? ' · ' + r.hikes + ' hausse(s)' : '') + ' (' + r.supplier + ')' : 'Aucun prix lu sur ce document.'; setTimeout(prix, 1200); } else st.textContent = '❌ ' + (r.error || 'Erreur'); } catch (x) { st.textContent = '❌ Pas de connexion.'; }
+  };
 }
 
 // ---------- employés ----------
