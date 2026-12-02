@@ -11,6 +11,7 @@ const IC = {
 const st = { user: null, sites: {}, actions: [], hours: '', site: localStorage.getItem('site') || '', view: '', timer: null };
 let D = null; // données du service en cours
 let busy = false;
+const OWN = (t) => !!(D && D.readonly && !st.clean && st.user && st.user.role === 'manager' && !t.locked); // tâche réservée au responsable : il peut la cocher directement, sans activer le nettoyage
 const RO = () => !!(D && D.readonly && !st.clean); // responsable en mode vérification (sauf s'il active le nettoyage)
 
 const MYV = ((document.querySelector('script[src*="app.js"]') || {}).src || '').split('v=')[1] || '';
@@ -491,11 +492,11 @@ function renderService() {
   const total = D.tasks.length, pct = total ? Math.round(D.done / total * 100) : 0, tm = (D.temps_missing || []).length, rem = total - D.done, canFin = (D.mine || 0) > 0 && !tm;
   const rowT = (t, i) => `
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
-        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked || RO() ? 'disabled' : ''}>
+        <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked || (RO() && !OWN(t)) ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
           <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.none_ok && t.done && !t.has_photo && !D.closed && !RO() ? ' · touche pour ajouter une photo' : '') + (t.rv === 'pending' ? ' · ⏳ Demande à ton responsable si c\'est bon' : '') : t.locked ? (t.only ? '🔒 Réservé à ' + esc(t.only) : '🔒 Pas dans ta mission') : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
-        ${t.photo_req && !t.done && !D.closed && !t.locked && !RO() ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
+        ${t.photo_req && !t.done && !D.closed && !t.locked && (!RO() || OWN(t)) ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
       </div>`;
   const calm = !D.closed && !D.readonly && !RO() && total > 0 && pct >= 35; // écran de plus en plus épuré
@@ -652,6 +653,7 @@ async function photoAI(file, t) {
 async function tap(i) {
   if (busy || D.closed) return;
   const t = D.tasks[i];
+  if (OWN(t)) { st.clean = true; } // Jérôme touche sa tâche : le mode nettoyage s'active tout seul
   if (!t.done && D.assign && t.assignee && !t.mine_task && !(await askHelp(t.assignee))) return;
   let addMode = false;
   if (t.done) { if (st.user && st.user.role === 'admin') return send({ task_id: t.id, done: 0 }); if (!t.none_ok || RO()) return; if (!confirm('Ajouter une photo à cette tâche ?')) return; addMode = true; } // après « Rien à relever », on peut finalement ajouter une photo
