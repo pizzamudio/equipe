@@ -533,7 +533,7 @@ function renderService() {
     ${(D.notices || []).map((n) => `<div class="banner" style="border-color:${n.read ? 'var(--bd)' : 'var(--gold)'};margin-bottom:10px"><b style="color:var(--gold)">📣 Message de ${esc(n.created_by || 'ton responsable')}</b><br><span style="white-space:pre-wrap">${esc(n.body)}</span>${n.read ? '<br><small class="mut">✓ Lu</small>' : `<br><button class="btn small" data-rd="${n.id}" style="margin-top:8px">J'ai lu ✓</button>`}</div>`).join('')}
     ${D.closed ? `<div class="banner" style="border-color:var(--ok)"><b>Service clôturé ✓</b><br>Merci ${esc(D.closed_by || '')}. Bon repos !</div>` : ''}
     <div class="stack ${firstIn ? 'cascade' : ''}" style="margin-top:10px">${mineIdx.map((i) => rowT(D.tasks[i], i)).join('')}</div>
-    ${otherIdx.length ? `<h2 style="margin-top:20px">Tâches de tes collègues</h2><p class="mut" style="margin:0 2px 8px;font-size:13px">Elles sont réparties au hasard entre vous. Tu peux en reprendre une pour aider.</p><div class="stack">${otherIdx.map((i) => rowT(D.tasks[i], i)).join('')}</div>` : ''}
+    ${otherIdx.length ? `<details id="oth" class="banner" style="margin-top:20px" ${st.othOpen || helpMode ? 'open' : ''}><summary style="cursor:pointer"><b>🤝 Aider un collègue</b> <span class="mut">· ${otherIdx.filter((i) => !D.tasks[i].done).length} tâche${otherIdx.filter((i) => !D.tasks[i].done).length > 1 ? 's' : ''} chez les autres</span></summary><p class="mut" style="margin:8px 2px;font-size:13px">Ce sont les tâches de tes collègues. Tu peux en reprendre une pour les aider.</p><div class="stack">${otherIdx.map((i) => rowT(D.tasks[i], i)).join('')}</div></details>` : ''}
     ${calm && !allDone && nDone ? `<button class="btn small ghost" id="sd" style="margin-top:12px">${st.showDone ? 'Masquer les tâches faites' : '✓ ' + nDone + ' tâche' + (nDone > 1 ? 's' : '') + ' faite' + (nDone > 1 ? 's' : '') + ' · voir'}</button>` : ''}
     ${total === 0 ? '<p class="mut">Aucune tâche pour ce service.</p>' : ''}
     ${D.readonly && !D.closed ? `<div class="banner" style="margin-top:14px"><b>👀 Mode vérification</b><br>${st.clean ? 'Tu fais du nettoyage : coche les tâches que tu fais, elles seront à ton nom.' : 'Tu suis le service en direct : aucune tâche à cocher. Si tu fais du nettoyage, active-le ci-dessous.'}<br><button class="btn small ${st.clean ? 'ghost' : ''}" id="cm" style="margin-top:10px">${st.clean ? 'Revenir en mode vérification' : '🧹 Je fais du nettoyage'}</button></div>` : ''}
@@ -551,10 +551,12 @@ function renderService() {
   app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => tap(+b.dataset.p));
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
   const c = $('#fin'); if (c) c.onclick = finishMine;
+  const od = $('#oth'); if (od) od.addEventListener('toggle', () => { st.othOpen = od.open; });
   const hb = $('#hlp'); if (hb) hb.onclick = () => {
+    if (od) { od.open = true; st.othOpen = true; }
     const r = hb.getBoundingClientRect(), em = ['❤️', '💛', '🤝', '⭐', '🔥', '💪'];
     for (let k = 0; k < 14; k++) { const e = document.createElement('div'); e.textContent = em[k % em.length]; e.className = 'hrt'; e.style.cssText = `left:${r.left + r.width * Math.random()}px;top:${r.top}px;animation-delay:${k * 40}ms;font-size:${18 + Math.random() * 18}px`; document.body.appendChild(e); setTimeout(() => e.remove(), 1700); }
-    const t0 = app.querySelector('.task:not(.done)'); if (t0) setTimeout(() => { t0.scrollIntoView({ behavior: 'smooth', block: 'center' }); t0.classList.add('fresh'); }, 450);
+    const t0 = (od ? od.querySelector('.task:not(.done)') : null) || app.querySelector('.task:not(.done)'); if (t0) setTimeout(() => { t0.scrollIntoView({ behavior: 'smooth', block: 'center' }); t0.classList.add('fresh'); }, 450);
   };
   app.querySelectorAll('[data-ph]').forEach((k) => k.onclick = async (e) => { e.preventDefault(); k.disabled = true; await viewUserPhotos(+k.dataset.ph, k.dataset.kn); k.disabled = false; });
   app.querySelectorAll('[data-kick]').forEach((k) => k.onclick = async (e) => {
