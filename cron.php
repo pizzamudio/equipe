@@ -154,6 +154,27 @@ try {
   }
 } catch (Throwable $e) {}
 try { ensure_security(); q('DELETE FROM login_log WHERE at<?', [date('Y-m-d H:i:s', time() - 90 * 86400)]); } catch (Throwable $e) {}
+// Bilan du soir pour le propriétaire (notification, écrit par l'IA, une fois par jour après la fin des services)
+try {
+  if (!$closedToday && (int)date('G') * 60 + (int)date('i') >= 22 * 60 + 50 && !setting('bilan_' . today())) {
+    set_setting('bilan_' . today(), '1'); ensure_check_photos(); ensure_review_cols(); ensure_planning();
+    $f = [];
+    foreach ($SITES as $code => $si) {
+      foreach (rows('SELECT * FROM services WHERE site=? AND day=? ORDER BY svc', [$code, today()]) as $sv) {
+        $n = (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=?', [$sv['id']])['c']; $rf = (int)row("SELECT COUNT(*) c FROM checks WHERE service_id=? AND rv='no'", [$sv['id']])['c'];
+        $f[] = $si['name'] . ' · ' . $sv['svc'] . ' : ' . ($sv['closed_at'] ? 'clôturé à ' . substr($sv['closed_at'], 11, 5) . ' par ' . $sv['closed_by'] : 'NON clôturé') . ', ' . $n . ' tâches' . ($rf ? ', ' . $rf . ' photo(s) refusée(s) par un vérificateur' : '');
+      }
+    }
+    if ($f) {
+      foreach (rows('SELECT site,equip_name,val,tmin,tmax FROM temps WHERE day=? AND ok=0', [today()]) as $t) $f[] = 'Température hors limites : ' . ($SITES[$t['site']]['name'] ?? $t['site']) . ' · ' . $t['equip_name'] . ' ' . $t['val'] . '°C (limites ' . $t['tmin'] . ' à ' . $t['tmax'] . ')';
+      $al = rows('SELECT msg FROM alerts WHERE created_at>=? ORDER BY id DESC LIMIT 6', [today() . ' 00:00:00']); foreach ($al as $a) $f[] = 'Alerte du jour : ' . mb_substr((string)$a['msg'], 0, 140);
+      $facts = implode("\n", $f);
+      [$ai] = gemini_text("Tu écris pour le propriétaire de deux pizzerias (PIZZA MUDIO 400 au Tampon et LDB à la Ligne des Bambous) un bilan de fin de journée de 3 lignes maximum, en français simple, ton direct et chaleureux, sans markdown. Commence par l'essentiel (tout va bien, ou ce qui ne va pas), puis un point à surveiller s'il y en a. N'invente rien : uniquement ces faits.\n\n" . $facts);
+      $txt = $ai ?: mb_substr(str_replace("\n", ' · ', $facts), 0, 220);
+      push_admins('📋 Bilan du soir', mb_substr($txt, 0, 380), '/admin.html'); $out[] = 'bilan';
+    }
+  }
+} catch (Throwable $e) {}
 // Alertes intelligentes : (1) dérive d'une température vers sa limite, (2) tâches validées beaucoup trop vite
 try {
   foreach (rows('SELECT * FROM equips WHERE active=1') as $e) {
