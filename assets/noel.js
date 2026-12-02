@@ -4,13 +4,14 @@
   var on = m === 12 || (m === 1 && j <= 6);
   if (/[?&]noel=1/.test(location.search)) on = true; if (/[?&]noel=0/.test(location.search)) on = false;
   if (!on) return;
-  var HAT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 90"><defs><linearGradient id="nr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef3b3b"/><stop offset="1" stop-color="#b3111a"/></linearGradient></defs><path d="M12 70 C14 34 40 10 72 12 C86 13 92 24 90 36 C84 30 72 30 66 40 C60 50 64 62 90 70 Z" fill="url(#nr)"/><rect x="4" y="64" width="92" height="22" rx="11" fill="#fff" stroke="#e6dccf" stroke-width="2"/><circle cx="90" cy="36" r="10" fill="#fff" stroke="#e6dccf" stroke-width="2"/></svg>';
+  var HAT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 112"><defs><linearGradient id="nr" x1="0" y1="0" x2="1" y2="0.4"><stop offset="0" stop-color="#f24a4a"/><stop offset=".55" stop-color="#d3202a"/><stop offset="1" stop-color="#8f0b14"/></linearGradient><radialGradient id="nf" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#f4eee6"/><stop offset="1" stop-color="#d9cfc2"/></radialGradient><linearGradient id="ns" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient></defs><path d="M14 84 C12 42 40 14 80 14 C102 14 118 30 114 52 C112 62 108 70 112 84 Z" fill="url(#nr)"/><path d="M30 80 C28 50 44 30 66 24" fill="none" stroke="#7d0910" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/><path d="M62 82 C60 60 72 40 94 34" fill="none" stroke="#7d0910" stroke-opacity=".3" stroke-width="3.5" stroke-linecap="round"/><path d="M20 72 C22 46 42 24 70 19" fill="none" stroke="#ff9a9a" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/><rect x="8" y="80" width="106" height="12" fill="url(#ns)" opacity=".0"/><g fill="url(#nf)" stroke="#d6ccbf" stroke-width="1.2"><circle cx="10" cy="83" r="9"/><circle cx="22" cy="88" r="9"/><circle cx="36" cy="90" r="9"/><circle cx="50" cy="91" r="9"/><circle cx="64" cy="91" r="9"/><circle cx="78" cy="90" r="9"/><circle cx="92" cy="89" r="9"/><circle cx="104" cy="86" r="9"/><circle cx="112" cy="80" r="8"/><circle cx="10" cy="72" r="8"/><circle cx="104" cy="70" r="8"/><rect x="8" y="72" width="108" height="20" rx="9"/></g><path d="M14 86 C40 92 86 92 112 86" fill="none" stroke="#d9cfc2" stroke-opacity=".7" stroke-width="2"/><g class="nl-pom"><g fill="url(#nf)" stroke="#d6ccbf" stroke-width="1"><circle cx="112" cy="62" r="7"/><circle cx="120" cy="58" r="6"/><circle cx="104" cy="58" r="6"/><circle cx="116" cy="70" r="6"/><circle cx="106" cy="68" r="6"/><circle cx="112" cy="52" r="6"/><circle cx="112" cy="60" r="9"/></g></g></svg>';
   var css = document.createElement('style');
   css.textContent = '.nl-lights{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0);height:14px;z-index:9;pointer-events:none;opacity:.9;' +
     'background:radial-gradient(circle at 8px 7px,#ff4d4d 3.5px,transparent 4.5px) 0 0/72px 14px,radial-gradient(circle at 26px 7px,#ffd34d 3.5px,transparent 4.5px) 0 0/72px 14px,radial-gradient(circle at 44px 7px,#4fd66a 3.5px,transparent 4.5px) 0 0/72px 14px,radial-gradient(circle at 62px 7px,#4da6ff 3.5px,transparent 4.5px) 0 0/72px 14px;animation:nlb 2.4s ease-in-out infinite alternate;filter:drop-shadow(0 0 3px rgba(255,255,255,.5))}' +
     '@keyframes nlb{from{filter:brightness(.55) drop-shadow(0 0 2px rgba(255,255,255,.3))}to{filter:brightness(1.25) drop-shadow(0 0 5px rgba(255,255,255,.7))}}' +
-    '.nl-hat{position:fixed;z-index:8;pointer-events:none;transform-origin:50% 100%;animation:nls 3.2s ease-in-out infinite alternate;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}.nl-hat svg{display:block;width:100%;height:100%}' +
-    '@keyframes nls{from{transform:rotate(-17deg)}to{transform:rotate(-8deg)}}' +
+    '.nl-hat{position:fixed;z-index:8;pointer-events:none;transform-origin:50% 100%;animation:nls 4.6s ease-in-out infinite;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}.nl-hat svg{display:block;width:100%;height:100%}' +
+    '@keyframes nls{0%{transform:rotate(-18deg) translateY(0)}35%{transform:rotate(-12deg) translateY(-1.5%)}70%{transform:rotate(-8deg) translateY(.5%)}100%{transform:rotate(-15deg) translateY(-1%)}}' +
+    '.nl-pom{transform-box:view-box;transform-origin:112px 50px;animation:nlp 1.9s ease-in-out infinite alternate}@keyframes nlp{from{transform:rotate(-14deg)}to{transform:rotate(16deg)}}' +
     '.nl-snow{position:fixed;inset:0;width:100%;height:100%;z-index:7;pointer-events:none}';
   document.head.appendChild(css);
   var g = document.createElement('div'); g.className = 'nl-lights'; document.body.appendChild(g);
@@ -24,7 +25,7 @@
       if (!im.isConnected) { h.remove(); hats.delete(im); return; }
       var r = im.getBoundingClientRect(), cs = getComputedStyle(im);
       if (r.width < 20 || cs.visibility === 'hidden' || cs.display === 'none' || r.bottom < 0 || r.top > innerHeight) { h.style.display = 'none'; return; }
-      var w = r.height * 0.8, hh = w * 0.9;
+      var w = r.height * 0.85, hh = w * 0.89;
       h.style.display = ''; h.style.opacity = cs.opacity;
       h.style.width = w + 'px'; h.style.height = hh + 'px';
       h.style.left = (r.left + r.width * 0.07 - w / 2) + 'px'; h.style.top = (r.top + r.height * 0.3 - hh) + 'px';
