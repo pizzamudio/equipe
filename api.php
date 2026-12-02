@@ -206,6 +206,7 @@ switch ($a) {
           if (time() <= strtotime(today() . ' ' . $sh['t_from'] . ':00') + 1800 && setting('kick_' . $sv['id'] . '_' . $sh['user_id'], '') === '') $exp[] = (int)$sh['user_id'];
         }
       } catch (Throwable $e) {}
+      $exp = []; // décision d'Emmanuel : la répartition ne compte que les personnes réellement connectées (plus de comptage d'avance du planning)
       $before = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) if (!isset($checks[(int)$r['task_id']])) $before[(int)$r['user_id']][] = (int)$r['task_id'];
       $asg = assign_sync((int)$sv['id'], $raw, $checks, $exp);
       // quelqu'un d'autre voit ses tâches changer à cause de cette arrivée : notification (au plus 1 toutes les 5 min par personne)
