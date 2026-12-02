@@ -211,8 +211,9 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   $grp = array_map('intval', array_column(rows("SELECT id FROM users WHERE temp_access=1 AND id IN ($in)"), 'id'));
   $oth = array_values(array_diff($elig, $grp));
   if ($grp && $oth) {
-    $run(array_values(array_filter($free, fn($t) => !empty($t['group_only']))), $grp, false);
-    $run(array_values(array_filter($free, fn($t) => empty($t['group_only']))), $oth, true);
+    $run(array_values(array_filter($free, fn($t) => (int)($t['group_only'] ?? 0) === 1)), $grp, false);
+    $run(array_values(array_filter($free, fn($t) => (int)($t['group_only'] ?? 0) === 2)), $elig, false); // 2 = tâche pour tout le monde
+    $run(array_values(array_filter($free, fn($t) => !in_array((int)($t['group_only'] ?? 0), [1, 2], true))), $oth, true);
   } else {
     $run($free, $elig, true);
   }
