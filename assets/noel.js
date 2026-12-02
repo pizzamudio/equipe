@@ -108,7 +108,7 @@
       '<ellipse cx="80" cy="100" rx="' + (40 + lit * 3.2) + '" ry="' + (50 + lit * 3.6) + '" fill="url(#tgl)" opacity="' + (lit / N * (full ? 1.15 : .8)).toFixed(2) + '"/>' +
       '<rect x="72" y="168" width="16" height="22" fill="#6b4226"/>' +
       '<path d="M80 92 L142 172 Q80 182 18 172 Z" fill="url(#tg)"/><path d="M80 56 L128 124 Q80 132 32 124 Z" fill="url(#tg)"/><path d="M80 26 L112 82 Q80 88 48 82 Z" fill="url(#tg)"/>' +
-      '<path d="M80 92 L142 172 Q80 182 18 172 Z M80 56 L128 124 Q80 132 32 124 Z M80 26 L112 82 Q80 88 48 82 Z" fill="url(#tn)"/><path d="M18 172 Q80 182 142 172 L130 150 Q80 160 30 150 Z M32 124 Q80 132 128 124 L118 104 Q80 112 42 104 Z" fill="url(#tsh)"/>' +
+      '<path d="M80 92 L142 172 Q80 182 18 172 Z M80 56 L128 124 Q80 132 32 124 Z M80 26 L112 82 Q80 88 48 82 Z" fill="url(#tn)" opacity=".3"/><path d="M18 172 Q80 182 142 172 L130 150 Q80 160 30 150 Z M32 124 Q80 132 128 124 L118 104 Q80 112 42 104 Z" fill="url(#tsh)"/>' +
       '<path d="M80 26 L90 44 Q80 40 70 44 Z M80 56 L96 80 Q86 76 78 82 L66 78 Z M80 92 L100 120 Q86 116 76 124 L60 118 Z" fill="#fff" opacity=".85"/>' +
       o + lights +
       '<g class="nl-star"><path d="M80 8 L84 19 L96 19 L86 26 L90 38 L80 31 L70 38 L74 26 L64 19 L76 19 Z" fill="#ffd34d" stroke="#e5a60f" stroke-width="1"/></g>' +
