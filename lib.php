@@ -188,6 +188,9 @@ function ensure_assign(): void {
 function assign_sync(int $svid, array $tasks, array $checks, array $extra = []): array {
   ensure_assign();
   $present = array_map('intval', array_column(rows("SELECT p.user_id FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$svid]), 'user_id'));
+  try { // quelqu'un connecté plus récemment dans l'autre pizzeria (même jour, même service) n'est plus compté ici : ses tâches sont redistribuées
+    $present = array_values(array_filter($present, fn($uid) => !row('SELECT p2.id FROM svc_presence p2 JOIN services v2 ON v2.id=p2.service_id JOIN services v1 ON v1.id=? AND v1.day=v2.day AND v1.svc=v2.svc AND v1.site<>v2.site JOIN svc_presence p1 ON p1.service_id=v1.id AND p1.user_id=p2.user_id WHERE p2.user_id=? AND p2.at>p1.at', [$svid, $uid])));
+  } catch (Throwable $e) {}
   $ex = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svid]) as $r) $ex[(int)$r['task_id']] = (int)$r['user_id'];
   $elig = array_values(array_unique(array_merge($present, array_map('intval', $extra))));
   if (!$elig) return $ex;
