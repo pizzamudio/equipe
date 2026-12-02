@@ -224,10 +224,16 @@ try {
     }
   }
 } catch (Throwable $e) {}
-try { // rappel urgent chaque mardi à 10h30 pour le responsable : caisses à finaliser et à remettre à Manu le midi même
-  if (date('N') === '2' && date('H:i') >= '10:30' && date('H:i') <= '13:30' && setting('caisses_sent', '') !== today()) {
-    $rm = row("SELECT id FROM users WHERE active=1 AND role='manager' ORDER BY id LIMIT 1");
-    if ($rm) { push_user((int)$rm['id'], '🚨 URGENT : les caisses', 'Récupère et finalise les caisses, puis donne-les à Manu (Emmanuel) ce midi même.', '/'); set_setting('caisses_sent', today()); }
+try { // rappel urgent chaque mardi dès 10h30 pour le responsable : caisses à finaliser et à remettre à Manu le midi même ; la tâche reste active jusqu'à sa confirmation (rappel toutes les heures le jour même)
+  $cs = json_decode((string)setting('caisses', '{}'), true) ?: []; $rm = row("SELECT id FROM users WHERE active=1 AND role='manager' ORDER BY id LIMIT 1"); $hm = date('H:i');
+  if ($rm) {
+    if (date('N') === '2' && $hm >= '10:30' && $hm <= '13:30' && ($cs['day'] ?? '') !== today()) {
+      $cs = ['day' => today(), 'pending' => 1, 'last' => time()]; set_setting('caisses', json_encode($cs));
+      push_user((int)$rm['id'], '🚨 URGENT : les caisses', 'Récupère et finalise les caisses, puis donne-les à Manu (Emmanuel) ce midi même. Ouvre l\'appli pour confirmer quand c\'est fait.', '/');
+    } elseif (!empty($cs['pending']) && ($cs['day'] ?? '') === today() && $hm <= '22:30' && time() - (int)($cs['last'] ?? 0) >= 3600) {
+      $cs['last'] = time(); set_setting('caisses', json_encode($cs));
+      push_user((int)$rm['id'], '🚨 RAPPEL : les caisses', 'Les caisses ne sont pas encore confirmées remises à Manu. Touche pour confirmer.', '/');
+    }
   }
 } catch (Throwable $e) {}
 try { resync_open(current_svc()); } catch (Throwable $e) {} // répartition remise à jour à chaque passage

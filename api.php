@@ -250,7 +250,7 @@ switch ($a) {
           'mine' => (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])['c'],
           'notices' => notices_for((int)$u['id']),
           'me_done' => (bool)row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]),
-          'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$sv['id']])]);
+          'finishers' => rows('SELECT user_name name,done_at FROM service_done WHERE service_id=? ORDER BY id', [$sv['id']]), 'caisses' => (($u['role'] ?? '') === 'manager' && !empty((json_decode((string)setting('caisses', '{}'), true) ?: [])['pending'])) ? 1 : 0]);
   }
   case 'where': { // l'appli de l'employé indique l'écran où il se trouve (pour le « voir comme » du gérant)
     need_user(); $v = preg_replace('~[^a-z]~', '', strtolower((string)($in['v'] ?? ''))); if ($v === '' || strlen($v) > 12) fail('?');
@@ -1070,6 +1070,10 @@ switch ($a) {
     readfile($zf); @unlink($zf); exit;
   }
   case 'update_run': need_admin(); jout(run_update());
+  case 'caisses_done': need_mgr(); { // le responsable confirme qu'il a remis les caisses à Manu : le rappel s'arrête
+    $cs = json_decode((string)setting('caisses', '{}'), true) ?: []; $cs['pending'] = 0; $cs['done_at'] = now(); $cs['by'] = $u['name']; set_setting('caisses', json_encode($cs));
+    if ($u['role'] !== 'admin') push_roles(['admin'], '✅ Caisses remises', explode(' ', $u['name'])[0] . ' confirme t\'avoir remis les caisses.', '/admin.html', 'latest_push');
+    jout(['ok' => true]); }
   case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
     need_mgr(); ensure_assign(); ensure_planning(); ensure_reports(); ensure_recep(); global $SITES;

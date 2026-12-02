@@ -509,7 +509,7 @@ function renderService() {
   const mineIdx = [], otherIdx = [];
   D.tasks.forEach((t, i) => { if (hideDone && t.done) return; (D.assign && t.assignee && !t.mine_task ? otherIdx : mineIdx).push(i); });
   const s = st.sites[st.site];
-  const HTMLV = `<div>${head(s.name)}
+  const HTMLV = `<div>${head(s.name)}${D.caisses ? `<div class="banner" style="border-color:#ff5a4f;margin:8px 0"><b style="color:#ff7a70">🚨 Caisses à remettre à Manu</b><p style="margin:6px 0">Récupère et finalise les caisses, puis donne-les à Manu aujourd'hui.</p><button class="btn" id="csb">✅ Je les ai bien remises à Manu</button></div>` : ''}
     <div class="eyebrow">${IC.flame}<span>${esc(s.place)}</span></div>
     <h1>${lastWordOrange('Service du ' + D.svc)}</h1>
     <div class="bar ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${firstIn ? 0 : (st.prevPct ?? pct)}%" data-w="${pct}"></i></div>
@@ -552,6 +552,7 @@ function renderService() {
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
   const c = $('#fin'); if (c) c.onclick = finishMine;
   const od = $('#oth'); if (od) od.addEventListener('toggle', () => { st.othOpen = od.open; });
+  const csb = $('#csb'); if (csb) csb.onclick = async () => { if (!confirm('Tu confirmes avoir remis les caisses à Manu ?')) return; const r = await api('caisses_done', { body: {} }); if (r && r.ok) { D.caisses = 0; renderService(); } else alert((r && r.error) || 'Erreur, réessaie.'); };
   const hb = $('#hlp'); if (hb) hb.onclick = () => {
     if (od) { od.open = true; st.othOpen = true; }
     const r = hb.getBoundingClientRect(), em = ['❤️', '💛', '🤝', '⭐', '🔥', '💪'];
