@@ -284,8 +284,11 @@ function try_close(string $site, string $svc, array $sv): bool {
   try { $pres = array_map('intval', array_column(rows('SELECT user_id FROM svc_presence WHERE service_id=?', [$sv['id']]), 'user_id')); } catch (Throwable $e) { $pres = []; }
   foreach ($tasks as $t) {
     if (in_array($t['id'], $ids)) continue;
-    // tâche réservée à certaines personnes (ex. étiquettes DLC) : elle ne bloque pas la clôture si aucune d'elles n'était là
-    if ((int)($t['none_ok'] ?? 0) === 1 && !empty($t['only_users']) && !array_intersect(array_map('intval', explode(',', $t['only_users'])), $pres)) continue;
+    // tâche réservée à certaines personnes (ex. étiquettes DLC) : elle ne bloque pas la clôture si aucune d'elles n'est encore en train de travailler (absentes, ou ont déjà validé leur part)
+    if ((int)($t['none_ok'] ?? 0) === 1 && !empty($t['only_users'])) {
+      try { $fin = array_map('intval', array_column(rows('SELECT user_id FROM service_done WHERE service_id=?', [$sv['id']]), 'user_id')); } catch (Throwable $e) { $fin = []; }
+      if (!array_diff(array_intersect(array_map('intval', explode(',', $t['only_users'])), $pres), $fin)) continue;
+    }
     return false;
   }
   if (missing_temps($site, $svc)) return false;
