@@ -1121,6 +1121,19 @@ switch ($a) {
     $ht = round($ht, 2); $ttc = $vat !== null ? round($ht * (1 + $vat / 100), 2) : null;
     if ($pq) { $pht = $pht ?? round($ht * $pq, 2); $pttc = $vat !== null ? round($pht * (1 + $vat / 100), 2) : null; } else { $pq = null; $pht = null; $pttc = null; }
     q('UPDATE inv_items SET ht=?, vat=?, ttc=?, pack_qty=?, pack_ht=?, pack_ttc=? WHERE id=?', [$ht, $vat, $ttc, $pq, $pht === null ? null : round($pht, 2), $pttc, $id]); jout(['ok' => true]); }
+  case 'price_recheck': { need_admin(); ensure_prices(); ignore_user_abort(true); @set_time_limit(120); // relit le document d'origine pour UN article
+    $it = row('SELECT * FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); if (!$it) fail('Article introuvable.');
+    $doc = row('SELECT id,photo,supplier FROM inv_docs WHERE id=?', [(int)$it['doc_id']]); $files = $doc && $doc['photo'] ? price_files_from_names((string)$doc['photo']) : [];
+    if (!$files) fail('Le document d\'origine n\'est plus disponible : corrige à la main avec « Corriger le prix ».');
+    [$t, $err] = gemini_invoice($files, (string)$it['name']); if ($t === null) fail('L\'IA n\'a pas pu relire : ' . $err);
+    $hit = null; foreach ((array)($t['lines'] ?? []) as $l) if (price_same(price_key((string)($l['name'] ?? '')), (string)$it['nkey'])) { $hit = $l; break; }
+    if (!$hit) fail('Je n\'ai pas retrouvé cet article sur le document. Corrige à la main.');
+    $old = ['ht' => $it['ht'], 'ttc' => $it['ttc']];
+    q('DELETE FROM inv_items WHERE id=?', [$it['id']]);
+    $s = price_store((int)$it['doc_id'], ['supplier' => $it['supplier'], 'date' => $it['day'], 'lines' => [$hit]], (string)$it['supplier'], true);
+    if (!$s['items']) { q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at,ht,pack_ht,pack_qty,pack_ttc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$it['doc_id'], $it['supplier'], $it['name'], $it['nkey'], $it['qty'], $it['unit'], $it['ttc'], $it['vat'], 0, $it['day'], $it['created_at'], $it['ht'], $it['pack_ht'], $it['pack_qty'], $it['pack_ttc']]); fail('Relecture sans prix exploitable : ancien prix conservé.'); }
+    $nw = row('SELECT ht,ttc,pack_qty,pack_ht FROM inv_items WHERE doc_id=? AND nkey=? ORDER BY id DESC LIMIT 1', [$it['doc_id'], $it['nkey']]);
+    jout(['ok' => true, 'old' => $old, 'new' => $nw]); }
   case 'price_del': need_admin(); ensure_prices(); q('DELETE FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)

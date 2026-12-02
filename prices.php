@@ -42,11 +42,12 @@ function price_vat($v): ?float { // taux lu sur le document : 2,1 % et 8,5 % (ar
 }
 
 // Envoie les images/PDF à Gemini et renvoie le JSON lu : [tableau|null, erreur]
-function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'=>...], ...]
+function gemini_invoice(array $files, string $focus = ''): array { // $files : [['path'=>..., 'mime'=>...], ...]
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, 'pas de clé Gemini'];
   $prompt = "Tu lis une facture ou un bon de livraison d'un fournisseur de pizzeria (La Réunion : TVA 8,5 % ou 2,1 %). "
     . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"unit\":\"kg|pce|l|colis|carton|sac|barquette|autre\",\"price_ht\":prix HT tel que facturé pour UNE unité de vente ou null,\"price_ttc\":prix TTC tel que facturé ou null,\"price_per\":\"unit\" si le prix lu est DÉJÀ le prix d'un seul article (colonne PU, prix unitaire, prix au kg ou à la pièce) ou en cas de doute, \"pack\" seulement si le prix lu est clairement celui d'un lot entier de plusieurs articles,\"pack_qty\":nombre d'articles du lot SI price_per vaut pack (ex 6, 12, 24) sinon null,\"vat_rate\":taux de TVA de la ligne en % tel qu'indiqué (8.5, 2.1, ou un autre taux s'il est écrit) ou null si non indiqué,\"line_total_ht\":total HT de la ligne ou null,\"qty\":quantité commandée ou null}]}. "
     . "Règles : donne le prix d'UNE unité de vente (pas le total de la ligne) ; si le prix concerne un pack de plusieurs articles, mets le prix du pack dans price_ht et le nombre d'articles dans pack_qty ; ne mélange pas les colonnes ; recopie les désignations telles qu'écrites ; ignore transport, remises globales, consignes et totaux. Si le document n'a aucun prix, mets has_prices à false et lines à []. N'invente jamais : null si tu n'es pas sûr (surtout la TVA).";
+  if ($focus !== '') $prompt .= " VÉRIFICATION CIBLÉE : relis avec une attention maximale la ligne de l'article « " . $focus . " » (et uniquement elle, mets-la seule dans lines). Regarde les en-têtes de colonnes : le prix lu est-il le prix d'UNE pièce (PU) ou celui d'un lot entier ? Contrôle que prix × quantité = total de la ligne. Ne devine pas.";
   $parts = [['text' => $prompt]];
   foreach (array_slice($files, 0, 5) as $f) { $b = @file_get_contents($f['path']); if ($b === false) continue; $parts[] = ['inline_data' => ['mime_type' => $f['mime'], 'data' => base64_encode($b)]]; }
   if (count($parts) < 2) return [null, 'document illisible'];
