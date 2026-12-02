@@ -19,7 +19,7 @@
   css.textContent += '.nl-gl{position:fixed;left:0;top:env(safe-area-inset-top,0);z-index:9;pointer-events:none;overflow:visible}' +
     '.nl-b{transform-box:fill-box;transform-origin:50% 0;animation:nlg 1.6s ease-in-out infinite}@keyframes nlg{0%,100%{opacity:.5}50%{opacity:1}}' +
     '.nl-ball{transform-box:view-box;animation:nlsw 3.6s ease-in-out infinite alternate}@keyframes nlsw{from{transform:rotate(-6deg)}to{transform:rotate(6deg)}}' +
-    '.nl-cd{position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0));z-index:7;pointer-events:auto;display:flex;align-items:center;font:700 11px/1 Archivo,system-ui,sans-serif;color:#ffd9b8;background:rgba(20,16,18,.72);border:1px solid rgba(255,255,255,.12);padding:6px 10px;border-radius:99px}' +
+    '.nl-cd{position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0));z-index:7;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:13px;opacity:.4;background:rgba(20,16,18,.6);border:1px solid rgba(255,255,255,.1);border-radius:50%;cursor:pointer}' +
     '.nl-modal{position:fixed;inset:0;z-index:95;background:rgba(10,8,9,.82);display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden}.nl-card{background:#1b1719;border:1px solid rgba(255,255,255,.14);border-radius:22px;padding:26px 22px;text-align:center;max-width:340px;position:relative;z-index:2}.nl-card h2{margin:6px 0 10px;color:#ffd34d}.nl-card p{margin:0 0 18px;color:#e9ddd0;line-height:1.45}' +
     '.nl-conf{position:absolute;top:-12px;width:8px;height:12px;border-radius:2px;animation:nlc linear infinite}@keyframes nlc{to{transform:translateY(110vh) rotate(720deg)}}' +
     '.nl-tree{display:flex;flex-direction:column;align-items:center;margin:2px auto 10px}.nl-tree svg{overflow:visible}' +
@@ -90,7 +90,7 @@
     if (mo === 12) return { pill: '🎄 Joyeuses fêtes' };
     return { pill: '🎄 Joyeuses fêtes' };
   }
-  var di = dayInfo(); cd.innerHTML = '<span></span><button type="button" aria-label="Enlever la déco" style="margin-left:8px;border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:99px;font:700 10px Archivo,system-ui,sans-serif;padding:4px 8px">✕ déco</button>'; cd.firstChild.textContent = di.pill; cd.lastChild.onclick = function () { try { localStorage.setItem('nl_off', '1'); } catch (e) {} location.reload(); };
+  var di = dayInfo(); cd.title = 'Enlever la déco de Noël'; cd.textContent = '🎄'; cd.onclick = function () { if (confirm('Enlever la déco de Noël sur cet appareil ?')) { try { localStorage.setItem('nl_off', '1'); } catch (e) {} location.reload(); } };
   if (di.big) {
     var key = 'nl_seen_' + new Date().toISOString().slice(0, 10), seen = false; try { seen = localStorage.getItem(key); } catch (e) {}
     if (!seen) setTimeout(function () {

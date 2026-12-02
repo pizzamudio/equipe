@@ -23,7 +23,7 @@ function checkVer(v) {
   location.reload();
 }
 document.addEventListener('click', async (e) => { const a = e.target.closest && e.target.closest('[data-as]'); if (!a) return; e.preventDefault(); const r = await api('view_as', { body: { id: +a.dataset.as } }); if (r.ok) location.href = '/'; else alert(r.error); });
-const LIVE = ['tour', 'verif', 'semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
+const LIVE = ['direct', 'tour', 'verif', 'semaine', 'rapports', 'alertes', 'signalements', 'releves', 'livraisons', 'suivi'];
 function liveRefresh() {
   if (document.hidden || !idle() || !LIVE.includes(tab) || location.hash.startsWith('#rapport-')) return;
   const y = window.scrollY; Promise.resolve(shell()).then(() => window.scrollTo(0, y));
@@ -126,10 +126,10 @@ function route() {
   else { if (h.startsWith('#verif')) { tab = 'verif'; VF = +h.slice(7) || 0; } else if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['direct', 'En direct'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['direct', 'En direct'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'tour';
   // 5 menus au lieu de ~20 onglets : rien n'est retiré, tout est regroupé
-  const GR = [['Aujourd\'hui', ['tour', 'alertes', 'verif']], ['Rapports', ['rapports', 'semaine', 'releves', 'livraisons', 'signalements']], ['Équipe', ['planning', 'fermes', 'equipe', 'suivi', 'entretiens']], ['Réglages', ['taches', 'temps', 'corvees', 'messages', 'export', 'reglages', 'notifs']], ['Assistant IA', ['assistant']]];
+  const GR = [['Aujourd\'hui', ['tour', 'direct', 'alertes', 'verif']], ['Rapports', ['rapports', 'semaine', 'releves', 'livraisons', 'signalements']], ['Équipe', ['planning', 'fermes', 'equipe', 'suivi', 'entretiens']], ['Réglages', ['taches', 'temps', 'corvees', 'messages', 'export', 'reglages', 'notifs']], ['Assistant IA', ['assistant']]];
   const byK = Object.fromEntries(T.map((t) => [t[0], t])), G = GR.map(([l, ks]) => [l, ks.filter((k) => byK[k]).map((k) => byK[k])]).filter((g) => g[1].length);
   const cur = G.find((g) => g[1].some((t) => t[0] === tab)) || G[0];
   const badge = (n) => n ? `<span class="badge">${n}</span>` : '';
@@ -145,7 +145,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  return ({ fermes, tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  return ({ direct, fermes, tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -495,6 +495,34 @@ async function tour() {
   V().querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { tab = b.dataset.go; history.replaceState(null, '', location.pathname); shell(); });
 }
 
+// ---------- panneau « En direct » : qui est connecté, qui a fait quoi ----------
+async function direct() {
+  const j = await api('live'); if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error || 'Erreur')}</p>`; return; }
+  const adm = ROLE === 'admin';
+  V().innerHTML = `<div class="banner" style="margin-bottom:12px;border-color:var(--gold)"><b style="color:var(--gold)">👥 En direct · service du ${j.svc === 'midi' ? 'midi' : 'soir'}</b><div class="mut small">Se met à jour tout seul. Touche une personne pour voir ses tâches.</div></div><div class="stack">${j.board.length ? j.board.map((b) => {
+    const nd = b.fin + b.did, nl = b.left.length, tot = nd + nl, fini = b.here && tot > 0 && nl === 0, fn1 = b.name.split(' ')[0];
+    const site = b.here ? `<span class="chip" style="font-size:11px;padding:2px 8px;background:${b.wk === 'LDB' ? '#3aa0ff;color:#06131f' : 'var(--or);color:#191517'}">${esc(b.wk)}</span>` : '';
+    if (!b.here) return `<div class="card" style="padding:10px 14px;opacity:.65">🔴 <b>${esc(fn1)}</b> <small class="mut">pas connecté${b.plan ? ' (prévu ' + esc(b.pk) + ' à ' + esc(b.plan) + ')' : ''}</small></div>`;
+    return `<details class="card" style="padding:10px 14px"><summary style="cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none"><span ${adm && b.uid ? `data-as="${b.uid}" title="Voir comme ${esc(fn1)}"` : ''}>${fini ? '✅' : '🟢'} <b>${esc(fn1)}</b>${adm ? ' 👁️' : ''}</span>${site}${b.wrong ? '<small>⚠️ prévu à ' + esc(b.pk) + '</small>' : ''}${b.off ? '<small style="color:var(--bad)">⚠️ ' + (b.sc ? 'école au planning' : 'pas prévu') + '</small>' : ''}<span style="margin-left:auto;font-weight:700;color:${fini ? 'var(--ok)' : 'inherit'}">${fini ? '✓ Fini' : tot ? nd + '/' + tot : '–'}</span></summary>
+      ${tot ? `<div class="bar" style="margin:8px 0 4px;height:6px"><i style="width:${Math.round(nd / tot * 100)}%"></i></div>` : ''}
+      <div style="margin:6px 0 2px;font-size:13px;line-height:1.55">${(b.dn || []).map((x) => `<div style="color:var(--ok)">✓ ${esc(x)}</div>`).join('')}${b.left.map((x) => `<div style="color:var(--or)">• ${esc(x)}</div>`).join('')}${tot ? '' : '<span class="mut">Rien à faire pour l\'instant</span>'}<small class="mut">Connecté depuis ${esc(b.at)} · ${esc(b.where || '')}</small></div>
+      ${b.uid ? `<button class="btn small ghost" data-ph="${b.uid}" data-kn="${esc(fn1)}" style="margin-top:8px;margin-right:6px">📷 Voir ses photos</button><button class="btn small ghost" data-kick="${b.uid}" data-kn="${esc(fn1)}" style="margin-top:8px">⏏ Déconnecter ${esc(fn1)}</button>` : ''}</details>`;
+  }).join('') : '<div class="card"><small class="mut">Personne de connecté ni de prévu pour l\'instant.</small></div>'}</div>`;
+  V().querySelectorAll('[data-ph]').forEach((k) => k.onclick = async (e) => { e.preventDefault(); k.disabled = true; await userPhotos(+k.dataset.ph, k.dataset.kn); k.disabled = false; });
+  V().querySelectorAll('[data-kick]').forEach((k) => k.onclick = async (e) => {
+    e.preventDefault(); if (!confirm('Déconnecter ' + k.dataset.kn + ' du service ?\nSes tâches restantes seront redistribuées aux autres.')) return;
+    k.disabled = true; const r = await api('presence_kick', { body: { id: +k.dataset.kick } });
+    if (!r.ok) { alert(r.error || 'Impossible de déconnecter.'); k.disabled = false; return; }
+    direct();
+  });
+}
+async function userPhotos(uid, name) {
+  const r = await api('user_photos', { q: { id: uid } });
+  const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:85;background:rgba(0,0,0,.92);overflow:auto;padding:20px';
+  const zoom = (src) => { const z = document.createElement('div'); z.style.cssText = 'position:fixed;inset:0;z-index:95;background:#000;display:flex;align-items:center;justify-content:center'; z.innerHTML = `<img src="${src}" style="max-width:100%;max-height:100%">`; z.onclick = () => z.remove(); document.body.appendChild(z); };
+  o.innerHTML = `<div style="max-width:560px;margin:0 auto"><div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">📷 Photos de ${esc(name)}</h2><button class="btn ghost small" id="vpx">Fermer</button></div>${!r.ok ? `<p class="err">${esc(r.error || 'Erreur')}</p>` : r.items.length ? r.items.map((it) => `<div class="card stack" style="margin-bottom:10px"><b>${esc(it.title)}</b><small class="mut">${esc(it.site)} · ${esc(it.at)}</small><div class="row" style="flex-wrap:wrap;gap:6px">${it.photos.map((p) => `<img data-z src="api.php?a=photo&f=${encodeURIComponent(p)}" loading="lazy" style="height:110px;border-radius:10px;cursor:zoom-in">`).join('')}</div></div>`).join('') : '<p class="mut">Aucune photo aujourd\'hui.</p>'}</div>`;
+  document.body.appendChild(o); o.querySelector('#vpx').onclick = () => o.remove(); o.querySelectorAll('[data-z]').forEach((i) => i.onclick = () => zoom(i.src));
+}
 // ---------- jours fermés exceptionnellement ----------
 async function fermes() {
   V().innerHTML = '<p class="mut">Chargement…</p>';

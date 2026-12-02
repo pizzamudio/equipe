@@ -19,6 +19,40 @@ function need_temp(): void {
   ensure_user_cols(); $r = row('SELECT temp_access FROM users WHERE id=?', [$u['id']]);
   if (empty($r['temp_access'])) fail('Les relevés de températures sont réservés à certaines personnes.', 403);
 }
+function live_board(string $svc): array { // vue en direct : qui est connecté, qui a quoi (gérant et responsables)
+  global $SITES;
+  $board = [];
+  try {
+    ensure_assign(); ensure_planning(); global $SITES;
+    $pres = []; $info = [];
+    foreach (array_keys($SITES) as $sc) {
+      $svr = service_row($sc, $svc, false); if (!$svr) continue;
+      $titles = []; foreach (tasks_for($sc, $svc) as $t) $titles[(int)$t['id']] = $t['title'];
+      $ck = []; foreach (rows('SELECT task_id,user_id FROM checks WHERE service_id=?', [$svr['id']]) as $c) $ck[(int)$c['task_id']] = (int)$c['user_id'];
+      $mine = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svr['id']]) as $r) $mine[(int)$r['user_id']][] = (int)$r['task_id'];
+      foreach (rows("SELECT p.user_id,p.at,u.name FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$svr['id']]) as $r) {
+        $uid = (int)$r['user_id'];
+        if (isset($pres[$uid]) && $pres[$uid]['at'] >= $r['at']) continue; // on garde la connexion la plus récente (là où la personne est vraiment)
+        $left = []; $fin = 0;
+        foreach ($mine[$uid] ?? [] as $tid) { if (isset($ck[$tid])) $fin++; elseif (isset($titles[$tid])) $left[] = $titles[$tid]; }
+        $did = 0; $dn = []; foreach ($ck as $tid => $cu) if ($cu === $uid) { $did++; if (isset($titles[$tid])) $dn[] = $titles[$tid]; }
+        $pres[$uid] = ['name' => $r['name'], 'at' => $r['at'], 'site' => $sc, 'left' => $left, 'fin' => $fin, 'did' => $did, 'dn' => $dn];
+      }
+    }
+    $plan = [];
+    foreach (rows("SELECT s.user_id,s.site,s.t_from,uu.name FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND uu.active=1 AND uu.role='staff'", [(string)date('N')]) as $sh)
+      if (($svc === 'midi') === ($sh['t_from'] < '16:00')) $plan[(int)$sh['user_id']] = $sh;
+    $sco = []; foreach (rows("SELECT DISTINCT user_id FROM shifts WHERE day=? AND note='École' AND user_id IS NOT NULL", [(string)date('N')]) as $r) $sco[(int)$r['user_id']] = 1;
+    foreach (array_unique(array_merge(array_keys($pres), array_keys($plan))) as $uid) {
+      $p = $pres[$uid] ?? null; $pl = $plan[$uid] ?? null;
+      $board[] = ['uid' => $uid, 'name' => $p['name'] ?? $pl['name'], 'here' => (bool)$p, 'at' => $p ? substr($p['at'], 11, 5) : null,
+                  'where' => $p ? ($SITES[$p['site']]['name'] ?? $p['site']) : null, 'wk' => $p ? strtoupper($p['site']) : null, 'pk' => $pl ? strtoupper($pl['site']) : null, 'plan' => $pl['t_from'] ?? null, 'plan_where' => $pl ? ($SITES[$pl['site']]['name'] ?? $pl['site']) : null,
+                  'wrong' => $p && $pl && $p['site'] !== $pl['site'], 'left' => $p['left'] ?? [], 'fin' => $p['fin'] ?? 0, 'did' => $p['did'] ?? 0, 'dn' => $p['dn'] ?? [], 'off' => $p && !$pl, 'sc' => isset($sco[$uid])];
+    }
+    usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
+  } catch (Throwable $e) {}
+  return $board;
+}
 function need_staff(): void {
   global $u;
   if (!$u) fail('Connexion requise', 401, ['code' => 'login']);
@@ -191,36 +225,7 @@ switch ($a) {
     $tasks = array_map(fn($t) => norm_task($t, $checks, $u, $asg), $raw);
     $board = null;
     if (in_array($u['role'], ['admin', 'manager'])) { // vue en direct pour le gérant et les responsables : qui est connecté, qui a quoi
-      $board = [];
-      try {
-        ensure_assign(); ensure_planning(); global $SITES;
-        $pres = []; $info = [];
-        foreach (array_keys($SITES) as $sc) {
-          $svr = service_row($sc, $svc, false); if (!$svr) continue;
-          $titles = []; foreach (tasks_for($sc, $svc) as $t) $titles[(int)$t['id']] = $t['title'];
-          $ck = []; foreach (rows('SELECT task_id,user_id FROM checks WHERE service_id=?', [$svr['id']]) as $c) $ck[(int)$c['task_id']] = (int)$c['user_id'];
-          $mine = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svr['id']]) as $r) $mine[(int)$r['user_id']][] = (int)$r['task_id'];
-          foreach (rows("SELECT p.user_id,p.at,u.name FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$svr['id']]) as $r) {
-            $uid = (int)$r['user_id'];
-            if (isset($pres[$uid]) && $pres[$uid]['at'] >= $r['at']) continue; // on garde la connexion la plus récente (là où la personne est vraiment)
-            $left = []; $fin = 0;
-            foreach ($mine[$uid] ?? [] as $tid) { if (isset($ck[$tid])) $fin++; elseif (isset($titles[$tid])) $left[] = $titles[$tid]; }
-            $did = 0; $dn = []; foreach ($ck as $tid => $cu) if ($cu === $uid) { $did++; if (isset($titles[$tid])) $dn[] = $titles[$tid]; }
-            $pres[$uid] = ['name' => $r['name'], 'at' => $r['at'], 'site' => $sc, 'left' => $left, 'fin' => $fin, 'did' => $did, 'dn' => $dn];
-          }
-        }
-        $plan = [];
-        foreach (rows("SELECT s.user_id,s.site,s.t_from,uu.name FROM shifts s JOIN users uu ON uu.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND uu.active=1 AND uu.role='staff'", [(string)date('N')]) as $sh)
-          if (($svc === 'midi') === ($sh['t_from'] < '16:00')) $plan[(int)$sh['user_id']] = $sh;
-        $sco = []; foreach (rows("SELECT DISTINCT user_id FROM shifts WHERE day=? AND note='École' AND user_id IS NOT NULL", [(string)date('N')]) as $r) $sco[(int)$r['user_id']] = 1;
-        foreach (array_unique(array_merge(array_keys($pres), array_keys($plan))) as $uid) {
-          $p = $pres[$uid] ?? null; $pl = $plan[$uid] ?? null;
-          $board[] = ['uid' => $uid, 'name' => $p['name'] ?? $pl['name'], 'here' => (bool)$p, 'at' => $p ? substr($p['at'], 11, 5) : null,
-                      'where' => $p ? ($SITES[$p['site']]['name'] ?? $p['site']) : null, 'wk' => $p ? strtoupper($p['site']) : null, 'pk' => $pl ? strtoupper($pl['site']) : null, 'plan' => $pl['t_from'] ?? null, 'plan_where' => $pl ? ($SITES[$pl['site']]['name'] ?? $pl['site']) : null,
-                      'wrong' => $p && $pl && $p['site'] !== $pl['site'], 'left' => $p['left'] ?? [], 'fin' => $p['fin'] ?? 0, 'did' => $p['did'] ?? 0, 'dn' => $p['dn'] ?? [], 'off' => $p && !$pl, 'sc' => isset($sco[$uid])];
-        }
-        usort($board, fn($a, $b) => [!$a['here'], $a['where'] ?? '', $a['name']] <=> [!$b['here'], $b['where'] ?? '', $b['name']]);
-      } catch (Throwable $e) {}
+      $board = live_board($svc);
     }
     jout(['ok' => true, 'chrono' => (function () use ($site, $svc, $sv) { try { return svc_chrono($site, $svc, $sv); } catch (Throwable $e) { return null; } })(), 'reviewers' => array_map(fn($r) => ['id' => (int)$r['id'], 'name' => explode(' ', $r['name'])[0]], rows("SELECT id,name FROM users WHERE active=1 AND role IN ('admin','manager') AND id<>? ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, name", [(int)$u['id']])), 'ai' => setting('gemini_key', '') !== '', 'readonly' => $u['role'] === 'manager', 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
@@ -816,6 +821,7 @@ switch ($a) {
     }
     fail('Génération impossible : ' . $err, 502, ['models' => $cands]);
   }
+  case 'live': need_mgr(); jout(['ok' => true, 'svc' => current_svc(), 'board' => live_board(current_svc())]);
   case 'review': need_mgr(); ensure_review_cols(); q('UPDATE services SET reviewed=1, reviewed_by=?, reviewed_at=? WHERE id=?', [$u['name'], now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'photo': {
     need_mgr();
