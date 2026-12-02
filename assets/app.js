@@ -448,7 +448,7 @@ function renderService() {
     <h1>${lastWordOrange('Service du ' + D.svc)}</h1>
     <div class="bar ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${firstIn ? 0 : (st.prevPct ?? pct)}%" data-w="${pct}"></i></div>
     <p class="mut" style="margin:2px 4px 12px;font-weight:700">${D.done} / ${total} tâches</p>
-    ${calm ? `<div style="display:flex;justify-content:center;margin:0 0 12px"><div class="sfl" style="--p:${pct};width:56px;height:68px"><img src="assets/flame.svg" class="dim" alt=""><img src="assets/flame.svg" class="hot" alt=""></div></div>` : ''}
+    ${window.noelTree ? window.noelTree(pct, allDone) : calm ? `<div style="display:flex;justify-content:center;margin:0 0 12px"><div class="sfl" style="--p:${pct};width:56px;height:68px"><img src="assets/flame.svg" class="dim" alt=""><img src="assets/flame.svg" class="hot" alt=""></div></div>` : ''}
     ${helpMode ? `<div class="helpc"><div class="hh">🦸</div><b>Tes tâches sont finies, bravo !</b><span>Il reste ${rem} tâche${rem > 1 ? 's' : ''} chez tes collègues.<br>Un vrai pro donne un coup de main 💛</span><button class="btn helpb" id="hlp">🤝 Je vais aider un collègue</button></div>` : ''}
     ${lightLoad && !helpMode ? `<div class="banner" style="border-color:var(--ok);margin-bottom:10px"><b style="color:var(--ok)">💪 Tu as moins de tâches que tes collègues</b><br>Tu n'as pas beaucoup à faire : pense à aider un collègue, ça fait avancer toute l'équipe.<br><button class="btn small" id="hlp" style="margin-top:10px">🤝 Voir qui je peux aider</button></div>` : ''}
     ${allDone ? `<div class="banner" style="border-color:var(--ok);text-align:center"><b style="color:var(--ok);font-size:20px">Service terminé, bravo ! 🍕</b><br>Merci à toute l'équipe.<br><button class="btn small ghost" id="sd" style="margin-top:10px">${st.showDone ? 'Masquer ce que j\'ai fait' : 'Voir ce que j\'ai fait'}</button></div>` : ''}
@@ -646,7 +646,7 @@ function celebrate() {
   o.innerHTML = `<div class="eyebrow">${IC.flame}<span>Service clôturé</span></div><h1>Tout est <em>OK !</em></h1>
     <svg width="96" height="96" viewBox="0 0 96 96" fill="none"><circle cx="48" cy="48" r="44" stroke="#2fbf68" stroke-width="6"/><path d="M28 50l14 14 28-32" stroke="#2fbf68" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="90" stroke-dashoffset="90"><animate attributeName="stroke-dashoffset" to="0" dur=".6s" fill="freeze"/></path></svg>
     <p style="font-size:18px;font-weight:700">${ph[Math.floor(Math.random() * ph.length)]}</p><button class="btn" id="end">Terminer</button>`;
-  document.body.appendChild(o);
+  document.body.appendChild(o); if (window.noelSleigh) window.noelSleigh(true);
   for (let i = 0; i < 26; i++) { const e = document.createElement('i'); e.className = 'flame'; e.style.left = Math.random() * 100 + '%'; e.style.animationDelay = Math.random() * 1.5 + 's'; e.style.background = Math.random() > .5 ? '#ff6a26' : '#f2b740'; o.appendChild(e); }
   $('#end').onclick = () => { o.remove(); viewService(true); };
 }
