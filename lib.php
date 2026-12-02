@@ -205,6 +205,7 @@ function resync_open(string $svc, ?string $exceptSite = null): void { // redistr
 function assign_sync(int $svid, array $tasks, array $checks, array $extra = []): array {
   ensure_assign();
   $present = svc_present_ids($svid);
+  $ex = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svid]) as $r) $ex[(int)$r['task_id']] = (int)$r['user_id'];
   $elig = array_values(array_unique(array_merge($present, array_map('intval', $extra))));
   if (!$elig) return $ex;
   $put = function (int $tid, int $uid) use ($svid, &$ex) {
