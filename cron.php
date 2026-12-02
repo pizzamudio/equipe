@@ -237,5 +237,6 @@ try { // rappel urgent chaque mardi dès 10h30 pour le responsable : caisses à 
   }
 } catch (Throwable $e) {}
 try { resync_open(current_svc()); } catch (Throwable $e) {} // répartition remise à jour à chaque passage
+$gp = time() - (int)strtotime((string)setting('cron_last', '2000-01-01')); if ($gp >= 60 && $gp <= 7200) set_setting('cron_gap', (string)$gp); // intervalle réel entre deux passages (pour le compte à rebours de l'admin)
 set_setting('cron_last', now());
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n, 'update' => $upd]);
