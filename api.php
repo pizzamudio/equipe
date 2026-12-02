@@ -237,7 +237,7 @@ switch ($a) {
     $tasks = array_map(fn($t) => norm_task($t, $checks, $u, $asg), $raw);
     $board = null;
     if (in_array($u['role'], ['admin', 'manager'])) { // vue en direct pour le gérant et les responsables : qui est connecté, qui a quoi
-      $board = live_board($svc);
+      $board = array_values(array_filter(live_board($svc), fn($b) => $b['here'] ? strtolower((string)$b['wk']) === strtolower($site) : strtolower((string)$b['pk']) === strtolower($site))); // chaque pizzeria ne voit que son équipe
     }
     jout(['ok' => true, 'chrono' => (function () use ($site, $svc, $sv) { try { return svc_chrono($site, $svc, $sv); } catch (Throwable $e) { return null; } })(), 'reviewers' => array_map(fn($r) => ['id' => (int)$r['id'], 'name' => explode(' ', $r['name'])[0]], rows("SELECT id,name FROM users WHERE active=1 AND role IN ('admin','manager') AND id<>? ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, name", [(int)$u['id']])), 'ai' => setting('gemini_key', '') !== '', 'readonly' => $u['role'] === 'manager', 'payback' => $payback, 'board' => $board, 'svc' => $svc, 'assign' => $u['role'] === 'staff', 'closed' => (bool)$sv['closed_at'], 'closed_by' => $sv['closed_by'], 'tasks' => $tasks, 'temps_missing' => missing_temps($site, $svc),
           'done' => count(array_filter($tasks, fn($t) => $t['done'])),
