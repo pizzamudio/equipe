@@ -702,18 +702,29 @@ async function livraisons() {
 async function prix() {
   const j = await api('prices');
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
-  const eur = (x) => (x == null ? '' : x.toFixed(2).replace('.', ',') + ' €'), dm = (d) => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
+  const eur = (x) => x.toFixed(2).replace('.', ',') + ' €', dm = (d) => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
   const q0 = (window.__pq || '').toLowerCase(), list = j.items.filter((i) => !q0 || (i.name + ' ' + i.supplier).toLowerCase().includes(q0));
-  V().innerHTML = `<h2>Prix des articles (TTC)</h2>
-    <div class="card stack"><p class="mut" style="margin:0;font-size:13px">L'IA lit les factures et les bons de livraison (photos prises à la réception) et tient ce tableau à jour. Tu es prévenu à chaque hausse. Tu peux aussi ajouter une facture toi-même.</p>
+  const tva = (v) => v == null ? '<span class="mut">non connue</span>' : String(v).replace('.', ',') + ' %';
+  const cell = (ht, ttc) => (ht == null ? '<span class="mut">HT ?</span>' : '<b>' + eur(ht) + '</b>');
+  const row2 = (i) => {
+    const pack = i.pack_qty ? `<div style="font-size:12px" class="mut">Pack ×${String(i.pack_qty).replace('.', ',')} : ${i.pack_ht != null ? eur(i.pack_ht) + ' HT' : (i.pack_ttc != null ? eur(i.pack_ttc) + ' TTC' : '')}${i.pack_ttc != null && i.pack_ht != null ? ' → <b>' + eur(i.pack_ttc) + ' TTC</b>' : ''}</div>` : '';
+    return `<tr data-pi="${i.id}"><td><b>${esc(i.name)}</b><br><small class="mut">${esc(i.supplier)} · ${dm(i.day)}${i.unit ? ' · /' + esc(i.unit) : ''}</small>${pack}</td>
+      <td style="text-align:right;white-space:nowrap">${i.pack_qty ? '<small class="mut">unité</small><br>' : ''}${cell(i.ht, i.ttc)}</td><td style="text-align:center;white-space:nowrap">${tva(i.vat)}</td>
+      <td style="text-align:right;white-space:nowrap">${i.ttc != null && i.vat != null ? '<b>' + eur(i.ttc) + '</b>' : '<span class="mut">' + (i.ttc != null ? eur(i.ttc) + ' (HT ?)' : '—') + '</span>'}</td>
+      <td style="text-align:right;white-space:nowrap">${i.pct == null ? '' : `<small style="color:var(${i.pct > 0 ? '--bad' : i.pct < 0 ? '--ok' : '--mut'})">${i.pct > 0 ? '▲ +' : i.pct < 0 ? '▼ ' : '= '}${String(i.pct).replace('.', ',')} %</small>`}</td></tr>
+      <tr class="pd" hidden data-pdr="${i.id}"><td colspan="5"><small class="mut">${i.hist.map((h) => dm(h[0]) + ' : ' + (h[1] == null ? '?' : eur(h[1]))).join(' · ')}</small>
+        <div class="row" style="flex-wrap:wrap;margin-top:6px"><select data-pm="${i.id}" style="max-width:55%"><option value="">Fusionner avec…</option>${j.items.filter((o) => o.id !== i.id).map((o) => `<option value="${o.id}">${esc(o.name)} (${esc(o.supplier)})</option>`).join('')}</select><button class="btn ghost small" data-pmb="${i.id}">Fusionner (doublon)</button><button class="btn ghost small" data-pdel="${i.id}">Supprimer (erreur de lecture)</button></div></td></tr>`;
+  };
+  V().innerHTML = `<h2>Prix des articles</h2>
+    <div class="card stack"><p class="mut" style="margin:0;font-size:13px">L'IA lit les factures et les bons de livraison (photos prises à la réception) et tient ce tableau à jour. Prix <b>HT</b>, taux de TVA (2,1 %, 8,5 % ou non connue) et <b>TTC</b> quand la TVA est connue. Pour un pack, tu vois le prix du pack et le prix à l'unité. Tu es prévenu à chaque hausse.</p>
     ${j.ai ? '' : '<div class="banner" style="border-color:var(--bad)">L\'IA n\'est pas activée : ajoute la clé Gemini dans Réglages.</div>'}
     ${j.pending || j.errors ? `<small class="mut">${j.pending ? j.pending + ' document(s) en cours de lecture. ' : ''}${j.errors ? j.errors + ' document(s) que l\'IA n\'a pas pu lire.' : ''}</small>` : ''}
     <label class="btn" style="text-align:center;cursor:pointer">➕ Ajouter une facture (photo ou PDF)<input id="pf" type="file" accept="image/*,application/pdf" multiple hidden></label>
     <input id="pq" placeholder="Chercher un article ou un fournisseur" value="${esc(window.__pq || '')}"><div id="pst" class="mut" style="font-size:13px"></div></div>
-    <div class="stack">${list.map((i) => `<div class="card stack" style="padding:10px 14px" data-pi="${i.id}"><div class="row"><div class="grow"><b>${esc(i.name)}</b><br><small class="mut">${esc(i.supplier)} · ${dm(i.day)}${i.unit ? ' · /' + esc(i.unit) : ''}${i.est ? ' · TVA estimée à 8,5 %' : ''}</small></div><div style="text-align:right"><b>${eur(i.ttc)}</b>${i.pct == null ? '' : `<br><small style="color:var(${i.pct > 0 ? '--bad' : i.pct < 0 ? '--ok' : '--mut'})">${i.pct > 0 ? '▲ +' : i.pct < 0 ? '▼ ' : '= '}${String(i.pct).replace('.', ',')} %</small>`}</div></div>
-      <div class="pd" hidden><small class="mut">${i.hist.map((h) => dm(h[0]) + ' : ' + eur(h[1])).join(' · ')}</small><div class="row"><button class="btn ghost small" data-pdel="${i.id}">Supprimer cette ligne (erreur de lecture)</button></div></div></div>`).join('') || '<div class="banner">Aucun prix pour l\'instant. Ajoute une facture, ou attends la prochaine livraison photographiée.</div>'}</div>`;
-  V().querySelectorAll('[data-pi]').forEach((c) => c.onclick = (e) => { if (e.target.closest('button')) return; const d = c.querySelector('.pd'); d.hidden = !d.hidden; });
+    ${list.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr class="mut" style="font-size:12px;text-align:left"><th>Article</th><th style="text-align:right">Prix HT</th><th>TVA</th><th style="text-align:right">Total TTC</th><th style="text-align:right">Évol.</th></tr></thead><tbody>${list.map(row2).join('')}</tbody></table></div>` : '<div class="banner">Aucun prix pour l\'instant. Ajoute une facture, ou attends la prochaine livraison photographiée.</div>'}`;
+  V().querySelectorAll('tr[data-pi]').forEach((c) => c.onclick = (e) => { if (e.target.closest('button,select')) return; const d = V().querySelector('[data-pdr="' + c.dataset.pi + '"]'); if (d) d.hidden = !d.hidden; });
   V().querySelectorAll('[data-pdel]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer cette ligne de prix ?')) { await api('price_del', { body: { id: +b.dataset.pdel } }); prix(); } });
+  V().querySelectorAll('[data-pmb]').forEach((b) => b.onclick = async () => { const sel = V().querySelector('[data-pm="' + b.dataset.pmb + '"]'); if (!sel.value) { alert('Choisis l\'article avec lequel fusionner.'); return; } if (confirm('Fusionner ces deux articles en un seul ?')) { const r = await api('price_merge', { body: { from: +b.dataset.pmb, to: +sel.value } }); if (r.ok) prix(); else alert(r.error || 'Erreur'); } });
   $('#pq').oninput = (e) => { window.__pq = e.target.value; const p = e.target.selectionStart; prix().then(() => { const x = $('#pq'); if (x) { x.focus(); x.setSelectionRange(p, p); } }); };
   $('#pf').onchange = async (e) => {
     const fs = [...e.target.files].slice(0, 5); if (!fs.length) return; const st = $('#pst'); st.textContent = '🤖 Lecture en cours… (10 à 30 secondes)';

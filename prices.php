@@ -9,21 +9,44 @@ function ensure_prices(): void {
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS inv_docs(id $ai, src VARCHAR(10), recep_id INT NULL, supplier VARCHAR(100) NULL, doc_date VARCHAR(10) NULL, photo TEXT NULL, status VARCHAR(10), tries INT DEFAULT 0, note VARCHAR(200) NULL, created_at VARCHAR(19))$tail");
   db()->exec("CREATE TABLE IF NOT EXISTS inv_items(id $ai, doc_id INT, supplier VARCHAR(100), name VARCHAR(160), nkey VARCHAR(160), qty REAL NULL, unit VARCHAR(20) NULL, ttc REAL, vat REAL NULL, est TINYINT DEFAULT 0, day VARCHAR(10), created_at VARCHAR(19))$tail");
+  foreach (['ht REAL NULL', 'pack_ht REAL NULL', 'pack_qty REAL NULL', 'pack_ttc REAL NULL'] as $c) { try { db()->exec('ALTER TABLE inv_items ADD COLUMN ' . $c); } catch (Throwable $e) {} }
 }
 
-function price_key(string $s): string { // clé de rapprochement : sans accents, sans majuscules, sans ponctuation
+function price_key(string $s): string { // clé de rapprochement : sans accents/majuscules/ponctuation, nombres et unités normalisés, mots dans l'ordre alphabétique
   $s = mb_strtolower(trim($s));
   $s = strtr($s, ['à' => 'a', 'â' => 'a', 'ä' => 'a', 'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e', 'î' => 'i', 'ï' => 'i', 'ô' => 'o', 'ö' => 'o', 'ù' => 'u', 'û' => 'u', 'ü' => 'u', 'ç' => 'c', 'œ' => 'oe']);
-  $s = preg_replace('/[^a-z0-9]+/', ' ', $s);
-  return mb_substr(trim((string)$s), 0, 150);
+  $s = preg_replace('/(\d),(\d)/', '$1.$2', $s);
+  $s = preg_replace('/(\d)\s*(kg|kilos?|g|gr|grammes?|l|litres?|cl|ml|pcs?|pieces?|x)\b/', '$1$2', $s);
+  $s = preg_replace(['/\bkilos?\b/', '/\bgrammes?\b/', '/\bgr\b/', '/\blitres?\b/', '/\bpieces?\b/', '/\bpcs?\b/'], ['kg', 'g', 'g', 'l', 'pc', 'pc'], $s);
+  $s = preg_replace('/[^a-z0-9.]+/', ' ', $s);
+  $w = array_values(array_filter(explode(' ', trim((string)$s)), fn($x) => $x !== '' && !in_array($x, ['de', 'du', 'des', 'la', 'le', 'les', 'et', 'd', 'l', 'a', 'au', 'aux', 'en', 'x'], true)));
+  sort($w);
+  return mb_substr(implode(' ', $w), 0, 150);
+}
+function price_same(string $a, string $b): bool { // deux clés désignent-elles le même article ?
+  if ($a === $b) return true; if ($a === '' || $b === '') return false;
+  similar_text($a, $b, $pc); return $pc >= 86;
+}
+function price_supplier(string $name): string { // réutilise le fournisseur déjà connu s'il s'écrit presque pareil (METRO / Metro Cash & Carry)
+  $tok = fn($x) => array_values(array_filter(explode(' ', price_key($x)), fn($w) => strlen($w) > 1 && !in_array($w, ['sas', 'sarl', 'sa', 'eurl', 'ets', 'sté', 'ste', 'reunion', 'cash', 'carry'], true)));
+  $k = $tok($name); if (!$k) return $name;
+  foreach (rows('SELECT DISTINCT supplier FROM inv_items UNION SELECT DISTINCT supplier FROM inv_docs WHERE supplier IS NOT NULL') as $r) {
+    $e = $tok((string)$r['supplier']); if (!$e) continue;
+    if (!array_diff($e, $k) || !array_diff($k, $e) || price_same(implode(' ', $e), implode(' ', $k))) return (string)$r['supplier'];
+  }
+  return $name;
+}
+function price_vat($v): ?float { // seuls 2,1 % et 8,5 % sont connus ; le reste = non connu
+  if (!is_numeric($v)) return null; $v = (float)$v;
+  if (abs($v - 2.1) < 0.35) return 2.1; if (abs($v - 8.5) < 0.35) return 8.5; return null;
 }
 
 // Envoie les images/PDF à Gemini et renvoie le JSON lu : [tableau|null, erreur]
 function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'=>...], ...]
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, 'pas de clé Gemini'];
-  $prompt = "Tu lis une facture ou un bon de livraison d'un fournisseur de pizzeria (La Réunion, TVA normale 8,5 %, réduite 2,1 %). "
-    . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"qty\":nombre ou null,\"unit\":\"kg|pce|l|colis|carton|sac|autre\",\"unit_price_ht\":prix unitaire HT ou null,\"unit_price_ttc\":prix unitaire TTC ou null,\"line_total_ht\":total HT de la ligne ou null,\"vat_rate\":taux de TVA en % ou null}]}. "
-    . "Règles : un seul prix par unité (pas le total), ne mélange pas les colonnes, recopie les désignations telles qu'écrites, ignore les lignes de transport, remises globales et totaux. Si le document n'a aucun prix, mets has_prices à false et lines à []. N'invente rien : mets null si tu n'es pas sûr.";
+  $prompt = "Tu lis une facture ou un bon de livraison d'un fournisseur de pizzeria (La Réunion : TVA 8,5 % ou 2,1 %). "
+    . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"unit\":\"kg|pce|l|colis|carton|sac|barquette|autre\",\"price_ht\":prix HT tel que facturé pour UNE unité de vente ou null,\"price_ttc\":prix TTC tel que facturé ou null,\"pack_qty\":nombre d'articles contenus dans l'unité de vente SI le prix est pour un lot/pack/colis de plusieurs articles (ex 6, 12, 24) sinon null,\"vat_rate\":taux de TVA de la ligne (8.5 ou 2.1) ou null si non indiqué,\"line_total_ht\":total HT de la ligne ou null,\"qty\":quantité commandée ou null}]}. "
+    . "Règles : donne le prix d'UNE unité de vente (pas le total de la ligne) ; si le prix concerne un pack de plusieurs articles, mets le prix du pack dans price_ht et le nombre d'articles dans pack_qty ; ne mélange pas les colonnes ; recopie les désignations telles qu'écrites ; ignore transport, remises globales, consignes et totaux. Si le document n'a aucun prix, mets has_prices à false et lines à []. N'invente jamais : null si tu n'es pas sûr (surtout la TVA).";
   $parts = [['text' => $prompt]];
   foreach (array_slice($files, 0, 5) as $f) { $b = @file_get_contents($f['path']); if ($b === false) continue; $parts[] = ['inline_data' => ['mime_type' => $f['mime'], 'data' => base64_encode($b)]]; }
   if (count($parts) < 2) return [null, 'document illisible'];
@@ -53,37 +76,45 @@ function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'
   return [null, $err ?: 'échec'];
 }
 
-// Enregistre les lignes lues, compare avec le dernier prix connu, prévient en cas de hausse. Renvoie un résumé.
+// Enregistre les lignes lues (HT, TVA, TTC, pack/unité), évite les doublons, compare avec le dernier prix connu, prévient en cas de hausse.
 function price_store(int $docId, array $t, ?string $supplierHint = null): array {
   ensure_prices();
-  $sup = trim((string)($t['supplier'] ?? '')) ?: (string)$supplierHint; $sup = mb_substr($sup !== '' ? $sup : 'Fournisseur inconnu', 0, 100);
+  $sup = trim((string)($t['supplier'] ?? '')) ?: (string)$supplierHint; $sup = mb_substr($sup !== '' ? $sup : 'Fournisseur inconnu', 0, 100); $sup = price_supplier($sup);
   $date = (isset($t['date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$t['date'])) ? $t['date'] : today();
+  $known = rows('SELECT DISTINCT nkey,name FROM inv_items WHERE supplier=?', [$sup]);
   $n = 0; $hikes = []; $seen = [];
   foreach (array_slice((array)($t['lines'] ?? []), 0, 80) as $l) {
     $name = trim((string)($l['name'] ?? '')); if ($name === '' || mb_strlen($name) > 160) continue;
-    $vat = isset($l['vat_rate']) && is_numeric($l['vat_rate']) ? (float)$l['vat_rate'] : null; if ($vat !== null && ($vat < 0 || $vat > 30)) $vat = null;
-    $ttc = isset($l['unit_price_ttc']) && is_numeric($l['unit_price_ttc']) ? (float)$l['unit_price_ttc'] : null; $est = 0;
-    if ($ttc === null) {
-      $ht = isset($l['unit_price_ht']) && is_numeric($l['unit_price_ht']) ? (float)$l['unit_price_ht'] : null;
-      $qty = isset($l['qty']) && is_numeric($l['qty']) && (float)$l['qty'] > 0 ? (float)$l['qty'] : null;
-      if ($ht === null && $qty && isset($l['line_total_ht']) && is_numeric($l['line_total_ht'])) $ht = (float)$l['line_total_ht'] / $qty;
-      if ($ht === null) continue;
-      if ($vat === null) { $vat = 8.5; $est = 1; } // taux non lu : TVA normale supposée (prix marqué « estimé »)
-      $ttc = $ht * (1 + $vat / 100);
-    }
-    $ttc = round($ttc, 2); if ($ttc <= 0 || $ttc > 20000) continue;
-    $nk = price_key($name); if ($nk === '' || isset($seen[$nk])) continue; $seen[$nk] = 1;
-    $prev = row('SELECT ttc,day FROM inv_items WHERE supplier=? AND nkey=? ORDER BY day DESC, id DESC LIMIT 1', [$sup, $nk]);
-    $unit = mb_substr(trim((string)($l['unit'] ?? '')), 0, 20) ?: null; $qtyv = isset($l['qty']) && is_numeric($l['qty']) ? (float)$l['qty'] : null;
-    q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', [$docId, $sup, mb_substr($name, 0, 160), $nk, $qtyv, $unit, $ttc, $vat, $est, $date, now()]);
+    $vat = price_vat($l['vat_rate'] ?? null);
+    $num = fn($k) => isset($l[$k]) && is_numeric($l[$k]) && (float)$l[$k] > 0 ? (float)$l[$k] : null;
+    $qty = $num('qty'); $packq = $num('pack_qty'); if ($packq !== null && ($packq < 2 || $packq > 1000)) $packq = null;
+    $sold = $num('price_ht'); $soldTtc = $num('price_ttc');
+    if ($sold === null && $qty && $num('line_total_ht')) $sold = $num('line_total_ht') / $qty;
+    if ($sold === null && $soldTtc !== null && $vat !== null) { $sold = $soldTtc / (1 + $vat / 100); }
+    $ht = null; $ttc = null; $packHt = null; $packTtc = null;
+    if ($sold !== null) { $packHt = $packq ? $sold : null; $ht = $packq ? $sold / $packq : $sold; if ($vat !== null) { $ttc = $ht * (1 + $vat / 100); $packTtc = $packq ? $sold * (1 + $vat / 100) : null; } }
+    elseif ($soldTtc !== null) { $ttc = $packq ? $soldTtc / $packq : $soldTtc; $packTtc = $packq ? $soldTtc : null; } // seulement du TTC lu, HT et TVA inconnus
+    else continue;
+    $r2 = fn($x) => $x === null ? null : round($x, 2);
+    $ht = $r2($ht); $ttc = $r2($ttc); $packHt = $r2($packHt); $packTtc = $r2($packTtc);
+    $ref = $ht ?? $ttc; if ($ref === null || $ref <= 0 || $ref > 20000) continue;
+    $nk = price_key($name); if ($nk === '') continue;
+    foreach ($known as $k0) if (price_same((string)$k0['nkey'], $nk)) { $nk = (string)$k0['nkey']; $name = (string)$k0['name']; break; } // même article déjà connu : on le met à jour, jamais de doublon
+    if (isset($seen[$nk])) continue; $seen[$nk] = 1; if (!array_filter($known, fn($k0) => $k0['nkey'] === $nk)) $known[] = ['nkey' => $nk, 'name' => $name];
+    $prev = row('SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? ORDER BY day DESC, id DESC LIMIT 1', [$sup, $nk]);
+    $unit = mb_substr(trim((string)($l['unit'] ?? '')), 0, 20) ?: null;
+    $dupe = false; foreach (rows('SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? AND day=?', [$sup, $nk, $date]) as $o) { if (($o['ht'] === null ? null : round((float)$o['ht'], 2)) === $ht && ($o['ttc'] === null ? null : round((float)$o['ttc'], 2)) === $ttc) { $dupe = true; break; } }
+    if ($dupe) continue; // même ligne déjà enregistrée (document relu) : pas de doublon
+    q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at,ht,pack_ht,pack_qty,pack_ttc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$docId, $sup, mb_substr($name, 0, 160), $nk, $qty, $unit, $ttc, $vat, 0, $date, now(), $ht, $packHt, $packq, $packTtc]);
     $n++;
-    if ($prev && $ttc > (float)$prev['ttc'] + 0.004) $hikes[] = ['name' => $name, 'from' => (float)$prev['ttc'], 'to' => $ttc, 'pct' => ($ttc / (float)$prev['ttc'] - 1) * 100];
+    if ($prev) { $a = ($ht !== null && $prev['ht'] !== null) ? [(float)$prev['ht'], $ht] : (($ttc !== null && $prev['ttc'] !== null) ? [(float)$prev['ttc'], $ttc] : null);
+      if ($a && $a[1] > $a[0] + 0.004) $hikes[] = ['name' => $name, 'from' => $a[0], 'to' => $a[1], 'pct' => ($a[1] / $a[0] - 1) * 100, 'ht' => $ht !== null && $prev['ht'] !== null]; }
   }
   q('UPDATE inv_docs SET supplier=?, doc_date=?, status=?, note=? WHERE id=?', [$sup, $date, $n ? 'ok' : 'noprice', $n ? null : 'aucun prix lu', $docId]);
   if ($hikes) {
     usort($hikes, fn($a, $b) => $b['pct'] <=> $a['pct']);
     $f = fn($x) => number_format($x, 2, ',', '') . ' €';
-    $lines = array_map(fn($h) => $h['name'] . ' ' . $f($h['from']) . ' → ' . $f($h['to']) . ' (+' . number_format($h['pct'], 1, ',', '') . ' %)', array_slice($hikes, 0, 3));
+    $lines = array_map(fn($h) => $h['name'] . ' ' . $f($h['from']) . ' → ' . $f($h['to']) . ($h['ht'] ? ' HT' : ' TTC') . ' (+' . number_format($h['pct'], 1, ',', '') . ' %)', array_slice($hikes, 0, 3));
     push_roles(['admin'], '📈 Hausse de prix · ' . $sup, implode(' · ', $lines) . (count($hikes) > 3 ? ' · +' . (count($hikes) - 3) . ' autre(s)' : ''), '/admin.html#prix', 'latest_push');
   }
   return ['items' => $n, 'hikes' => count($hikes), 'supplier' => $sup];

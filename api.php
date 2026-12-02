@@ -1075,14 +1075,19 @@ switch ($a) {
     if ($u['role'] !== 'admin') push_roles(['admin'], '✅ Caisses remises', explode(' ', $u['name'])[0] . ' confirme t\'avoir remis les caisses.', '/admin.html', 'latest_push');
     jout(['ok' => true]); }
   case 'prices': { need_admin(); ensure_prices();
-    $all = rows('SELECT supplier,name,nkey,ttc,est,unit,day,id FROM inv_items ORDER BY day, id'); $g = [];
-    foreach ($all as $r) { $k = $r['supplier'] . '|' . $r['nkey']; $g[$k]['h'][] = [$r['day'], (float)$r['ttc']]; $g[$k]['last'] = $r; }
+    $all = rows('SELECT id,supplier,name,nkey,ht,vat,ttc,pack_ht,pack_qty,pack_ttc,unit,day FROM inv_items ORDER BY day, id'); $g = [];
+    foreach ($all as $r) { $k = $r['supplier'] . '|' . $r['nkey']; $g[$k]['h'][] = [$r['day'], $r['ht'] !== null ? (float)$r['ht'] : null, $r['ttc'] !== null ? (float)$r['ttc'] : null]; $g[$k]['last'] = $r; }
     $out = [];
-    foreach ($g as $x) { $l = $x['last']; $h = $x['h']; $n = count($h); $prev = $n > 1 ? $h[$n - 2][1] : null;
-      $out[] = ['id' => (int)$l['id'], 'supplier' => $l['supplier'], 'name' => $l['name'], 'ttc' => (float)$l['ttc'], 'est' => (int)$l['est'], 'unit' => $l['unit'], 'day' => $l['day'], 'prev' => $prev, 'pct' => $prev ? round(((float)$l['ttc'] / $prev - 1) * 100, 1) : null, 'hist' => array_slice($h, -8)]; }
-    usort($out, fn($a, $b) => strcmp($a['name'], $b['name']));
+    foreach ($g as $x) { $l = $x['last']; $h = $x['h']; $n = count($h); $useHt = $l['ht'] !== null; $cur = $useHt ? $h[$n - 1][1] : $h[$n - 1][2]; $prev = $n > 1 ? $h[$n - 2][$useHt ? 1 : 2] : null;
+      $f = fn($v) => $v === null ? null : (float)$v;
+      $out[] = ['id' => (int)$l['id'], 'supplier' => $l['supplier'], 'name' => $l['name'], 'ht' => $f($l['ht']), 'vat' => $f($l['vat']), 'ttc' => $f($l['ttc']), 'pack_ht' => $f($l['pack_ht']), 'pack_qty' => $f($l['pack_qty']), 'pack_ttc' => $f($l['pack_ttc']), 'unit' => $l['unit'], 'day' => $l['day'],
+        'pct' => ($prev && $cur) ? round(($cur / $prev - 1) * 100, 1) : null, 'hist' => array_map(fn($z) => [$z[0], $z[1] ?? $z[2]], array_slice($h, -8))]; }
+    usort($out, fn($a, $b) => strcmp(price_key($a['name']), price_key($b['name'])));
     $pend = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='todo'")['c']; $err = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='error'")['c'];
     jout(['ok' => true, 'items' => $out, 'pending' => $pend, 'errors' => $err, 'ai' => setting('gemini_key', '') !== '']); }
+  case 'price_merge': { need_admin(); ensure_prices(); // fusionne un article dans un autre (doublon repéré à la main)
+    $a = row('SELECT supplier,nkey FROM inv_items WHERE id=?', [(int)($in['from'] ?? 0)]); $b = row('SELECT supplier,nkey,name FROM inv_items WHERE id=?', [(int)($in['to'] ?? 0)]);
+    if (!$a || !$b) fail('Article introuvable.'); q('UPDATE inv_items SET supplier=?, nkey=?, name=? WHERE supplier=? AND nkey=?', [$b['supplier'], $b['nkey'], $b['name'], $a['supplier'], $a['nkey']]); jout(['ok' => true]); }
   case 'price_add': { need_admin(); ensure_prices();
     if (setting('gemini_key', '') === '') fail('L\'IA n\'est pas activée (clé Gemini dans Réglages).');
     $fl = []; $names = []; $up = $_FILES['files'] ?? null;
