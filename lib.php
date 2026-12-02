@@ -221,7 +221,8 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   $in = implode(',', array_map('intval', $elig));
   $grp = array_map('intval', array_column(rows("SELECT id FROM users WHERE temp_access=1 AND id IN ($in)"), 'id'));
   $oth = array_values(array_diff($elig, $grp));
-  if ($grp && $oth) {
+  $sx = row('SELECT site,svc FROM services WHERE id=?', [$svid]); $everyone = $sx && $sx['site'] === 'ldb' && $sx['svc'] === 'midi'; // LDB midi : Sanah, Chloé et Fabiola partagent aussi le nettoyage
+  if ($grp && $oth && !$everyone) {
     $run(array_values(array_filter($free, fn($t) => (int)($t['group_only'] ?? 0) === 1)), $grp, false);
     $run(array_values(array_filter($free, fn($t) => (int)($t['group_only'] ?? 0) === 2)), $elig, false); // 2 = tâche pour tout le monde
     $run(array_values(array_filter($free, fn($t) => !in_array((int)($t['group_only'] ?? 0), [1, 2], true))), $oth, true);
