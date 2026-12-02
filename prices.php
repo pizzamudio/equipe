@@ -93,7 +93,11 @@ function price_store(int $docId, array $t, ?string $supplierHint = null, bool $q
     $num = fn($k) => isset($l[$k]) && is_numeric($l[$k]) && (float)$l[$k] > 0 ? (float)$l[$k] : null;
     $qty = $num('qty'); $packq = $num('pack_qty'); if ($packq !== null && ($packq < 2 || $packq > 1000)) $packq = null;
     $sold = $num('price_ht'); $soldTtc = $num('price_ttc');
-    if ($sold === null && $qty && $num('line_total_ht')) $sold = $num('line_total_ht') / $qty;
+    $lt = $num('line_total_ht');
+    if ($sold === null && $qty && $lt) $sold = $lt / $qty;
+    elseif ($sold !== null && $qty && $lt && abs($sold * $qty - $lt) > 0.03 * $lt) { // prix × quantité ne retombe pas sur le total de la ligne : on se fie au total (plus sûr)
+      if (abs($lt / $qty - $sold) > 0.0001) $sold = $lt / $qty; }
+    if ($vat === null && $sold !== null && $soldTtc !== null && $sold > 0) { $rt = ($soldTtc / $sold - 1) * 100; $vat = abs($rt - 8.5) < 0.6 ? 8.5 : (abs($rt - 2.1) < 0.4 ? 2.1 : null); } // TVA déduite quand HT et TTC sont lus tous les deux
     if ($sold === null && $soldTtc !== null && $vat !== null) { $sold = $soldTtc / (1 + $vat / 100); }
     $ht = null; $ttc = null; $packHt = null; $packTtc = null;
     if ($sold !== null) { $packHt = $packq ? $sold : null; $ht = $packq ? $sold / $packq : $sold; if ($vat !== null) { $ttc = $ht * (1 + $vat / 100); $packTtc = $packq ? $sold * (1 + $vat / 100) : null; } }
