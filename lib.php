@@ -191,6 +191,17 @@ function svc_present_ids(int $svid): array { // personnes réellement connectée
     return array_values(array_filter($present, fn($uid) => !row('SELECT p2.id FROM svc_presence p2 JOIN services v2 ON v2.id=p2.service_id JOIN services v1 ON v1.id=? AND v1.day=v2.day AND v1.svc=v2.svc AND v1.site<>v2.site JOIN svc_presence p1 ON p1.service_id=v1.id AND p1.user_id=p2.user_id WHERE p2.user_id=? AND p2.at>p1.at', [$svid, $uid])));
   } catch (Throwable $e) { return $present; }
 }
+function resync_open(string $svc, ?string $exceptSite = null): void { // redistribue tout de suite les tâches de chaque pizzeria dont le service est ouvert
+  global $SITES;
+  foreach (array_keys($SITES) as $sc) {
+    if ($sc === $exceptSite) continue;
+    try {
+      $svr = service_row($sc, $svc, false); if (!$svr || !empty($svr['closed_at'])) continue;
+      $chk = []; foreach (rows('SELECT * FROM checks WHERE service_id=?', [$svr['id']]) as $c) $chk[$c['task_id']] = $c;
+      assign_sync((int)$svr['id'], tasks_for($sc, $svc), $chk, []);
+    } catch (Throwable $e) {}
+  }
+}
 function assign_sync(int $svid, array $tasks, array $checks, array $extra = []): array {
   ensure_assign();
   $present = svc_present_ids($svid);

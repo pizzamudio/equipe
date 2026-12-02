@@ -224,5 +224,6 @@ try {
     }
   }
 } catch (Throwable $e) {}
+try { resync_open(current_svc()); } catch (Throwable $e) {} // répartition remise à jour à chaque passage
 set_setting('cron_last', now());
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n, 'update' => $upd]);

@@ -156,7 +156,8 @@ switch ($a) {
     $t = row("SELECT id FROM users WHERE id=? AND active=1 AND role<>'admin'", [(int)($in['id'] ?? 0)]); if (!$t) fail('Employé introuvable.');
     $_SESSION['as'] = (int)$t['id']; jout(['ok' => true]);
   }
-  case 'logout': start_session(); $_SESSION = []; session_destroy(); jout(['ok' => true]);
+  case 'logout': if ($u && $u['role'] === 'staff' && empty($u['_as'])) { try { $sv0 = current_svc(); q('DELETE FROM svc_presence WHERE user_id=? AND service_id IN (SELECT id FROM services WHERE day=? AND svc=? AND closed_at IS NULL)', [$u['id'], today(), $sv0]); resync_open($sv0); } catch (Throwable $e) {} } // déconnexion : ses tâches sont redistribuées tout de suite
+    start_session(); $_SESSION = []; session_destroy(); jout(['ok' => true]);
 
   case 'invite_info': {
     $r = row('SELECT name,email FROM users WHERE invite_token=? AND invite_token<>?', [$_GET['token'] ?? 'x', '']);
@@ -196,7 +197,8 @@ switch ($a) {
       $kicked = setting('kick_' . $sv['id'] . '_' . $u['id'], '') !== '';
       if (!$kicked && !row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]);
         // la personne est maintenant dans cette pizzeria : elle n'est plus comptée dans l'autre pour ce même service (ses tâches là-bas sont redistribuées)
-        q('DELETE FROM svc_presence WHERE user_id=? AND service_id IN (SELECT id FROM services WHERE day=? AND svc=? AND site<>?)', [$u['id'], $sv['day'], $svc, $site]); } catch (Throwable $e) {} }
+        q('DELETE FROM svc_presence WHERE user_id=? AND service_id IN (SELECT id FROM services WHERE day=? AND svc=? AND site<>?)', [$u['id'], $sv['day'], $svc, $site]);
+        resync_open($svc, $site); } catch (Throwable $e) {} }
       // les personnes prévues au planning pour ce service sont comptées d'avance (jusqu'à 30 min après le début), même si elles ne sont pas encore connectées
       $exp = [];
       try {
