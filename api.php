@@ -1084,7 +1084,8 @@ switch ($a) {
         'pct' => ($prev && $cur) ? round(($cur / $prev - 1) * 100, 1) : null, 'hist' => array_map(fn($z) => [$z[0], $z[1] ?? $z[2]], array_slice($h, -8))]; }
     usort($out, fn($a, $b) => strcmp(price_key($a['name']), price_key($b['name'])));
     $pend = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='todo'")['c']; $err = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='error'")['c'];
-    jout(['ok' => true, 'items' => $out, 'pending' => $pend, 'errors' => $err, 'ai' => setting('gemini_key', '') !== '']); }
+    ensure_recep(); $wait = (int)row("SELECT COUNT(*) c FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3))")['c'];
+    jout(['ok' => true, 'waiting' => $wait, 'items' => $out, 'pending' => $pend, 'errors' => $err, 'ai' => setting('gemini_key', '') !== '']); }
   case 'price_merge': { need_admin(); ensure_prices(); // fusionne un article dans un autre (doublon repéré à la main)
     $a = row('SELECT supplier,nkey FROM inv_items WHERE id=?', [(int)($in['from'] ?? 0)]); $b = row('SELECT supplier,nkey,name FROM inv_items WHERE id=?', [(int)($in['to'] ?? 0)]);
     if (!$a || !$b) fail('Article introuvable.'); q('UPDATE inv_items SET supplier=?, nkey=?, name=? WHERE supplier=? AND nkey=?', [$b['supplier'], $b['nkey'], $b['name'], $a['supplier'], $a['nkey']]); jout(['ok' => true]); }
@@ -1106,6 +1107,10 @@ switch ($a) {
     $docs = rows("SELECT id FROM inv_docs WHERE photo IS NOT NULL AND photo<>''"); $n = 0;
     foreach ($docs as $d) { q('DELETE FROM inv_items WHERE doc_id=?', [$d['id']]); q("UPDATE inv_docs SET status='todo', tries=0, note='reread' WHERE id=?", [$d['id']]); $n++; }
     jout(['ok' => true, 'docs' => $n]); }
+  case 'price_run': { need_admin(); ensure_prices(); ignore_user_abort(true); @set_time_limit(150); // « lire maintenant » : l'écran ouvert accélère la lecture
+    $log = prices_process_pending(3); $pend = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='todo'")['c'];
+    $left = (int)row("SELECT COUNT(*) c FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3))")['c'];
+    jout(['ok' => true, 'read' => count($log), 'left' => $pend + $left]); }
   case 'price_del': need_admin(); ensure_prices(); q('DELETE FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)

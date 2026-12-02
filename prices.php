@@ -138,11 +138,13 @@ function price_files_from_names(string $csv): array { // photos du dossier photo
 
 // Passage automatique (cron) : lit tous les bons de livraison pas encore traités, du plus ancien au plus récent (2 par passage au plus).
 // Les anciens (plus de 3 jours) sont lus sans notification, pour ne pas inonder le gérant de vieilles hausses.
-function prices_process_pending(): array {
+function prices_process_pending(int $max = 2): array {
   ensure_prices(); ensure_recep();
   if (setting('gemini_key', '') === '' || setting('prices_auto', '1') === '0') return [];
+  if (time() - (int)setting('prices_lock', '0') < 100) return []; // une lecture est déjà en cours : pas de double lecture
+  set_setting('prices_lock', (string)time());
   $recent = date('Y-m-d', time() - 3 * 86400); $log = [];
-  $todo = rows("SELECT r.id,r.supplier,r.photo,r.day FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3)) ORDER BY r.day, r.id LIMIT 2");
+  $todo = rows("SELECT r.id,r.supplier,r.photo,r.day FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3)) ORDER BY r.day, r.id LIMIT " . max(1, min(4, $max)));
   foreach ($todo as $r) {
     $d = row('SELECT id,tries,note FROM inv_docs WHERE recep_id=?', [$r['id']]);
     if (!$d) { q("INSERT INTO inv_docs(src,recep_id,supplier,photo,status,tries,created_at) VALUES('recep',?,?,?,'todo',0,?)", [$r['id'], $r['supplier'], $r['photo'], now()]); $d = ['id' => (int)db()->lastInsertId(), 'tries' => 0]; }
@@ -158,5 +160,6 @@ function prices_process_pending(): array {
     if ($t === null) { q('UPDATE inv_docs SET note=? WHERE id=?', [mb_substr($err, 0, 190), $d['id']]); if ((int)$d['tries'] + 1 >= 3) q("UPDATE inv_docs SET status='error' WHERE id=?", [$d['id']]); $log[] = 'manuel ' . $d['id'] . ' : ' . $err; continue; }
     $s = price_store((int)$d['id'], $t, (string)$d['supplier'], true); $log[] = 'manuel ' . $d['id'] . ' : ' . $s['items'] . ' prix';
   }
+  set_setting('prices_lock', '0');
   return $log;
 }
