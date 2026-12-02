@@ -45,7 +45,7 @@ function price_vat($v): ?float { // taux lu sur le document : 2,1 % et 8,5 % (ar
 function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'=>...], ...]
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, 'pas de clé Gemini'];
   $prompt = "Tu lis une facture ou un bon de livraison d'un fournisseur de pizzeria (La Réunion : TVA 8,5 % ou 2,1 %). "
-    . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"unit\":\"kg|pce|l|colis|carton|sac|barquette|autre\",\"price_ht\":prix HT tel que facturé pour UNE unité de vente ou null,\"price_ttc\":prix TTC tel que facturé ou null,\"pack_qty\":nombre d'articles contenus dans l'unité de vente SI le prix est pour un lot/pack/colis de plusieurs articles (ex 6, 12, 24) sinon null,\"vat_rate\":taux de TVA de la ligne en % tel qu'indiqué (8.5, 2.1, ou un autre taux s'il est écrit) ou null si non indiqué,\"line_total_ht\":total HT de la ligne ou null,\"qty\":quantité commandée ou null}]}. "
+    . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"unit\":\"kg|pce|l|colis|carton|sac|barquette|autre\",\"price_ht\":prix HT tel que facturé pour UNE unité de vente ou null,\"price_ttc\":prix TTC tel que facturé ou null,\"price_per\":\"unit\" si le prix lu est DÉJÀ le prix d'un seul article (colonne PU, prix unitaire, prix au kg ou à la pièce) ou en cas de doute, \"pack\" seulement si le prix lu est clairement celui d'un lot entier de plusieurs articles,\"pack_qty\":nombre d'articles du lot SI price_per vaut pack (ex 6, 12, 24) sinon null,\"vat_rate\":taux de TVA de la ligne en % tel qu'indiqué (8.5, 2.1, ou un autre taux s'il est écrit) ou null si non indiqué,\"line_total_ht\":total HT de la ligne ou null,\"qty\":quantité commandée ou null}]}. "
     . "Règles : donne le prix d'UNE unité de vente (pas le total de la ligne) ; si le prix concerne un pack de plusieurs articles, mets le prix du pack dans price_ht et le nombre d'articles dans pack_qty ; ne mélange pas les colonnes ; recopie les désignations telles qu'écrites ; ignore transport, remises globales, consignes et totaux. Si le document n'a aucun prix, mets has_prices à false et lines à []. N'invente jamais : null si tu n'es pas sûr (surtout la TVA).";
   $parts = [['text' => $prompt]];
   foreach (array_slice($files, 0, 5) as $f) { $b = @file_get_contents($f['path']); if ($b === false) continue; $parts[] = ['inline_data' => ['mime_type' => $f['mime'], 'data' => base64_encode($b)]]; }
@@ -92,6 +92,7 @@ function price_store(int $docId, array $t, ?string $supplierHint = null, bool $q
     $vat = price_vat($l['vat_rate'] ?? null);
     $num = fn($k) => isset($l[$k]) && is_numeric($l[$k]) && (float)$l[$k] > 0 ? (float)$l[$k] : null;
     $qty = $num('qty'); $packq = $num('pack_qty'); if ($packq !== null && ($packq < 2 || $packq > 1000)) $packq = null;
+    if (($l['price_per'] ?? 'unit') !== 'pack') $packq = null; // prix déjà unitaire (ou doute) : on ne divise JAMAIS
     $sold = $num('price_ht'); $soldTtc = $num('price_ttc');
     $lt = $num('line_total_ht');
     if ($sold === null && $qty && $lt) $sold = $lt / $qty;
@@ -143,11 +144,11 @@ function prices_process_pending(): array {
   $recent = date('Y-m-d', time() - 3 * 86400); $log = [];
   $todo = rows("SELECT r.id,r.supplier,r.photo,r.day FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3)) ORDER BY r.day, r.id LIMIT 2");
   foreach ($todo as $r) {
-    $d = row('SELECT id,tries FROM inv_docs WHERE recep_id=?', [$r['id']]);
+    $d = row('SELECT id,tries,note FROM inv_docs WHERE recep_id=?', [$r['id']]);
     if (!$d) { q("INSERT INTO inv_docs(src,recep_id,supplier,photo,status,tries,created_at) VALUES('recep',?,?,?,'todo',0,?)", [$r['id'], $r['supplier'], $r['photo'], now()]); $d = ['id' => (int)db()->lastInsertId(), 'tries' => 0]; }
     [$t, $err] = gemini_invoice(price_files_from_names((string)$r['photo']));
     if ($t === null) { q('UPDATE inv_docs SET tries=tries+1, note=? WHERE id=?', [mb_substr($err, 0, 190), $d['id']]); if ((int)$d['tries'] + 1 >= 3) q("UPDATE inv_docs SET status='error' WHERE id=?", [$d['id']]); $log[] = 'recep ' . $r['id'] . ' : ' . $err; continue; }
-    $s = price_store((int)$d['id'], $t, (string)$r['supplier'], (string)$r['day'] < $recent); $log[] = 'recep ' . $r['id'] . ' : ' . $s['items'] . ' prix';
+    $s = price_store((int)$d['id'], $t, (string)$r['supplier'], (string)$r['day'] < $recent || (($d['note'] ?? '') === 'reread')); $log[] = 'recep ' . $r['id'] . ' : ' . $s['items'] . ' prix';
   }
   // documents ajoutés à la main dont la lecture a été coupée (page quittée) : on les relit
   $man = rows("SELECT id,supplier,photo,tries FROM inv_docs WHERE src='manual' AND status='todo' AND tries<3 AND photo IS NOT NULL AND photo<>'' AND created_at<? ORDER BY id LIMIT 1", [date('Y-m-d H:i:s', time() - 120)]);

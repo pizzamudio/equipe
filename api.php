@@ -1102,6 +1102,10 @@ switch ($a) {
     [$t, $err] = gemini_invoice($fl);
     if ($t === null) { q("UPDATE inv_docs SET status='error', note=? WHERE id=?", [mb_substr($err, 0, 190), $did]); fail('L\'IA n\'a pas pu lire ce document : ' . $err); }
     jout(['ok' => true] + price_store($did, $t, trim((string)($_POST['supplier'] ?? '')))); }
+  case 'price_reread': { need_admin(); ensure_prices(); // efface les prix lus et remet les documents à relire (sans notification)
+    $docs = rows("SELECT id FROM inv_docs WHERE photo IS NOT NULL AND photo<>''"); $n = 0;
+    foreach ($docs as $d) { q('DELETE FROM inv_items WHERE doc_id=?', [$d['id']]); q("UPDATE inv_docs SET status='todo', tries=0, note='reread' WHERE id=?", [$d['id']]); $n++; }
+    jout(['ok' => true, 'docs' => $n]); }
   case 'price_del': need_admin(); ensure_prices(); q('DELETE FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
