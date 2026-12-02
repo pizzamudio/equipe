@@ -315,6 +315,9 @@ switch ($a) {
       jout(['ok' => true]);
     }
     ensure_check_photos(); ensure_ai_cols(); $ainote = mb_substr(trim((string)($in['ai_note'] ?? '')), 0, 210) ?: null; $askrv = (int)($in['ask_review'] ?? 0); if ($askrv) { $rr = row("SELECT id FROM users WHERE id=? AND active=1 AND role IN ('admin','manager')", [$askrv]); if (!$rr) { $rr = row("SELECT id FROM users WHERE active=1 AND role='admin' ORDER BY id"); } $askrv = $rr ? (int)$rr['id'] : 0; }
+    if (!$askrv && $ainote && preg_match('/IA( \(|\s*:)/u', $ainote)) { // l'IA a signalé de la saleté ou une photo douteuse : le responsable est prévenu automatiquement, même si l'employé a continué
+      $rr = row("SELECT id FROM users WHERE active=1 AND role='manager' ORDER BY id LIMIT 1") ?: row("SELECT id FROM users WHERE active=1 AND role='admin' ORDER BY id LIMIT 1"); if ($rr) $askrv = (int)$rr['id'];
+    }
     $files = [];
     if (!empty($_FILES['photos']['tmp_name']) && is_array($_FILES['photos']['tmp_name'])) {
       foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) $files[] = ['tmp_name' => $tmp, 'error' => $_FILES['photos']['error'][$i], 'size' => $_FILES['photos']['size'][$i]];
