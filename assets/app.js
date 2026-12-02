@@ -58,13 +58,15 @@ async function api0(a, o = {}) {
         if (!res.json) throw new Error('json');
         return res.json;
       }
-      const r = await fetch(url, init);
+      const r = await fetch(url, init); offBanner(false);
       if (r.status === 413) return { ok: false, error: 'Photos trop lourdes, réessaie.' };
       return await r.json();
     } catch (e) { last = e; if (k < 2 && up) await new Promise((res) => setTimeout(res, 1500 * (k + 1))); }
   }
-  return { ok: false, net: true, error: 'Pas de connexion. Réessaie.' };
+  offBanner(true); return { ok: false, net: true, error: 'Pas de connexion. Réessaie.' };
 }
+function offBanner(on) { let b = document.getElementById('offb'); if (!on) { if (b) b.remove(); return; } if (b) return; b = document.createElement('div'); b.id = 'offb'; b.textContent = '📡 Pas de réseau : tes actions ne sont pas enregistrées. Ça repart dès que le réseau revient.'; document.body.appendChild(b); }
+addEventListener('online', () => offBanner(false)); addEventListener('offline', () => offBanner(true));
 // réduit les photos (1280 px, JPEG) avant l'envoi : 3 photos de téléphone brutes peuvent dépasser la limite du serveur et ne rien enregistrer
 // redresse l'éclairage : on divise par le fond (flou) pour blanchir le papier et garder l'encre
 async function enhanceCanvas(o, f) {
@@ -982,7 +984,9 @@ async function viewSuivi(month) {
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${box(me.days, 'jours d\'activité')}${box(me.tasks, 'tâches faites')}${box(me.finished, 'parts validées')}${box(me.temps, 'relevés °C')}${box(me.deliveries, 'livraisons')}${box(me.oil, 'huile / friteuse')}</div>
     ${nxt ? `<div class="banner" style="margin-top:12px">📅 <b>Prochain entretien :</b> ${esc(new Date(nxt + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</div>` : ''}
     <h2 style="margin-top:18px">Mes entretiens</h2><div class="stack">${j.interviews.map((x) => `<div class="card stack" style="padding:12px 14px"><div class="row"><b class="grow" style="color:${(IVL[x.kind] || IVL.autre)[1]}">${(IVL[x.kind] || IVL.autre)[0]}</b><small class="mut">${esc(new Date(x.day + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}</small></div><div style="white-space:pre-wrap">${esc(x.note)}</div></div>`).join('') || '<div class="banner">Pas encore de note d\'entretien. Elles apparaîtront ici après ton point avec ton responsable.</div>'}</div>
+    <div class="card row" style="margin-top:18px;padding:12px 14px"><div class="grow"><b>Affichage simple</b><br><small class="mut">Cache les décorations, la mascotte et les fêtes. Seulement sur ce téléphone.</small></div><button class="btn small ${localStorage.getItem('simple') === '1' ? '' : 'ghost'}" id="smp">${localStorage.getItem('simple') === '1' ? 'Activé' : 'Activer'}</button></div>
     <div style="height:20px"></div>${nv}</div>`;
+  $('#smp').onclick = () => { try { localStorage.setItem('simple', localStorage.getItem('simple') === '1' ? '0' : '1'); } catch (e) {} location.reload(); };
   if (st.access) bindNav(); else $('#bk').onclick = init;
   $('#fp').onclick = () => viewSuivi(sh(-1)); $('#fn').onclick = () => viewSuivi(sh(1));
 }

@@ -3,6 +3,7 @@
   var d = new Date(), m = d.getMonth() + 1, j = d.getDate();
   var on = m === 12 || (m === 1 && j <= 6);
   if (/[?&]noel=1/.test(location.search)) on = true; if (/[?&]noel=0/.test(location.search)) on = false;
+  try { if (localStorage.getItem('simple') === '1') return; } catch (e) {} // affichage simple : aucune déco
   var off = false; try { off = localStorage.getItem('nl_off') === '1'; } catch (e) {}
   if (on && off) { // décoration coupée sur cet appareil : seul un petit bouton permet de la remettre
     var bt = document.createElement('button'); bt.textContent = '🎄 Remettre la déco'; bt.style.cssText = 'position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0));z-index:7;font:700 11px/1 Archivo,system-ui,sans-serif;color:#ffd9b8;background:rgba(20,16,18,.72);border:1px solid rgba(255,255,255,.12);padding:7px 11px;border-radius:99px';

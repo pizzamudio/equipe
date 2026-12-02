@@ -34,6 +34,7 @@
       '<g class="fx-hat"><path d="M26 30 Q22 16 34 16 Q36 6 48 9 Q58 2 66 10 Q80 8 78 20 Q84 30 74 32 L26 32 Z" fill="#fff" stroke="#e1d8cb" stroke-width="1.5"/><rect x="28" y="28" width="46" height="9" rx="3" fill="#f6f1ea" stroke="#e1d8cb" stroke-width="1.2"/></g></svg>';
   }
   window.funMascot = function (o) {
+    try { if (localStorage.getItem('simple') === '1') return ''; } catch (e) {}
     var pct = o.pct, rem = o.rem, done = o.allDone, closed = o.closed, cur = o.nDone || 0, m;
     if (closed) m = pick(MSG.closed, cur); else if (done) m = pick(MSG.done, cur); else if (pct <= 0) m = pick(MSG.start, 0); else if (rem > 0 && rem <= 2) m = 'Plus que ' + rem + ' tâche' + (rem > 1 ? 's' : '') + ' ! 💪'; else if (pct < 34) m = pick(MSG.low, cur); else if (pct < 67) m = pick(MSG.mid, cur); else m = pick(MSG.high, cur);
     var hop = last.pct !== null && pct > last.pct ? ' fx-hop' : ''; last.pct = pct;

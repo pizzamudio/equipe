@@ -23,3 +23,13 @@ self.addEventListener('notificationclick', (e) => {
     await self.clients.openWindow(url);
   })());
 });
+
+// Hors réseau : l'appli s'ouvre quand même (réseau d'abord, copie gardée seulement en secours ; jamais pour les données)
+self.addEventListener('fetch', (e) => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== 'GET' || u.origin !== location.origin || u.pathname.endsWith('api.php')) return;
+  e.respondWith((async () => {
+    try { const n = await fetch(r); if (n && n.ok) { const c = await caches.open('eq-shell'); c.put(r, n.clone()); } return n; }
+    catch (err) { const c = await caches.match(r, { ignoreSearch: false }) || await caches.match(r, { ignoreSearch: true }); if (c) return c; throw err; }
+  })());
+});

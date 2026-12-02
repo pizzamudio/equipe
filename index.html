@@ -9,11 +9,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icon-192.png?v=2">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Équipe Mudio">
+<meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="icon" href="assets/icon-192.png?v=2">
-<link rel="stylesheet" href="assets/style.css?v=20">
+<link rel="stylesheet" href="assets/style.css?v=21">
 </head>
 <body>
 <div id="app"><div id="spl" class="spl" style="--p:0">
@@ -26,9 +29,9 @@ function set(v){p=v;s.style.setProperty('--p',v.toFixed(1));pc.textContent=Math.
 (function tick(){if(end||!document.getElementById('spl'))return;set(92*(1-Math.exp(-(Date.now()-t0)/1600)));requestAnimationFrame(tick)})();
 window.splashEnd=function(){if(!document.getElementById('spl'))return Promise.resolve();end=true;set(100);return new Promise(function(r){setTimeout(r,450)})}})();</script>
 <noscript><p style="padding:20px">JavaScript est nécessaire.</p></noscript>
-<script src="assets/app.js?v=125"></script>
-<script src="assets/fun.js?v=1"></script>
-<script src="assets/extra.js?v=1"></script>
-<script src="assets/noel.js?v=8"></script>
+<script src="assets/app.js?v=126"></script>
+<script src="assets/fun.js?v=2"></script>
+<script src="assets/extra.js?v=2"></script>
+<script src="assets/noel.js?v=9"></script>
 </body>
 </html>

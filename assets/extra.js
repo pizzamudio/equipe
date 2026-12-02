@@ -6,8 +6,9 @@
   function lss(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
   // ---------- 2. Confettis géants + mascotte qui danse ----------
+  var SIMPLE = lsg('simple') === '1';
   window.funBigParty = function (over) {
-    if (RM) return;
+    if (RM || SIMPLE) return;
     try {
       if (window.funMascot && over) {
         var d = document.createElement('div'); d.className = 'ex-dance';
@@ -87,7 +88,7 @@
   else TH = themeFor(now);
   var dayKey = 'ex_fete_off_' + now.toISOString().slice(0, 10);
   function fete() {
-    if (!TH || adminPage || lsg(dayKey) === '1' && !tq) return;
+    if (!TH || SIMPLE || adminPage || lsg(dayKey) === '1' && !tq) return;
     var css = document.createElement('style'); css.id = 'ex-fete-css';
     css.textContent = '.ex-fb{position:fixed;top:calc(8px + env(safe-area-inset-top,0));left:50%;transform:translateX(-50%);z-index:8;padding:6px 14px;border-radius:99px;background:rgba(20,16,18,.82);border:1px solid ' + TH.c + ';color:#fff;font-weight:800;font-size:13px;white-space:nowrap;box-shadow:0 0 18px ' + TH.c + '66;animation:exfb 3s ease-in-out infinite;cursor:pointer}' +
       '@keyframes exfb{0%,100%{box-shadow:0 0 10px ' + TH.c + '44}50%{box-shadow:0 0 22px ' + TH.c + '99}}' +
