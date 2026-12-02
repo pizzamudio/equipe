@@ -224,6 +224,12 @@ try {
     }
   }
 } catch (Throwable $e) {}
+try { // rappel urgent chaque mardi à 10h30 pour le responsable : caisses à finaliser et à remettre à Manu le midi même
+  if (date('N') === '2' && date('H:i') >= '10:30' && date('H:i') <= '13:30' && setting('caisses_sent', '') !== today()) {
+    $rm = row("SELECT id FROM users WHERE active=1 AND role='manager' ORDER BY id LIMIT 1");
+    if ($rm) { push_user((int)$rm['id'], '🚨 URGENT : les caisses', 'Récupère et finalise les caisses, puis donne-les à Manu (Emmanuel) ce midi même.', '/'); set_setting('caisses_sent', today()); }
+  }
+} catch (Throwable $e) {}
 try { resync_open(current_svc()); } catch (Throwable $e) {} // répartition remise à jour à chaque passage
 set_setting('cron_last', now());
 echo json_encode(['ok' => true, 'alerts' => $out, 'photos_purged' => $n, 'update' => $upd]);

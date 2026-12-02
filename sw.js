@@ -11,6 +11,7 @@ self.addEventListener('push', (e) => {
     } catch (_) {}
     await self.registration.showNotification(d.title, {
       body: d.body, icon: '/assets/icon-192.png', badge: '/assets/icon-192.png', tag: 'eq-' + d.at, data: { url: d.url || '/' },
+      requireInteraction: /^🚨/.test(d.title || ''), vibrate: /^🚨/.test(d.title || '') ? [300, 150, 300, 150, 600] : undefined, // alerte urgente : reste affichée jusqu'à ce qu'on la touche
     });
   })());
 });
