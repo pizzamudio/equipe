@@ -495,44 +495,47 @@ async function tour() {
   V().querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { tab = b.dataset.go; history.replaceState(null, '', location.pathname); shell(); });
 }
 
-// ---------- panneau « En direct » : qui est connecté, qui a fait quoi ----------
+// ---------- panneau « En direct » : un seul beau tableau, chaque ligne se déplie ----------
 async function direct() {
   const j = await api('live'); if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error || 'Erreur')}</p>`; return; }
   const adm = ROLE === 'admin';
   if (window.__dsc) { clearInterval(window.__dsc); window.__dsc = null; }
-  let mode = 'tab'; try { mode = localStorage.getItem('dir_mode') || 'tab'; } catch (e) {}
   const old = document.querySelector('#dtab'), keep = old ? old.scrollTop : 0;
-  const rows = j.board.map((b) => {
+  const openIds = new Set([...document.querySelectorAll('#dtab tr.dt-open')].map((r) => r.dataset.k));
+  const cell = 'padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.07)';
+  const rows = j.board.map((b, i) => {
     const nd = b.fin + b.did, nl = b.left.length, tot = nd + nl, fn1 = b.name.split(' ')[0], pc = tot ? Math.round(nd / tot * 100) : 0;
-    const st = !b.here ? '<span style="color:var(--bad)">🔴 absent</span>' : tot && !nl ? '<span style="color:var(--ok)">✅ Fini</span>' : '<span style="color:var(--or)">🟢 en cours</span>';
-    return `<tr style="${b.here ? '' : 'opacity:.6'}"><td><b>${esc(fn1)}</b></td><td>${b.here ? esc(b.wk) : '–'}</td><td style="min-width:90px"><div class="bar" style="height:6px"><i style="width:${pc}%"></i></div><small>${b.here ? nd + '/' + tot : '–'}</small></td><td>${st}</td><td><small>${b.here ? esc(b.left[0] || '') + (nl > 1 ? ' +' + (nl - 1) : '') : (b.plan ? 'prévu ' + esc(b.plan) : '')}</small></td></tr>`;
+    const fini = b.here && tot > 0 && nl === 0, k = 'r' + i, op = openIds.has(k);
+    const st = !b.here ? '<span style="color:var(--bad)">🔴 Absent</span>' : fini ? '<span style="color:var(--ok);font-weight:700">✅ Fini</span>' : '<span style="color:var(--or)">🟢 En cours</span>';
+    const site = b.here ? `<span class="chip" style="font-size:11px;padding:2px 8px;background:${b.wk === 'LDB' ? '#3aa0ff;color:#06131f' : 'var(--or);color:#191517'}">${esc(b.wk)}</span>` : '<span class="mut">–</span>';
+    const flag = (b.wrong ? `<div style="font-size:11px">⚠️ prévu à ${esc(b.pk)}</div>` : '') + (b.off ? `<div style="font-size:11px;color:var(--bad)">⚠️ ${b.sc ? 'école au planning' : 'pas prévu'}</div>` : '');
+    const reste = b.here ? (nl ? `<span style="font-size:13px">${esc(b.left[0])}</span>${nl > 1 ? ` <span class="chip" style="font-size:11px;padding:1px 7px">+${nl - 1}</span>` : ''}` : tot ? '<span class="mut">Tout est fait 🎉</span>' : '<span class="mut">Rien à faire</span>') : `<span class="mut" style="font-size:12px">${b.plan ? 'prévu ' + esc(b.pk) + ' à ' + esc(b.plan) : ''}</span>`;
+    const main = `<tr class="dt-row ${op ? 'dt-open' : ''}" data-k="${k}" style="cursor:${b.here ? 'pointer' : 'default'};${b.here ? '' : 'opacity:.55'}"><td style="${cell}"><b>${esc(fn1)}</b>${flag}</td><td style="${cell}">${site}</td><td style="${cell};min-width:96px"><div class="bar" style="height:7px"><i style="width:${pc}%"></i></div><small class="mut">${b.here ? nd + '/' + tot : '–'}</small></td><td style="${cell}">${st}</td><td style="${cell}">${reste}</td><td style="${cell};width:18px" class="mut">${b.here ? '<span class="dt-ar">▾</span>' : ''}</td></tr>`;
+    if (!b.here) return main;
+    const det = `<tr class="dt-det" data-k="${k}" style="${op ? '' : 'display:none'}"><td colspan="6" style="padding:6px 14px 14px;background:rgba(255,255,255,.03);border-bottom:1px solid rgba(255,255,255,.07)"><div style="font-size:13px;line-height:1.6">${(b.dn || []).map((x) => `<div style="color:var(--ok)">✓ ${esc(x)}</div>`).join('')}${b.left.map((x) => `<div style="color:var(--or)">• ${esc(x)}</div>`).join('')}${tot ? '' : '<span class="mut">Rien à faire pour l\'instant</span>'}<small class="mut">Connecté depuis ${esc(b.at)} · ${esc(b.where || '')}</small></div><div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${adm && b.uid ? `<button class="btn small ghost" data-as="${b.uid}">👁️ Voir comme ${esc(fn1)}</button>` : ''}${b.uid ? `<button class="btn small ghost" data-ph="${b.uid}" data-kn="${esc(fn1)}">📷 Photos</button><button class="btn small ghost" data-kick="${b.uid}" data-kn="${esc(fn1)}">⏏ Déconnecter</button>` : ''}</div></td></tr>`;
+    return main + det;
   }).join('');
-  const board = `<div style="display:flex;gap:6px;margin-bottom:8px"><button class="btn small ${mode === 'tab' ? '' : 'ghost'}" data-dm="tab">📋 Tableau défilant</button><button class="btn small ${mode === 'card' ? '' : 'ghost'}" data-dm="card">🗂 Cartes</button></div>${mode === 'tab' ? `<div id="dtab" style="max-height:60vh;overflow-y:auto;border:1px solid var(--gold);border-radius:12px"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead style="position:sticky;top:0;background:#191517;color:var(--gold)"><tr><th align="left">Nom</th><th align="left">Site</th><th align="left">Avancée</th><th align="left">État</th><th align="left">Reste</th></tr></thead><tbody>${rows || '<tr><td colspan="5">Personne pour l\'instant.</td></tr>'}</tbody></table></div>` : ''}`;
-  V().innerHTML = board + `<div class="banner" style="margin-bottom:12px;border-color:var(--gold)"><b style="color:var(--gold)">👥 En direct · service du ${j.svc === 'midi' ? 'midi' : 'soir'}</b><div class="mut small">Se met à jour tout seul. Touche une personne pour voir ses tâches.</div></div><div class="stack">${j.board.length ? j.board.map((b) => {
-    const nd = b.fin + b.did, nl = b.left.length, tot = nd + nl, fini = b.here && tot > 0 && nl === 0, fn1 = b.name.split(' ')[0];
-    const site = b.here ? `<span class="chip" style="font-size:11px;padding:2px 8px;background:${b.wk === 'LDB' ? '#3aa0ff;color:#06131f' : 'var(--or);color:#191517'}">${esc(b.wk)}</span>` : '';
-    if (!b.here) return `<div class="card" style="padding:10px 14px;opacity:.65">🔴 <b>${esc(fn1)}</b> <small class="mut">pas connecté${b.plan ? ' (prévu ' + esc(b.pk) + ' à ' + esc(b.plan) + ')' : ''}</small></div>`;
-    return `<details class="card" style="padding:10px 14px"><summary style="cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none"><span ${adm && b.uid ? `data-as="${b.uid}" title="Voir comme ${esc(fn1)}"` : ''}>${fini ? '✅' : '🟢'} <b>${esc(fn1)}</b>${adm ? ' 👁️' : ''}</span>${site}${b.wrong ? '<small>⚠️ prévu à ' + esc(b.pk) + '</small>' : ''}${b.off ? '<small style="color:var(--bad)">⚠️ ' + (b.sc ? 'école au planning' : 'pas prévu') + '</small>' : ''}<span style="margin-left:auto;font-weight:700;color:${fini ? 'var(--ok)' : 'inherit'}">${fini ? '✓ Fini' : tot ? nd + '/' + tot : '–'}</span></summary>
-      ${tot ? `<div class="bar" style="margin:8px 0 4px;height:6px"><i style="width:${Math.round(nd / tot * 100)}%"></i></div>` : ''}
-      <div style="margin:6px 0 2px;font-size:13px;line-height:1.55">${(b.dn || []).map((x) => `<div style="color:var(--ok)">✓ ${esc(x)}</div>`).join('')}${b.left.map((x) => `<div style="color:var(--or)">• ${esc(x)}</div>`).join('')}${tot ? '' : '<span class="mut">Rien à faire pour l\'instant</span>'}<small class="mut">Connecté depuis ${esc(b.at)} · ${esc(b.where || '')}</small></div>
-      ${b.uid ? `<button class="btn small ghost" data-ph="${b.uid}" data-kn="${esc(fn1)}" style="margin-top:8px;margin-right:6px">📷 Voir ses photos</button><button class="btn small ghost" data-kick="${b.uid}" data-kn="${esc(fn1)}" style="margin-top:8px">⏏ Déconnecter ${esc(fn1)}</button>` : ''}</details>`;
-  }).join('') : '<div class="card"><small class="mut">Personne de connecté ni de prévu pour l\'instant.</small></div>'}</div>`;
-  V().querySelectorAll('[data-dm]').forEach((k) => k.onclick = () => { try { localStorage.setItem('dir_mode', k.dataset.dm); } catch (e) {} direct(); });
+  V().innerHTML = `<div class="banner" style="margin-bottom:12px;border-color:var(--gold)"><b style="color:var(--gold)">👥 En direct · service du ${j.svc === 'midi' ? 'midi' : 'soir'}</b><div class="mut small">Mis à jour tout seul. Touche une ligne pour voir le détail, les photos, déconnecter.</div></div>
+  <div id="dtab" style="max-height:68vh;overflow-y:auto;border:1px solid var(--gold);border-radius:14px;background:rgba(255,255,255,.02)"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead style="position:sticky;top:0;z-index:2;background:#191517"><tr style="color:var(--gold);text-transform:uppercase;font-size:11px;letter-spacing:.06em">${['Nom', 'Site', 'Avancée', 'État', 'Reste à faire', ''].map((h) => `<th align="left" style="padding:10px 12px;border-bottom:2px solid var(--gold)">${h}</th>`).join('')}</tr></thead><tbody>${rows || '<tr><td colspan="6" style="padding:14px" class="mut">Personne de connecté ni de prévu pour l\'instant.</td></tr>'}</tbody></table></div>`;
   const dt = V().querySelector('#dtab');
-  if (dt) {
-    dt.scrollTop = keep; let dir = 1, pause = 0;
-    const hold = () => { pause = Date.now() + 8000; };
-    ['pointerdown', 'wheel', 'touchstart'].forEach((ev) => dt.addEventListener(ev, hold, { passive: true }));
-    window.__dsc = setInterval(() => {
-      if (!document.body.contains(dt)) { clearInterval(window.__dsc); return; }
-      if (Date.now() < pause || dt.scrollHeight <= dt.clientHeight + 2) return;
-      dt.scrollTop += dir;
-      if (dt.scrollTop + dt.clientHeight >= dt.scrollHeight - 1) { dir = -1; pause = Date.now() + 2500; } else if (dt.scrollTop <= 0) { dir = 1; pause = Date.now() + 2500; }
-    }, 40);
-  }
-  V().querySelectorAll('[data-ph]').forEach((k) => k.onclick = async (e) => { e.preventDefault(); k.disabled = true; await userPhotos(+k.dataset.ph, k.dataset.kn); k.disabled = false; });
-  V().querySelectorAll('[data-kick]').forEach((k) => k.onclick = async (e) => {
-    e.preventDefault(); if (!confirm('Déconnecter ' + k.dataset.kn + ' du service ?\nSes tâches restantes seront redistribuées aux autres.')) return;
+  dt.scrollTop = keep;
+  dt.querySelectorAll('tr.dt-row').forEach((r) => r.onclick = () => {
+    const d = dt.querySelector(`tr.dt-det[data-k="${r.dataset.k}"]`); if (!d) return;
+    const o = d.style.display === 'none'; d.style.display = o ? '' : 'none'; r.classList.toggle('dt-open', o); r.querySelector('.dt-ar').textContent = o ? '▴' : '▾';
+  });
+  dt.querySelectorAll('tr.dt-open .dt-ar').forEach((a) => a.textContent = '▴');
+  let dir = 1, pause = 0;
+  const hold = () => { pause = Date.now() + 10000; };
+  ['pointerdown', 'wheel', 'touchstart'].forEach((ev) => dt.addEventListener(ev, hold, { passive: true }));
+  window.__dsc = setInterval(() => {
+    if (!document.body.contains(dt)) { clearInterval(window.__dsc); return; }
+    if (Date.now() < pause || dt.querySelector('tr.dt-open') || dt.scrollHeight <= dt.clientHeight + 2) return;
+    dt.scrollTop += dir;
+    if (dt.scrollTop + dt.clientHeight >= dt.scrollHeight - 1) { dir = -1; pause = Date.now() + 2500; } else if (dt.scrollTop <= 0) { dir = 1; pause = Date.now() + 2500; }
+  }, 40);
+  dt.querySelectorAll('[data-ph]').forEach((k) => k.onclick = async (e) => { e.stopPropagation(); k.disabled = true; await userPhotos(+k.dataset.ph, k.dataset.kn); k.disabled = false; });
+  dt.querySelectorAll('[data-kick]').forEach((k) => k.onclick = async (e) => {
+    e.stopPropagation(); if (!confirm('Déconnecter ' + k.dataset.kn + ' du service ?\nSes tâches restantes seront redistribuées aux autres.')) return;
     k.disabled = true; const r = await api('presence_kick', { body: { id: +k.dataset.kick } });
     if (!r.ok) { alert(r.error || 'Impossible de déconnecter.'); k.disabled = false; return; }
     direct();
