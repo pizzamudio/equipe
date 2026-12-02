@@ -221,6 +221,7 @@ switch ($a) {
       }
     }
     if ($u['role'] !== 'staff' || !empty($u['_as'])) { try { ensure_assign(); foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) $asg[(int)$r['task_id']] = (int)$r['user_id']; } catch (Throwable $e) {} } // gérant/responsables : voient à qui est chaque tâche
+    if ($asg && !$sv['closed_at']) { $pids = svc_present_ids((int)$sv['id']); foreach ($asg as $tid => $uid) if (!isset($checks[$tid]) && !in_array($uid, $pids, true)) unset($asg[$tid]); } // une tâche attribuée à quelqu'un qui n'est plus là redevient une tâche pour tous
     $payback = null;
     if ($u['role'] === 'staff' && !$sv['closed_at'] && $asg) {
       try {
