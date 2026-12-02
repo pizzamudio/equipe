@@ -192,9 +192,11 @@ async function reportDetail(id) {
     ${(j.finishers || []).length ? `<div class="banner" style="margin-top:14px"><b>Ont validé leur part :</b> ${j.finishers.map((f) => esc(f.name) + ' (' + hm(f.done_at) + ')').join(' · ')}</div>` : ''}
     ${j.temps.length ? `<h2>Températures du jour</h2><div class="stack">${j.temps.map((t) => `<div class="card row" style="padding:12px 14px"><b class="grow">${esc(t.equip_name)}</b><span class="tag ${t.ok == 1 ? 'g' : 'o'}">${t.val}°C</span><span style="font-size:13px;text-align:right;line-height:1.25"><b>${esc(t.user_name)}</b><br><span class="mut">${hm(t.created_at)}</span></span></div>${t.ok == 1 ? '' : `<div class="banner">Action : ${esc(t.action)}</div>`}`).join('')}</div>` : ''}
     ${s.reviewed == 1 && s.reviewed_by ? `<div class="banner" style="margin-top:20px">Vérifié par <b>${esc(s.reviewed_by)}</b>${s.reviewed_at ? ' à ' + hm(s.reviewed_at) : ''}</div>` : ''}
-    ${s.closed_at && s.reviewed != 1 ? '<button class="btn full ok" id="rv" style="margin-top:20px">Marquer comme vérifié</button>' : ''}`;
+    ${s.closed_at && s.reviewed != 1 ? '<button class="btn full ok" id="rv" style="margin-top:20px">Marquer comme vérifié</button>' : ''}
+    ${!s.closed_at ? '<button class="btn full ok" id="fc" style="margin-top:20px">✅ Clôturer et valider ce service</button><p class="mut" style="font-size:13px;margin:6px 2px 0">Le service n\'est pas clôturé (une tâche ou un relevé manque). Ce bouton le clôture et le marque comme vérifié.</p>' : ''}`;
   $('#back').onclick = () => { history.replaceState(null, '', location.pathname); shell(); };
   bindThumbs(V());
+  const fc = $('#fc'); if (fc) fc.onclick = async () => { if (!confirm('Clôturer et valider ce service maintenant, même s\'il manque des tâches ?')) return; fc.disabled = true; const r = await api('service_force_close', { body: { id, review: 1 } }); if (!r.ok) { alert(r.error || 'Impossible.'); fc.disabled = false; return; } await refreshPending(); history.replaceState(null, '', location.pathname); shell(); };
   const rv = $('#rv'); if (rv) rv.onclick = async () => { await api('review', { body: { id } }); await refreshPending(); history.replaceState(null, '', location.pathname); shell(); };
 }
 

@@ -281,7 +281,13 @@ function try_close(string $site, string $svc, array $sv): bool {
   $tasks = tasks_for($site, $svc);
   $done = rows('SELECT user_name,task_id FROM checks WHERE service_id=?', [$sv['id']]);
   $ids = array_column($done, 'task_id');
-  foreach ($tasks as $t) if (!in_array($t['id'], $ids)) return false;
+  try { $pres = array_map('intval', array_column(rows('SELECT user_id FROM svc_presence WHERE service_id=?', [$sv['id']]), 'user_id')); } catch (Throwable $e) { $pres = []; }
+  foreach ($tasks as $t) {
+    if (in_array($t['id'], $ids)) continue;
+    // tâche réservée à certaines personnes (ex. étiquettes DLC) : elle ne bloque pas la clôture si aucune d'elles n'était là
+    if ((int)($t['none_ok'] ?? 0) === 1 && !empty($t['only_users']) && !array_intersect(array_map('intval', explode(',', $t['only_users'])), $pres)) continue;
+    return false;
+  }
   if (missing_temps($site, $svc)) return false;
   $names = array_values(array_unique(array_column($done, 'user_name')));
   q('UPDATE services SET closed_at=?, closed_by=? WHERE id=? AND closed_at IS NULL', [now(), implode(', ', $names), $sv['id']]);
