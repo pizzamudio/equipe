@@ -4,7 +4,8 @@ require __DIR__ . '/lib.php';
 if (PHP_SAPI !== 'cli' && !hash_equals(CRON_KEY, $_GET['key'] ?? '')) { http_response_code(403); exit('Accès refusé.'); }
 global $SITES;
 $out = [];
-$dow = (string)date('w'); $h = hours()[$dow] ?? [];
+$closedToday = (bool)closure_on(today()); $dN = $closedToday ? '0' : (string)date('N'); // jour de fermeture exceptionnelle : aucune alerte
+$dow = (string)date('w'); $h = $closedToday ? [] : (hours()[$dow] ?? []);
 // Services non clôturés après l'heure limite (seulement les jours/plages d'ouverture)
 foreach (['midi' => 'deadline_midi', 'soir' => 'deadline_soir'] as $svc => $k) {
   $deadline = setting($k, $svc === 'midi' ? '14:45' : '23:15');
@@ -54,7 +55,7 @@ foreach ($h as $w) {
 // Début de service selon le planning : notification perso « choisis ta pizzeria »
 try {
   ensure_planning(); ensure_assign();
-  $tn = (string)date('N');
+  $tn = $dN;
   foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,\'\')<>\'École\'', [$tn]) as $sh) {
     if (!(int)$sh['ua']) continue;
     $t0 = strtotime(today() . ' ' . $sh['t_from'] . ':00');
@@ -73,7 +74,7 @@ try {
 try {
   ensure_planning(); ensure_assign();
   $miss = [];
-  foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,\'\')<>\'École\' AND u.role=\'staff\'', [(string)date('N')]) as $sh) {
+  foreach (rows('SELECT s.*,u.active ua FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,\'\')<>\'École\' AND u.role=\'staff\'', [$dN]) as $sh) {
     if (!(int)$sh['ua']) continue;
     $t2 = strtotime(today() . ' ' . $sh['t_from'] . ':00') + 7200;
     if (time() < $t2 || time() > $t2 + 45 * 60) continue;
@@ -106,7 +107,7 @@ q('DELETE FROM attempts WHERE at_ts<?', [time() - 3600]);
 // Alerte d'inactivité : une personne était au planning et, son créneau terminé, n'a toujours rien fait dans l'appli
 try {
   ensure_planning(); ensure_oil(); ensure_recep(); ensure_finish();
-  $tn = (string)date('N');
+  $tn = $dN;
   foreach (rows('SELECT s.* FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,\'\')<>\'École\' AND u.role=\'staff\'', [$tn]) as $sh) { // employés seulement : plus d'alerte pour Jérôme (responsable)
     $t0 = strtotime(today() . ' ' . $sh['t_from'] . ':00'); $t1 = strtotime(today() . ' ' . $sh['t_to'] . ':00');
     $tmin = max($t1, strtotime(today() . ' 21:45:00')); // alerte d'inactivité : jamais avant 21h45

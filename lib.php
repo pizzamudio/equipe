@@ -96,9 +96,20 @@ function hours_text(): string {
   }
   return implode(' · ', $out);
 }
+// ---------- jours de fermeture exceptionnelle (ajoutés par l'admin ou le responsable) ----------
+function ensure_closures(): void {
+  static $d = false; if ($d) return; $d = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS closures(id $ai, day VARCHAR(10), reason VARCHAR(200) NULL, created_by VARCHAR(100), created_at VARCHAR(19), UNIQUE(day))$tail");
+}
+function closure_on(string $day): ?array { try { ensure_closures(); return row('SELECT * FROM closures WHERE day=?', [$day]) ?: null; } catch (Throwable $e) { return null; } }
+function closure_text(): string { $c = closure_on(today()); return $c ? 'Fermé exceptionnellement aujourd\'hui' . (trim((string)$c['reason']) !== '' ? ' (' . trim($c['reason']) . ')' : '') . '.' : ''; }
 // Retourne [accès ok ?, fenêtre courante ou null]
 function in_window(?int $at = null): ?array {
   $at = $at ?? time();
+  if (closure_on(date('Y-m-d', $at))) return null; // jour de fermeture exceptionnelle
   foreach (hours()[(string)date('w', $at)] ?? [] as $w) {
     if ($at >= hm_ts($w[0], $at) && $at <= hm_ts($w[1], $at)) return $w;
   }
@@ -111,7 +122,7 @@ function access_ok(?array $u): bool {
   if (in_window()) return true;
   // tolérance : déjà connecté pendant une plage, on laisse grace() minutes après la fin
   $login = $_SESSION['login_ts'] ?? 0;
-  if ($login) {
+  if ($login && !closure_on(today())) {
     foreach (hours()[(string)date('w')] ?? [] as $w) {
       $s = hm_ts($w[0]); $e = hm_ts($w[1]);
       if ($login >= $s && $login <= $e && time() <= $e + grace() * 60) return true;

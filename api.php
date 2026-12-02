@@ -22,7 +22,7 @@ function need_temp(): void {
 function need_staff(): void {
   global $u;
   if (!$u) fail('Connexion requise', 401, ['code' => 'login']);
-  if (!access_ok($u)) fail("L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => hours_text()]);
+  if (!access_ok($u)) fail(closure_text() ?: "L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => closure_text() ?: hours_text()]);
 }
 function notices_for(int $uid): array {
   $out = [];
@@ -55,7 +55,7 @@ switch ($a) {
     jout(['ok' => true, 'as' => $u && !empty($u['_as']) ? $u['name'] : null, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
           'school' => $u ? (function () use ($u) { try { ensure_planning(); return (bool)row("SELECT id FROM shifts WHERE day=? AND user_id=? AND note='École' AND (t_to>? OR NOT EXISTS (SELECT 1 FROM shifts w WHERE w.day=shifts.day AND w.user_id=shifts.user_id AND COALESCE(w.note,'')<>'École'))", [(string)date('N'), $u['id'], date('H:i')]); } catch (Throwable $e) { return false; } })() : false,
           'planned' => $u ? (function () use ($u) { try { ensure_planning(); $sv = current_svc(); foreach (rows('SELECT site,t_from FROM shifts WHERE day=? AND user_id=? AND COALESCE(note,\'\')<>\'École\'', [(string)date('N'), $u['id']]) as $r) if (($sv === 'midi') === ($r['t_from'] < '16:00')) return $r['site']; } catch (Throwable $e) {} return null; })() : null,
-          'access' => access_ok($u), 'hours' => hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
+          'access' => access_ok($u), 'hours' => closure_text() ?: hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
   }
   case 'demo_data': { // contenu réel des tâches pour le mode essai : mêmes tâches qu'au vrai service + tous les grands nettoyages du service
     need_user(); ensure_chores(); $svc = current_svc(); $out = [];
@@ -763,6 +763,18 @@ switch ($a) {
     q('UPDATE services SET closed_at=?, closed_by=?, alerted=1 WHERE id=? AND closed_at IS NULL', [now(), 'Clôturé par ' . $u['name'], $id]);
     jout(['ok' => true]);
   }
+  case 'closure_list': need_mgr(); ensure_closures(); jout(['ok' => true, 'today' => today(), 'items' => rows('SELECT * FROM closures WHERE day>=? ORDER BY day', [date('Y-m-d', time() - 30 * 86400)])]);
+  case 'closure_add': {
+    need_mgr(); ensure_closures(); $d = (string)($in['day'] ?? ''); $d2 = (string)($in['to'] ?? $d); $why = trim((string)($in['reason'] ?? ''));
+    if (!preg_match('~^\d{4}-\d{2}-\d{2}$~', $d) || !preg_match('~^\d{4}-\d{2}-\d{2}$~', $d2) || $d2 < $d) fail('Date invalide.');
+    $t = strtotime($d); $n = 0;
+    for ($i = 0; $i < 31 && date('Y-m-d', $t) <= $d2; $i++, $t = strtotime('+1 day', $t)) {
+      $k = date('Y-m-d', $t); if (row('SELECT id FROM closures WHERE day=?', [$k])) continue;
+      q('INSERT INTO closures(day,reason,created_by,created_at) VALUES(?,?,?,?)', [$k, mb_substr($why, 0, 200), $u['name'], now()]); $n++;
+    }
+    jout(['ok' => true, 'added' => $n]);
+  }
+  case 'closure_del': need_mgr(); ensure_closures(); q('DELETE FROM closures WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'review': need_mgr(); ensure_review_cols(); q('UPDATE services SET reviewed=1, reviewed_by=?, reviewed_at=? WHERE id=?', [$u['name'], now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'photo': {
     need_mgr();
@@ -980,7 +992,7 @@ switch ($a) {
   case 'update_run': need_admin(); jout(run_update());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
     need_mgr(); ensure_assign(); ensure_planning(); ensure_reports(); ensure_recep(); global $SITES;
-    $now = time(); $h = hours()[(string)date('w')] ?? []; $open = false; $start = null;
+    $now = time(); $h = closure_on(today()) ? [] : (hours()[(string)date('w')] ?? []); $open = false; $start = null;
     foreach ($h as $w) { if ($now >= hm_ts($w[0]) - 1800 && $now <= hm_ts($w[1]) + 1800) { $open = true; $start = hm_ts($w[0]); } }
     $svc = current_svc(); $out = [];
     foreach ($SITES as $code => $si) {

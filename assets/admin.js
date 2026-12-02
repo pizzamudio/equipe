@@ -126,7 +126,7 @@ function route() {
   else { if (h.startsWith('#verif')) { tab = 'verif'; VF = +h.slice(7) || 0; } else if (h === '#alertes' && ROLE === 'admin') tab = 'alertes'; else if (h === '#signalements') tab = 'signalements'; shell(); }
 }
 function renderTabs() {
-  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
+  const T = ROLE === 'manager' ? [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['notifs', 'Notifications']] : [['tour', 'Tour de contrôle'], ['assistant', 'Assistant IA'], ['verif', 'Photos à vérifier', pend.verif], ['rapports', 'Rapports', pend.reports], ['alertes', 'Alertes', pend.alerts], ['taches', 'Tâches'], ['temps', 'Températures'], ['semaine', 'Semaine'], ['planning', 'Planning'], ['fermes', 'Jours fermés'], ['releves', 'Relevés'], ['livraisons', 'Livraisons'], ['signalements', 'Signalements'], ['messages', 'Messages'], ['corvees', 'Grand nettoyage'], ['suivi', 'Suivi'], ['export', 'Export PDF'], ['entretiens', 'Entretiens'], ['equipe', 'Employés'], ['reglages', 'Réglages']];
   if (!T.some((t) => t[0] === tab)) tab = 'tour';
   $('#tabs').innerHTML = T.map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
@@ -137,7 +137,7 @@ function shell(custom) {
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
-  return ({ tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
+  return ({ fermes, tour, assistant, verif, semaine, rapports, alertes, taches, temps, planning, releves, livraisons, signalements, messages, corvees, suivi, export: exportPdf, entretiens, equipe, reglages, notifs })[tab]();
 }
 const V = () => $('#v');
 
@@ -487,6 +487,22 @@ async function tour() {
   V().querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { tab = b.dataset.go; history.replaceState(null, '', location.pathname); shell(); });
 }
 
+// ---------- jours fermés exceptionnellement ----------
+async function fermes() {
+  V().innerHTML = '<p class="mut">Chargement…</p>';
+  const r = await api('closure_list'); if (!r.ok) { V().innerHTML = '<div class="banner bad">' + esc(r.error || 'Erreur') + '</div>'; return; }
+  const fd = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const fut = r.items.filter((x) => x.day >= r.today), past = r.items.filter((x) => x.day < r.today).reverse();
+  const row = (x) => `<div class="card row" style="padding:10px 14px;justify-content:space-between;gap:10px"><div><b>${esc(fd(x.day))}</b>${x.day === r.today ? ' <span class="pill">aujourd\'hui</span>' : ''}<div class="mut small">${esc(x.reason || 'Sans motif')} · ajouté par ${esc(x.created_by)}</div></div><button class="btn ghost small" data-del="${x.id}">Retirer</button></div>`;
+  V().innerHTML = `<div class="banner" style="margin-bottom:12px">🔒 Les jours ajoutés ici sont <b>fermés pour les deux pizzerias</b> : les employés n'ont pas accès à l'appli et aucune alerte n'est envoyée ce jour-là. Toi et Jérôme gardez l'accès.</div>
+    <form id="cf" class="card stack" style="padding:14px;gap:8px"><b>Ajouter une fermeture</b>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><label class="grow">Du<input type="date" id="cd" min="${r.today}" required></label><label class="grow">Au (facultatif)<input type="date" id="ct" min="${r.today}"></label></div>
+      <input id="cr" placeholder="Motif (ex. Jour férié, travaux, congés…)" maxlength="150"><button class="btn">Ajouter</button><div id="ce" class="bad small"></div></form>
+    <h3 style="margin:16px 0 8px">À venir</h3><div class="stack">${fut.map(row).join('') || '<p class="mut">Aucun jour de fermeture prévu.</p>'}</div>
+    ${past.length ? '<h3 style="margin:16px 0 8px">Passés (30 derniers jours)</h3><div class="stack">' + past.map(row).join('') + '</div>' : ''}`;
+  $('#cf').onsubmit = async (e) => { e.preventDefault(); const d = $('#cd').value, t = $('#ct').value || d; const x = await api('closure_add', { body: { day: d, to: t, reason: $('#cr').value.trim() } }); if (!x.ok) { $('#ce').textContent = x.error || 'Erreur'; return; } fermes(); };
+  V().querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (!confirm('Retirer cette fermeture ? Les employés pourront de nouveau se connecter ce jour-là.')) return; await api('closure_del', { body: { id: +b.dataset.del } }); fermes(); });
+}
 // ---------- assistant IA ----------
 let AST = [];
 function assistant() {
