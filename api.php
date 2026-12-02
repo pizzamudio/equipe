@@ -1111,6 +1111,16 @@ switch ($a) {
     $log = prices_process_pending(3); $pend = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='todo'")['c'];
     $left = (int)row("SELECT COUNT(*) c FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3))")['c'];
     jout(['ok' => true, 'read' => count($log), 'left' => $pend + $left]); }
+  case 'price_edit': { need_admin(); ensure_prices(); // correction à la main du dernier prix d'un article
+    $id = (int)($in['id'] ?? 0); $r0 = row('SELECT id FROM inv_items WHERE id=?', [$id]); if (!$r0) fail('Article introuvable.');
+    $n = fn($k) => isset($in[$k]) && $in[$k] !== '' && $in[$k] !== null ? (float)str_replace(',', '.', (string)$in[$k]) : null;
+    $ht = $n('ht'); $vat = $n('vat'); $pq = $n('pack_qty'); $pht = $n('pack_ht');
+    if ($ht === null && $pht !== null && $pq && $pq > 0) $ht = $pht / $pq;
+    if ($ht === null || $ht <= 0 || $ht > 20000) fail('Indique le prix unitaire HT.');
+    if ($pq !== null && ($pq < 2 || $pq > 1000)) $pq = null;
+    $ht = round($ht, 2); $ttc = $vat !== null ? round($ht * (1 + $vat / 100), 2) : null;
+    if ($pq) { $pht = $pht ?? round($ht * $pq, 2); $pttc = $vat !== null ? round($pht * (1 + $vat / 100), 2) : null; } else { $pq = null; $pht = null; $pttc = null; }
+    q('UPDATE inv_items SET ht=?, vat=?, ttc=?, pack_qty=?, pack_ht=?, pack_ttc=? WHERE id=?', [$ht, $vat, $ttc, $pq, $pht === null ? null : round($pht, 2), $pttc, $id]); jout(['ok' => true]); }
   case 'price_del': need_admin(); ensure_prices(); q('DELETE FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
