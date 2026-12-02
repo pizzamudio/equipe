@@ -60,7 +60,7 @@ function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'
     foreach ($urls as $url) {
       for ($try = 0; $try < 2; $try++) {
       $ch = curl_init($url);
-      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 100, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
+      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
       $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
       if ($try === 0 && in_array($code, [0, 429, 500, 502, 503, 504], true)) { sleep(4); continue; } // surcharge passagère : on réessaie une fois
       break; }

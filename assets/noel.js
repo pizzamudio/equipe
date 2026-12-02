@@ -168,11 +168,11 @@
 
   // neige
   var cv = document.createElement('canvas'); cv.className = 'nl-snow'; document.body.appendChild(cv);
-  var cx = cv.getContext('2d'), W = 0, H = 0, F = [], dpr = Math.min(2, window.devicePixelRatio || 1);
+  var cx = cv.getContext('2d'), W = 0, H = 0, F = [], dpr = 1;
   function size() { W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0); }
   size(); addEventListener('resize', size);
   var spr = document.createElement('canvas'); spr.width = spr.height = 64; (function () { var g = spr.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); })();
-  var N = Math.min(110, Math.round(W / 6));
+  var N = Math.min(70, Math.round(W / 8));
   for (var i = 0; i < N; i++) { var L = i % 10 < 6 ? 0 : (i % 10 < 9 ? 1 : 2); F.push({ L: L, x: Math.random() * W, y: Math.random() * H, r: L === 0 ? 1.2 + Math.random() * 1.2 : L === 1 ? 2.4 + Math.random() * 2 : 7 + Math.random() * 7, s: L === 0 ? 0.35 + Math.random() * 0.4 : L === 1 ? 0.9 + Math.random() * 0.8 : 1.7 + Math.random() * 1.2, p: Math.random() * 6.28, a: L === 0 ? 0.55 : L === 1 ? 0.85 : 0.35 }); }
   var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, T0 = Date.now();
   // feu réaliste (particules additives) dans la cheminée
@@ -188,7 +188,9 @@
       var g = fx.createRadialGradient(q.x, q.y, 0, q.x, q.y, rr); g.addColorStop(0, 'rgba(' + R + ',' + Math.max(40, G) + ',' + Math.max(0, B) + ',' + al + ')'); g.addColorStop(1, 'rgba(255,60,0,0)'); fx.fillStyle = g; fx.beginPath(); fx.arc(q.x, q.y, rr, 0, 6.283); fx.fill();
     }
   }
-  function loop() {
+  var fr = 0, lastT = 0, scr = false; addEventListener('scroll', function () { scr = true; }, { passive: true, capture: true });
+  function loop(ts) {
+    if (ts - lastT < 30) { requestAnimationFrame(loop); return; } lastT = ts; fr++; // ~30 images/s suffisent pour la neige (l'appli reste fluide)
     if (!document.hidden) {
       cx.clearRect(0, 0, W, H);
       if (!calm) {
@@ -201,7 +203,7 @@
         cx.globalAlpha = 1;
         if (fp.style.display !== 'none') fire();
       }
-      sync();
+      if (scr || fr % 8 === 0) { scr = false; sync(); } // le bonnet suit le logo : mis à jour au défilement et quelques fois par seconde, pas à chaque image
     }
     requestAnimationFrame(loop);
   }
