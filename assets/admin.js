@@ -130,18 +130,25 @@ function renderTabs() {
   if (!T.some((t) => t[0] === tab)) tab = 'tour';
   // 5 menus au lieu de ~20 onglets : rien n'est retiré, tout est regroupé
   const GR = [['Aujourd\'hui', ['tour', 'direct', 'alertes', 'verif']], ['Rapports', ['rapports', 'semaine', 'releves', 'livraisons', 'signalements']], ['Équipe', ['planning', 'fermes', 'equipe', 'suivi', 'entretiens']], ['Réglages', ['taches', 'temps', 'corvees', 'messages', 'export', 'reglages', 'notifs']], ['Assistant IA', ['assistant']]];
-  const byK = Object.fromEntries(T.map((t) => [t[0], t])), G = GR.map(([l, ks]) => [l, ks.filter((k) => byK[k]).map((k) => byK[k])]).filter((g) => g[1].length);
-  const cur = G.find((g) => g[1].some((t) => t[0] === tab)) || G[0];
+  const byK = Object.fromEntries(T.map((t) => [t[0], t]));
+  // onglets qui se ressemblent regroupés en un seul, avec un petit sélecteur en haut (rien n'est retiré)
+  const MG = [['Problèmes', ['alertes', 'signalements']], ['Tâches', ['taches', 'corvees']], ['Températures', ['temps', 'releves']], ['Réglages', ['reglages', 'notifs']]];
+  const MA = MG.map(([l, ms]) => [l, ms.filter((k) => byK[k])]).filter((m) => m[1].length > 1), lead = {};
+  MA.forEach(([l, ms]) => { ms.forEach((k) => lead[k] = ms[0]); byK[ms[0]] = [ms[0], l, ms.reduce((n, k) => n + (+T.find((t) => t[0] === k)[2] || 0), 0)]; });
+  const G = GR.map(([l, ks]) => [l, ks.filter((k) => byK[k] && (!lead[k] || lead[k] === k)).map((k) => byK[k])]).filter((g) => g[1].length);
+  const tk = lead[tab] || tab, cur = G.find((g) => g[1].some((t) => t[0] === tk)) || G[0];
+  const SUB = { alertes: 'Alertes', signalements: 'Signalements', taches: 'Tâches du jour', corvees: 'Corvées', temps: 'Appareils', releves: 'Relevés', reglages: 'Réglages', notifs: 'Notifications' }, ms0 = (MA.find((m) => m[1].includes(tab)) || [])[1];
+  if ($('#sw')) { $('#sw').innerHTML = ms0 ? `<div class="seg" style="margin:10px 0 4px">${ms0.map((k) => `<button data-sw="${k}" class="${tab === k ? 'on' : ''}">${SUB[k]}</button>`).join('')}</div>` : ''; $('#sw').querySelectorAll('[data-sw]').forEach((b) => b.onclick = () => { tab = b.dataset.sw; history.replaceState(null, '', location.pathname); shell(); }); }
   const badge = (n) => n ? `<span class="badge">${n}</span>` : '';
   $('#tabs').style.display = 'block';
   $('#tabs').innerHTML = `<div class="tabs">${G.map(([l, ts]) => `<button data-g="${esc(l)}" class="${cur[0] === l ? 'on' : ''}">${l}${badge(ts.reduce((n, t) => n + (+t[2] || 0), 0))}</button>`).join('')}</div>` +
-    (cur[1].length > 1 ? `<div class="tabs" style="padding-top:0">${cur[1].map(([k, l, n]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}" style="min-height:36px;font-size:13px;padding:0 13px">${l}${badge(n)}</button>`).join('')}</div>` : '');
+    (cur[1].length > 1 ? `<div class="tabs" style="padding-top:0">${cur[1].map(([k, l, n]) => `<button data-t="${k}" class="${tk === k ? 'on' : ''}" style="min-height:36px;font-size:13px;padding:0 13px">${l}${badge(n)}</button>`).join('')}</div>` : '');
   $('#tabs').querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { const g = G.find((x) => x[0] === b.dataset.g); tab = g[1][0][0]; history.replaceState(null, '', location.pathname); shell(); });
-  $('#tabs').querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
+  $('#tabs').querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { if (lead[tab] !== b.dataset.t) tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
 }
 function shell(custom) {
   app.innerHTML = `<div><div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio"><div class="row"><a class="btn ghost small" href="/" style="white-space:nowrap">Mode service</a><button class="btn ghost small" id="lo">Quitter</button></div></div>
-    <div class="eyebrow">${FLAME}<span>${ROLE === 'manager' ? 'Accès responsable' : 'Accès gérant'}</span></div><h1><em>${ROLE === 'manager' ? 'Vérification' : 'Gestion'}</em></h1><div class="tabs" id="tabs" style="margin-top:14px"></div><div id="v"></div></div>`;
+    <div class="eyebrow">${FLAME}<span>${ROLE === 'manager' ? 'Accès responsable' : 'Accès gérant'}</span></div><h1><em>${ROLE === 'manager' ? 'Vérification' : 'Gestion'}</em></h1><div class="tabs" id="tabs" style="margin-top:14px"></div><div id="sw"></div><div id="v"></div></div>`;
   $('#lo').onclick = async () => { await api('logout', { body: {} }); boot(); };
   renderTabs();
   if (custom) return custom();
