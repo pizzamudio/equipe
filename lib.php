@@ -795,9 +795,9 @@ function build_backup(): string {
 }
 
 // ---------- assistant IA (gérant + responsables) : répond à des questions à partir des données de l'appli ----------
-function gemini_text(string $prompt): array { // [texte|null, erreur]
+function gemini_text(string $prompt, int $max = 1200, float $temp = 0.2): array { // [texte|null, erreur]
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, 'L\'IA n\'est pas activée (clé Gemini manquante dans Réglages).'];
-  $body = json_encode(['contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]], 'generationConfig' => ['temperature' => 0.2, 'maxOutputTokens' => 1200]]);
+  $body = json_encode(['contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]], 'generationConfig' => ['temperature' => $temp, 'maxOutputTokens' => $max]]);
   $models = array_filter([setting('gemini_model', '')]) ?: array_slice(gemini_models($key), 0, 3); $err = 'aucun modèle disponible';
   foreach ($models as $model) {
     $urls = ['https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent'];
@@ -838,5 +838,27 @@ function assistant_context(bool $admin): string {
   $o .= "\nPLANNING HABITUEL (jour de la semaine 1=lundi…6=samedi | pizzeria | de | à | personne | note) :\n";
   foreach (rows('SELECT day,site,t_from,t_to,name,note FROM shifts ORDER BY day,site,t_from') as $r)
     $o .= $r['day'] . ' | ' . $r['site'] . ' | ' . $r['t_from'] . ' | ' . $r['t_to'] . ' | ' . $r['name'] . ($r['note'] ? ' | ' . $r['note'] : '') . "\n";
+  return $o;
+}
+
+// Détente : blagues et quiz créés par l'IA (gardés en cache pour ne pas multiplier les appels)
+function ai_json_array(string $prompt, int $max = 3500): ?array {
+  [$tx] = gemini_text($prompt, $max, 1.0); if (!$tx) return null;
+  $tx = trim(preg_replace('~^```(?:json)?\s*|\s*```$~i', '', trim($tx))); $j = json_decode($tx, true);
+  if (!is_array($j) && preg_match('~\[.*\]~s', $tx, $m)) $j = json_decode($m[0], true);
+  return is_array($j) ? $j : null;
+}
+function fun_jokes_get(): array {
+  $k = 'jokes_' . date('Y-m-d'); $c = json_decode(setting($k, ''), true); if (is_array($c) && $c) return $c;
+  $o = []; $j = ai_json_array("Écris 12 blagues françaises courtes, très drôles et gentilles, tout public, sur des sujets variés (cuisine, pizza, animaux, travail, école, vie de tous les jours). Pas d'humour noir, rien de vulgaire ni de méchant. Chaque blague fait 1 à 2 phrases. Réponds UNIQUEMENT avec un tableau JSON de 12 chaînes de caractères, sans texte autour.");
+  foreach ((array)$j as $x) if (is_string($x) && mb_strlen(trim($x)) >= 15 && mb_strlen($x) <= 260) $o[] = trim($x);
+  if (count($o) >= 4) set_setting($k, json_encode($o, JSON_UNESCAPED_UNICODE)); else $o = [];
+  return $o;
+}
+function fun_quiz_get(): array {
+  $k = 'quiz_' . date('Y-m-d') . '_' . intdiv((int)date('G'), 3); $c = json_decode(setting($k, ''), true); if (is_array($c) && $c) return $c;
+  $o = []; $j = ai_json_array("Invente 14 questions de culture générale en français pour une équipe de pizzeria à La Réunion : sujets variés (géographie, animaux, sciences, cuisine, sport, histoire, La Réunion, cinéma). Niveau facile à moyen, tout public, ton léger, pas de sujet triste ni macabre. Pour chaque question donne UNE bonne réponse et DEUX fausses réponses plausibles, courtes. Réponds UNIQUEMENT avec un tableau JSON d'objets de la forme {\"q\":\"question\",\"ok\":\"bonne réponse\",\"ko1\":\"fausse 1\",\"ko2\":\"fausse 2\"}, sans texte autour.", 4500);
+  foreach ((array)$j as $x) if (is_array($x) && !empty($x['q']) && !empty($x['ok']) && !empty($x['ko1']) && !empty($x['ko2'])) $o[] = [mb_substr((string)$x['q'], 0, 200), mb_substr((string)$x['ok'], 0, 80), mb_substr((string)$x['ko1'], 0, 80), mb_substr((string)$x['ko2'], 0, 80)];
+  if (count($o) >= 6) set_setting($k, json_encode($o, JSON_UNESCAPED_UNICODE)); else $o = [];
   return $o;
 }

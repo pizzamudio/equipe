@@ -84,16 +84,9 @@ function norm_task(array $t, array $checks, ?array $me = null, array $asg = [], 
 
 switch ($a) {
   // ---------- public ----------
-  case 'fun_daily': { // blague du jour (une seule génération par jour, publique pour l'écran de connexion)
-    $k = 'joke_' . today(); $jk = setting($k, '');
-    if ($jk === '') {
-      $jk = ''; [$tx] = gemini_text("Raconte une blague courte, très gentille et drôle, sur la pizza ou la cuisine, en français. 1 ou 2 phrases maximum, sans emoji, sans introduction ni guillemets, sans commentaire.");
-      $tx = trim((string)$tx, " \t\n\r\"«»"); if ($tx !== '' && mb_strlen($tx) <= 220) $jk = $tx;
-      if ($jk === '') { $L = ['Pourquoi les pizzas ne se perdent jamais ? Parce qu\'elles ont toujours une bonne part de route.', 'Que dit une pizza qui a trop chaud ? « Sortez-moi de ce four ! »', 'Quelle est la pizza préférée des fantômes ? La Margh-booo-rita.', 'Pourquoi le chef est-il toujours calme ? Parce qu\'il sait garder la pâte.', 'Comment appelle-t-on une pizza qui fait de la musique ? Une pizz-icato.']; $jk = $L[(int)date('z') % count($L)]; }
-      set_setting($k, $jk);
-    }
-    jout(['ok' => true, 'joke' => $jk]);
-  }
+  case 'fun_daily': { $jk = fun_jokes_get(); jout(['ok' => true, 'joke' => $jk ? $jk[(int)date('z') % count($jk)] : null]); } // blague du jour (écran de connexion, publique)
+  case 'fun_jokes': need_user(); jout(['ok' => true, 'items' => fun_jokes_get()]);
+  case 'fun_quiz': need_user(); jout(['ok' => true, 'items' => fun_quiz_get()]);
   case 'state': {
     $tour = false;
     if ($u && $u['role'] !== 'admin') { ensure_user_cols(); $tr = row('SELECT tour_seen FROM users WHERE id=?', [$u['id']]); $tour = empty($tr['tour_seen']); }
