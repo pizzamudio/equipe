@@ -60,13 +60,76 @@ async function api0(a, o = {}) {
       }
       const r = await fetch(url, init); offBanner(false);
       if (r.status === 413) return { ok: false, error: 'Photos trop lourdes, réessaie.' };
-      return await r.json();
-    } catch (e) { last = e; if (k < 2 && up) await new Promise((res) => setTimeout(res, 1500 * (k + 1))); }
+      const jj = await r.json(); if (!o.body && jj && jj.ok && CACHE_R.includes(a)) ocSet(a, o, jj); return await ovl(a, o, jj);
+    } catch (e) { last = e; if (k < 2 && up && navigator.onLine) await new Promise((res) => setTimeout(res, 1500 * (k + 1))); }
   }
+  if (QUEUE_R.includes(a) && init.body instanceof FormData && !st.demo) { const e = await enqueue(a, init.body); if (e) { offBanner(true); qToast('📡 Gardé sur ton téléphone : envoi automatique dès que le réseau revient'); setTimeout(syncQueue, 4000); return { ok: true, queued: true }; } }
+  const cj = !o.body && CACHE_R.includes(a) ? ocGet(a, o) : null; if (cj) { offBanner(true); return await ovl(a, o, Object.assign({}, cj, { offline: true })); }
   offBanner(true); return { ok: false, net: true, error: 'Pas de connexion. Réessaie.' };
 }
-function offBanner(on) { let b = document.getElementById('offb'); if (!on) { if (b) b.remove(); return; } if (b) return; b = document.createElement('div'); b.id = 'offb'; b.textContent = '📡 Pas de réseau : tes actions ne sont pas enregistrées. Ça repart dès que le réseau revient.'; document.body.appendChild(b); }
-addEventListener('online', () => offBanner(false)); addEventListener('offline', () => offBanner(true));
+// ---------- mode hors réseau : tout est gardé sur le téléphone puis envoyé au retour du réseau ----------
+const CACHE_R = ['service', 'temps', 'recep_today', 'oil_info', 'state', 'planning', 'my_follow', 'report_list'], QUEUE_R = ['check', 'temp_save', 'recep_save', 'oil_save', 'report_create', 'finish'];
+const ocKey = (a, o) => 'oc:' + a + ':' + ((o.q && o.q.site) || '') + ':' + ((o.q && o.q.month) || '');
+function ocSet(a, o, j) { try { const c = Object.assign({}, j); delete c.ver; delete c.aver; localStorage.setItem(ocKey(a, o), JSON.stringify({ t: Date.now(), j: c })); } catch (e) {} }
+function ocGet(a, o) { try { const c = JSON.parse(localStorage.getItem(ocKey(a, o)) || 'null'); if (c && Date.now() - c.t < 12 * 3600 * 1000) return c.j; } catch (e) {} return null; }
+const OQ = {
+  db: null,
+  open() { return new Promise((res, rej) => { if (this.db) return res(this.db); if (!window.indexedDB) return rej(new Error('idb')); const r = indexedDB.open('eq-offline', 1); r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'id' }); r.onsuccess = () => { this.db = r.result; res(r.result); }; r.onerror = () => rej(r.error); }); },
+  async all() { const db = await this.open(); return new Promise((res) => { const r = db.transaction('q').objectStore('q').getAll(); r.onsuccess = () => res((r.result || []).sort((x, y) => x.ts - y.ts)); r.onerror = () => res([]); }); },
+  async count() { return (await this.all()).length; },
+  async put(e) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('q', 'readwrite'); t.objectStore('q').put(e); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  async del(id) { const db = await this.open(); return new Promise((res) => { const t = db.transaction('q', 'readwrite'); t.objectStore('q').delete(id); t.oncomplete = () => res(); t.onerror = () => res(); }); },
+};
+async function enqueue(a, fd) {
+  try {
+    const arr = []; for (const [k, v] of fd.entries()) arr.push([k, v instanceof Blob ? { blob: v, name: v.name || 'photo.jpg' } : v]);
+    if (a === 'check' && fd.get('done') !== '0') { const hasPh = arr.some((x) => /^photo/.test(x[0])), n = hasPh ? '📡 Fait hors réseau, photo non vérifiée par l\'IA' : '📡 Fait hors réseau', i = arr.findIndex((x) => x[0] === 'ai_note'); if (i < 0) arr.push(['ai_note', n]); else arr[i][1] = n + ' · ' + arr[i][1]; }
+    const e = { id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2), a, site: String(fd.get('site') || ''), ts: Math.floor(Date.now() / 1000), un: st.user ? st.user.name : '', arr };
+    await OQ.put(e); return e;
+  } catch (x) { return null; }
+}
+async function ovl(a, o, j) { // montre tout de suite ce qui a été fait hors réseau (pas encore envoyé)
+  if (!j || !j.ok || (a !== 'service' && a !== 'temps')) return j;
+  let items; try { items = await OQ.all(); } catch (e) { return j; } if (!items.length) return j;
+  const site = (o.q && o.q.site) || st.site, fv = (e, k) => { const x = e.arr.find((p) => p[0] === k); return x ? x[1] : null; };
+  if (a === 'service' && Array.isArray(j.tasks)) {
+    items.filter((e) => e.site === site).forEach((e) => {
+      if (e.a === 'check' && String(fv(e, 'done')) !== '0') { const t = j.tasks.find((x) => +x.id === +fv(e, 'task_id')); if (t && !t.done) { t.done = true; t.by = (st.user && st.user.name) || 'moi'; t.queued = true; t.has_photo = true; t.mine_task = t.mine_task; } }
+      if (e.a === 'finish') j.me_done = true;
+    });
+    j.done = j.tasks.filter((t) => t.done).length;
+  }
+  if (a === 'temps' && Array.isArray(j.equips)) items.filter((e) => e.a === 'temp_save' && e.site === site).forEach((e) => {
+    const q = j.equips.find((x) => +x.id === +fv(e, 'equip_id')), v = parseFloat(String(fv(e, 'val')).replace(',', '.')); if (!q || isNaN(v)) return;
+    const d = new Date(e.ts * 1000); q.last = { val: v, ok: v >= q.tmin && v <= q.tmax, at: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), queued: true };
+  });
+  return j;
+}
+let SYNC = false, NETOFF = false;
+async function syncQueue() {
+  if (SYNC || !navigator.onLine || !st.user || st.demo || st.as) return; SYNC = true; let sent = 0; const bad = [];
+  try {
+    const mine = (await OQ.all()).filter((e) => !e.un || e.un === st.user.name); if (!mine.length) return; renderOff();
+    for (const e of mine) {
+      const fd = new FormData(); e.arr.forEach(([k, v]) => (v && typeof v === 'object' && v.blob) ? fd.append(k, v.blob, v.name) : fd.append(k, v)); fd.set('queued_at', String(e.ts)); fd.set('qid', e.id);
+      let r; try { const res = await fetch('api.php?a=' + e.a, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-EQ': '1' } }); r = await res.json(); } catch (x) { break; }
+      if (r && r.ok) { await OQ.del(e.id); sent++; } else if (r && r.code === 'login') break; else { await OQ.del(e.id); bad.push((r && r.error) || 'refusée'); }
+    }
+  } catch (x) {} finally { SYNC = false; }
+  renderOff();
+  if (sent) { qToast('✅ ' + sent + ' action' + (sent > 1 ? 's' : '') + ' faite' + (sent > 1 ? 's' : '') + ' hors réseau envoyée' + (sent > 1 ? 's' : '')); if (!busy) { if (st.view === 'service') viewService(true); else if (st.view === 'temps') viewTemps(); } }
+  if (bad.length) alert('⚠️ ' + bad.length + ' action' + (bad.length > 1 ? 's' : '') + ' faite' + (bad.length > 1 ? 's' : '') + ' hors réseau n\'a pas pu être enregistrée :\n' + bad.join('\n'));
+}
+function qToast(t) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(86px + env(safe-area-inset-bottom,0));z-index:98;background:#1d1a1c;border:1px solid #ffd34d;color:#fff;border-radius:14px;padding:10px 14px;font-weight:700;font-size:14px;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.5)'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 4200); }
+function offBanner(on) { NETOFF = !!on; renderOff(); }
+async function renderOff() {
+  let n = 0; try { n = await OQ.count(); } catch (e) {} let b = document.getElementById('offb');
+  if (!NETOFF && !n) { if (b) b.remove(); return; }
+  const s = n > 1 ? 's' : '', txt = NETOFF ? (n ? '📡 Pas de réseau · ' + n + ' action' + s + ' gardée' + s + ' sur ton téléphone, envoi automatique au retour du réseau' : '📡 Pas de réseau · continue normalement, tout est gardé sur ton téléphone et envoyé au retour du réseau') : '📤 Envoi de ' + n + ' action' + s + ' gardée' + s + '…';
+  if (!b) { b = document.createElement('div'); b.id = 'offb'; document.body.appendChild(b); } b.textContent = txt; b.style.background = NETOFF ? '#b3261e' : '#c26a00';
+}
+addEventListener('online', () => { NETOFF = false; renderOff(); syncQueue(); }); addEventListener('offline', () => offBanner(true));
+setInterval(syncQueue, 15000); document.addEventListener('visibilitychange', () => { if (!document.hidden) syncQueue(); }); setTimeout(syncQueue, 3000);
 // réduit les photos (1280 px, JPEG) avant l'envoi : 3 photos de téléphone brutes peuvent dépasser la limite du serveur et ne rien enregistrer
 // redresse l'éclairage : on divise par le fond (flou) pour blanchir le papier et garder l'encre
 async function enhanceCanvas(o, f) {
@@ -362,7 +425,7 @@ function viewClosed(hours) {
   $('#re').onclick = init; $('#pl').onclick = () => viewPlanning(); if ($('#lo')) $('#lo').onclick = logout; if ($('#td')) $('#td').onclick = startDemo;
   if (st.tour) showTour();
 }
-async function logout() { if (st.demo) return exitDemo(); stopPoll(); await api('logout', { body: {} }); st.user = null; viewLogin(); }
+async function logout() { if (st.demo) return exitDemo(); stopPoll(); try { Object.keys(localStorage).filter((k) => k.startsWith('oc:')).forEach((k) => localStorage.removeItem(k)); } catch (e) {} await api('logout', { body: {} }); st.user = null; viewLogin(); }
 
 // ---------- choix de la pizzeria ----------
 // jour d'école au planning : on vérifie si la personne est quand même en entreprise
@@ -430,7 +493,7 @@ function renderService() {
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
         <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked || RO() ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
-          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.rv === 'pending' ? ' · ⏳ photo en cours de vérification' : '') : t.locked ? '🔒 Réservé à ' + esc(t.only) : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.rv === 'pending' ? ' · ⏳ photo en cours de vérification' : '') : t.locked ? '🔒 Réservé à ' + esc(t.only) : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
         ${t.photo_req && !t.done && !D.closed && !t.locked && !RO() ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}

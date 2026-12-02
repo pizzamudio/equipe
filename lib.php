@@ -24,8 +24,18 @@ function db(): PDO {
 function q(string $sql, array $p = []): PDOStatement { $s = db()->prepare($sql); $s->execute($p); return $s; }
 function row(string $sql, array $p = []) { return q($sql, $p)->fetch() ?: null; }
 function rows(string $sql, array $p = []): array { return q($sql, $p)->fetchAll(); }
-function now(): string { return date('Y-m-d H:i:s'); }
-function today(): string { return date('Y-m-d'); }
+// Actions faites hors réseau : le téléphone les renvoie plus tard avec l'heure à laquelle elles ont été faites ($GLOBALS['qat'])
+function qat(): ?int { return $GLOBALS['qat'] ?? null; }
+function now(): string { return date('Y-m-d H:i:s', qat() ?? time()); }
+function today(): string { return date('Y-m-d', qat() ?? time()); }
+function qid_claim(string $qid): bool { // false = déjà reçue (évite les doublons si la réponse s'est perdue)
+  try {
+    $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+    db()->exec('CREATE TABLE IF NOT EXISTS qdone(qid VARCHAR(60) PRIMARY KEY, at VARCHAR(19))' . ($sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'));
+    q('DELETE FROM qdone WHERE at<?', [date('Y-m-d H:i:s', time() - 3 * 86400)]);
+    q('INSERT INTO qdone(qid,at) VALUES(?,?)', [$qid, date('Y-m-d H:i:s')]); $GLOBALS['qid_claimed'] = $qid; return true;
+  } catch (Throwable $e) { return false; }
+}
 
 function app_ver(): string { static $v = null; if ($v === null) { $t = @file_get_contents(__DIR__ . '/index.html'); $v = ($t && preg_match('~app\.js\?v=(\d+)~', $t, $m)) ? $m[1] : ''; } return $v; }
 function jout($d, int $code = 200): void {
@@ -37,7 +47,7 @@ function jout($d, int $code = 200): void {
   echo json_encode($d, JSON_UNESCAPED_UNICODE);
   exit;
 }
-function fail(string $msg, int $code = 400, array $extra = []): void { jout(['ok' => false, 'error' => $msg] + $extra, $code); }
+function fail(string $msg, int $code = 400, array $extra = []): void { if (!empty($GLOBALS['qid_claimed'])) { try { q('DELETE FROM qdone WHERE qid=?', [$GLOBALS['qid_claimed']]); } catch (Throwable $e) {} $GLOBALS['qid_claimed'] = null; } jout(['ok' => false, 'error' => $msg] + $extra, $code); }
 
 function start_session(): void {
   if (session_status() === PHP_SESSION_ACTIVE) return;
@@ -130,7 +140,7 @@ function access_ok(?array $u): bool {
   }
   return false;
 }
-function current_svc(): string { return (int)date('G') < 16 ? 'midi' : 'soir'; }
+function current_svc(): string { return (int)date('G', qat() ?? time()) < 16 ? 'midi' : 'soir'; }
 
 // ---------- services ----------
 function service_row(string $site, string $svc, bool $create = true): ?array {

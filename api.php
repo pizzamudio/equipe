@@ -9,6 +9,13 @@ if ($isPost && !$in && str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) $in
 $u = me();
 if ($u && !empty($u['_as']) && $isPost && !in_array($a, ['view_as', 'view_as_stop', 'view_as_list', 'logout'], true)) fail('Mode « voir comme » : lecture seule. Quitte ce mode pour agir.', 403);
 $site = $in['site'] ?? ($_GET['site'] ?? '');
+if ($isPost && !empty($in['queued_at']) && in_array($a, ['check', 'temp_save', 'recep_save', 'oil_save', 'report_create', 'finish'], true)) { // action faite hors réseau, renvoyée au retour du réseau
+  $qa = (int)$in['queued_at'];
+  if ($qa < time() - 10 * 3600) fail('Action faite hors réseau il y a trop longtemps (plus de 10 h) : elle n\'a pas pu être enregistrée.', 410, ['code' => 'queue_old']);
+  $GLOBALS['qat'] = min($qa, time());
+  $qid = preg_replace('~[^A-Za-z0-9-]~', '', (string)($in['qid'] ?? ''));
+  if ($qid !== '' && strlen($qid) <= 60 && !qid_claim($qid)) jout(['ok' => true, 'dup' => 1]);
+}
 function need_site(string $s): void { global $SITES; if (!isset($SITES[$s])) fail('Pizzeria inconnue'); }
 function need_user(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); }
 function need_mgr(): void { global $u; if (!$u) fail('Connexion requise', 401, ['code' => 'login']); if (!in_array($u['role'], ['admin', 'manager'])) fail('Réservé au gérant et aux responsables', 403); }
@@ -57,7 +64,8 @@ function live_board(string $svc): array { // vue en direct : qui est connecté, 
 function need_staff(): void {
   global $u;
   if (!$u) fail('Connexion requise', 401, ['code' => 'login']);
-  if (!access_ok($u)) fail(closure_text() ?: "L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => closure_text() ?: hours_text()]);
+  if (qat() && $u['role'] === 'staff') { if (!in_window(qat()) && !in_window(qat() - grace() * 60)) fail(closure_text() ?: "L'accès était fermé au moment de cette action.", 403, ['code' => 'closed', 'hours' => hours_text()]); }
+  elseif (!access_ok($u)) fail(closure_text() ?: "L'accès est fermé en ce moment.", 403, ['code' => 'closed', 'hours' => closure_text() ?: hours_text()]);
 }
 function notices_for(int $uid): array {
   $out = [];
