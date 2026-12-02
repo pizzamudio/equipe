@@ -386,6 +386,8 @@ switch ($a) {
     $dn = array_column(rows('SELECT task_id FROM checks WHERE service_id=?', [$sv['id']]), 'task_id');
     $left = array_filter($mine, fn($r) => !in_array($r['task_id'], $dn));
     if ($left) fail('Il te reste ' . count($left) . ' tâche' . (count($left) > 1 ? 's' : '') . ' à toi à cocher avant de valider.', 422, ['code' => 'my_tasks_left']);
+    $rvp = row("SELECT task_title FROM checks WHERE service_id=? AND user_id=? AND rv='pending' ORDER BY id LIMIT 1", [$sv['id'], $u['id']]);
+    if ($rvp) fail('Ta photo « ' . $rvp['task_title'] . ' » attend la validation de ton responsable. Demande-lui si c\'est bon, puis valide ton service.', 422, ['code' => 'rv_pending']);
     $mt = missing_temps($site, $svc);
     if ($mt) fail('Relevés de températures obligatoires avant de valider : ' . implode(', ', $mt) . '.', 422, ['code' => 'temps_required', 'missing' => $mt]);
     if (!row('SELECT id FROM service_done WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']]))

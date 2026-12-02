@@ -493,7 +493,7 @@ function renderService() {
       <div class="task ${t.done ? 'done' : ''} ${t.id === fresh ? 'fresh' : ''}" style="${firstIn ? '--i:' + Math.min(i, 12) : ''}">
         <button class="row grow main" data-i="${i}" style="background:none;border:0;text-align:left;padding:0;min-height:48px;${t.locked ? 'opacity:.6' : ''}" ${D.closed || t.locked || RO() ? 'disabled' : ''}>
           <span class="box">${t.done ? IC.check : ''}</span>
-          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.none_ok && t.done && !t.has_photo && !D.closed && !RO() ? ' · touche pour ajouter une photo' : '') + (t.rv === 'pending' ? ' · ⏳ photo en cours de vérification' : '') : t.locked ? (t.only ? '🔒 Réservé à ' + esc(t.only) : '🔒 Pas dans ta mission') : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
+          <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.none_ok && t.done && !t.has_photo && !D.closed && !RO() ? ' · touche pour ajouter une photo' : '') + (t.rv === 'pending' ? ' · ⏳ Demande à ton responsable si c\'est bon' : '') : t.locked ? (t.only ? '🔒 Réservé à ' + esc(t.only) : '🔒 Pas dans ta mission') : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
         ${t.photo_req && !t.done && !D.closed && !t.locked && !RO() ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
@@ -622,7 +622,7 @@ function photoWarn(b) { // { a: 'retake' } ou { a: 'ask', to: id du vérificateu
     const rv = (D && D.reviewers) || [];
     const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:24px';
     o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">${b.ico}</div><h2 style="margin:0">${esc(b.t)}</h2><p class="mut" style="margin:0">${esc(b.m)}</p><button class="btn" id="pwr">${IC.cam} Reprendre la photo</button>
-      ${rv.length ? `<div class="mut" style="font-size:13px;margin-top:4px">Ou demande à quelqu'un de la vérifier (tu peux continuer, il la reçoit tout de suite) :</div>${rv.map((r) => `<button class="btn ghost" data-rv="${r.id}">📨 Demander à ${esc(r.name)}</button>`).join('')}` : ''}</div>`;
+      ${rv.length ? `<div class="mut" style="font-size:13px;margin-top:4px"><b>Demande à ton responsable si c'est bon</b> : il reçoit la photo tout de suite. Tu pourras valider ton service quand il aura répondu :</div>${rv.map((r) => `<button class="btn ghost" data-rv="${r.id}">📨 Demander à ${esc(r.name)}</button>`).join('')}` : ''}</div>`;
     document.body.appendChild(o);
     $('#pwr').onclick = () => { o.remove(); res({ a: 'retake' }); };
     o.querySelectorAll('[data-rv]').forEach((x) => x.onclick = () => { o.remove(); res({ a: 'ask', to: +x.dataset.rv }); });
