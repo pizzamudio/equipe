@@ -77,7 +77,7 @@ function gemini_invoice(array $files): array { // $files : [['path'=>..., 'mime'
 }
 
 // Enregistre les lignes lues (HT, TVA, TTC, pack/unité), évite les doublons, compare avec le dernier prix connu, prévient en cas de hausse.
-function price_store(int $docId, array $t, ?string $supplierHint = null): array {
+function price_store(int $docId, array $t, ?string $supplierHint = null, bool $quiet = false): array {
   ensure_prices();
   $sup = trim((string)($t['supplier'] ?? '')) ?: (string)$supplierHint; $sup = mb_substr($sup !== '' ? $sup : 'Fournisseur inconnu', 0, 100); $sup = price_supplier($sup);
   $date = (isset($t['date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$t['date'])) ? $t['date'] : today();
@@ -111,7 +111,7 @@ function price_store(int $docId, array $t, ?string $supplierHint = null): array 
       if ($a && $a[1] > $a[0] + 0.004) $hikes[] = ['name' => $name, 'from' => $a[0], 'to' => $a[1], 'pct' => ($a[1] / $a[0] - 1) * 100, 'ht' => $ht !== null && $prev['ht'] !== null]; }
   }
   q('UPDATE inv_docs SET supplier=?, doc_date=?, status=?, note=? WHERE id=?', [$sup, $date, $n ? 'ok' : 'noprice', $n ? null : 'aucun prix lu', $docId]);
-  if ($hikes) {
+  if ($hikes && !$quiet) { // $quiet : ancien bon relu en rattrapage → pas de notification
     usort($hikes, fn($a, $b) => $b['pct'] <=> $a['pct']);
     $f = fn($x) => number_format($x, 2, ',', '') . ' €';
     $lines = array_map(fn($h) => $h['name'] . ' ' . $f($h['from']) . ' → ' . $f($h['to']) . ($h['ht'] ? ' HT' : ' TTC') . ' (+' . number_format($h['pct'], 1, ',', '') . ' %)', array_slice($hikes, 0, 3));
@@ -126,18 +126,19 @@ function price_files_from_names(string $csv): array { // photos du dossier photo
   return $out;
 }
 
-// Passage automatique (cron) : lit les bons de livraison des 3 derniers jours pas encore traités (2 par passage au plus)
+// Passage automatique (cron) : lit tous les bons de livraison pas encore traités, du plus ancien au plus récent (2 par passage au plus).
+// Les anciens (plus de 3 jours) sont lus sans notification, pour ne pas inonder le gérant de vieilles hausses.
 function prices_process_pending(): array {
   ensure_prices(); ensure_recep();
   if (setting('gemini_key', '') === '' || setting('prices_auto', '1') === '0') return [];
-  $since = date('Y-m-d', time() - 3 * 86400); $log = [];
-  $todo = rows("SELECT r.id,r.supplier,r.photo FROM receptions r WHERE r.day>=? AND r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3)) ORDER BY r.id LIMIT 2", [$since]);
+  $recent = date('Y-m-d', time() - 3 * 86400); $log = [];
+  $todo = rows("SELECT r.id,r.supplier,r.photo,r.day FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3)) ORDER BY r.day, r.id LIMIT 2");
   foreach ($todo as $r) {
     $d = row('SELECT id,tries FROM inv_docs WHERE recep_id=?', [$r['id']]);
     if (!$d) { q("INSERT INTO inv_docs(src,recep_id,supplier,photo,status,tries,created_at) VALUES('recep',?,?,?,'todo',0,?)", [$r['id'], $r['supplier'], $r['photo'], now()]); $d = ['id' => (int)db()->lastInsertId(), 'tries' => 0]; }
     [$t, $err] = gemini_invoice(price_files_from_names((string)$r['photo']));
     if ($t === null) { q('UPDATE inv_docs SET tries=tries+1, note=? WHERE id=?', [mb_substr($err, 0, 190), $d['id']]); if ((int)$d['tries'] + 1 >= 3) q("UPDATE inv_docs SET status='error' WHERE id=?", [$d['id']]); $log[] = 'recep ' . $r['id'] . ' : ' . $err; continue; }
-    $s = price_store((int)$d['id'], $t, (string)$r['supplier']); $log[] = 'recep ' . $r['id'] . ' : ' . $s['items'] . ' prix';
+    $s = price_store((int)$d['id'], $t, (string)$r['supplier'], (string)$r['day'] < $recent); $log[] = 'recep ' . $r['id'] . ' : ' . $s['items'] . ' prix';
   }
   return $log;
 }
