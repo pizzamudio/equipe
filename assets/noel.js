@@ -26,7 +26,7 @@
     '.nl-leg{animation:nlgal .35s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 0}@keyframes nlgal{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}.nl-nose{animation:nlg .7s ease-in-out infinite;filter:drop-shadow(0 0 5px #ff2d2d)}' +
     '.nl-spk{position:fixed;z-index:29;width:5px;height:5px;border-radius:50%;pointer-events:none;box-shadow:0 0 6px #ffd34d;animation:nlsp 1.1s ease-out forwards}@keyframes nlsp{to{opacity:0;transform:translate(-30px,18px) scale(.2)}}.nl-spk.big{z-index:121;width:8px;height:8px;animation:nlbig 1.1s ease-out forwards}@keyframes nlbig{to{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.3)}}' +
     '.nl-toast{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:122;max-width:84vw;background:#1b1719;color:#fff;font-weight:700;border:2px solid #ffd34d;border-radius:18px;padding:16px 18px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.6);animation:nlin .5s cubic-bezier(.2,1.6,.4,1)}.nl-toast.out{opacity:0;transition:opacity .5s}@keyframes nlin{from{transform:translateX(-50%) scale(.4);opacity:0}}' +
-    '.nl-fp{position:fixed;left:0;right:0;bottom:0;z-index:6;pointer-events:none;display:flex;justify-content:center;align-items:flex-end}.nl-fp svg{position:relative;display:block;margin-bottom:-2px}.nl-glow{position:absolute;left:0;right:0;bottom:0;height:70%;background:radial-gradient(ellipse at 50% 100%,rgba(255,120,30,.38),transparent 62%);animation:nlgl 2.2s ease-in-out infinite alternate}@keyframes nlgl{from{opacity:.6}to{opacity:1}}' +
+    '.nl-fp{position:fixed;left:0;right:0;bottom:0;z-index:6;pointer-events:none;display:flex;justify-content:center;align-items:flex-end}.nl-fpw{position:relative;width:280px;height:149px;margin-bottom:-2px}.nl-glow{position:absolute;left:0;right:0;bottom:0;height:70%;background:radial-gradient(ellipse at 50% 100%,rgba(255,120,30,.38),transparent 62%);animation:nlgl 2.2s ease-in-out infinite alternate}@keyframes nlgl{from{opacity:.6}to{opacity:1}}' +
     '.nl-ff{transform-box:fill-box;transform-origin:50% 100%;animation:nlfl .5s ease-in-out infinite alternate}@keyframes nlfl{from{transform:scale(1,.94) skewX(-2deg)}to{transform:scale(1.05,1.06) skewX(2deg)}}.nl-glow2{animation:nlgl 1.3s ease-in-out infinite alternate}' +
     '.nl-sk{animation:nlsw 3s ease-in-out infinite alternate}.nl-sp circle{animation:nlspk 1.8s ease-out infinite;transform-box:fill-box}.nl-sp circle:nth-child(2){animation-delay:.5s}.nl-sp circle:nth-child(3){animation-delay:1s}.nl-sp circle:nth-child(4){animation-delay:1.4s}@keyframes nlspk{from{opacity:1;transform:translate(0,0)}to{opacity:0;transform:translate(8px,-46px) scale(.3)}}';
   document.head.appendChild(css);
@@ -100,13 +100,15 @@
   var prevLit = null;
   window.noelTree = function (pct, full) {
     var N = OR.length, lit = full ? N : Math.round(Math.max(0, Math.min(100, pct)) / 100 * N); if (prevLit === null) prevLit = lit;
-    var o = OR.map(function (p, i) { var on = i < lit, nw = on && i >= prevLit; return '<g class="nl-o' + (on ? ' on' : '') + (nw ? ' new' : '') + '" style="--k:' + (i - prevLit) + '"><circle cx="' + p[0] + '" cy="' + p[1] + '" r="5" fill="' + OC[i] + '"/><circle cx="' + (p[0] - 1.6) + '" cy="' + (p[1] - 1.8) + '" r="1.4" fill="#fff" opacity=".75"/></g>'; }).join('');
-    var lights = ''; if (full) { for (var i = 0; i < 18; i++) { var a = i / 18, y = 40 + a * 120, x = 80 + Math.sin(a * 17) * (14 + a * 52); lights += '<circle class="nl-tl" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.2" fill="' + COL[i % 5] + '" style="animation-delay:' + (i % 4) * 0.25 + 's"/>'; } }
+    var o = OR.map(function (p, i) { var on = i < lit, nw = on && i >= prevLit; return '<g class="nl-o' + (on ? ' on' : '') + (nw ? ' new' : '') + '" style="--k:' + (i - prevLit) + '"><circle cx="' + p[0] + '" cy="' + p[1] + '" r="9" fill="' + OC[i] + '" opacity=".22"/><rect x="' + (p[0] - 1.5) + '" y="' + (p[1] - 7) + '" width="3" height="2.4" fill="#e5b73b"/><circle cx="' + p[0] + '" cy="' + p[1] + '" r="5.2" fill="' + OC[i] + '"/><circle cx="' + p[0] + '" cy="' + p[1] + '" r="5.2" fill="url(#ob)"/></g>'; }).join('');
+    var lights = '', nl = Math.round(lit / N * 18); { for (var i = 0; i < nl; i++) { var a = i / 18, y = 40 + a * 120, x = 80 + Math.sin(a * 17) * (14 + a * 52); lights += '<circle class="nl-tl" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.2" fill="' + COL[i % 5] + '" style="animation-delay:' + (i % 4) * 0.25 + 's"/>'; } }
     prevLit = lit;
     return '<div class="nl-tree' + (full ? ' full' : '') + '"><svg viewBox="0 0 190 200" width="150" height="158" aria-label="Sapin de Noël">' +
-      '<defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0f5a2e"/><stop offset=".45" stop-color="#1f8a4c"/><stop offset="1" stop-color="#0b4524"/></linearGradient></defs>' +
+      '<defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0c4a26"/><stop offset=".4" stop-color="#23925a"/><stop offset=".62" stop-color="#1b7a45"/><stop offset="1" stop-color="#083a1d"/></linearGradient><linearGradient id="tsh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient><pattern id="tn" width="7" height="6" patternUnits="userSpaceOnUse"><path d="M0 6 L3.5 0 L7 6" fill="none" stroke="#06301a" stroke-width="1.1" opacity=".55"/><path d="M1 3 L3.5 -1 M5 3 L8 -1" stroke="#5bc47f" stroke-width=".6" opacity=".35"/></pattern><radialGradient id="tgl" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffcf70" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf70" stop-opacity="0"/></radialGradient><radialGradient id="ob" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".25" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></radialGradient></defs>' +
+      '<ellipse cx="80" cy="100" rx="' + (40 + lit * 3.2) + '" ry="' + (50 + lit * 3.6) + '" fill="url(#tgl)" opacity="' + (lit / N * (full ? 1.15 : .8)).toFixed(2) + '"/>' +
       '<rect x="72" y="168" width="16" height="22" fill="#6b4226"/>' +
       '<path d="M80 92 L142 172 Q80 182 18 172 Z" fill="url(#tg)"/><path d="M80 56 L128 124 Q80 132 32 124 Z" fill="url(#tg)"/><path d="M80 26 L112 82 Q80 88 48 82 Z" fill="url(#tg)"/>' +
+      '<path d="M80 92 L142 172 Q80 182 18 172 Z M80 56 L128 124 Q80 132 32 124 Z M80 26 L112 82 Q80 88 48 82 Z" fill="url(#tn)"/><path d="M18 172 Q80 182 142 172 L130 150 Q80 160 30 150 Z M32 124 Q80 132 128 124 L118 104 Q80 112 42 104 Z" fill="url(#tsh)"/>' +
       '<path d="M80 26 L90 44 Q80 40 70 44 Z M80 56 L96 80 Q86 76 78 82 L66 78 Z M80 92 L100 120 Q86 116 76 124 L60 118 Z" fill="#fff" opacity=".85"/>' +
       o + lights +
       '<g class="nl-star"><path d="M80 8 L84 19 L96 19 L86 26 L90 38 L80 31 L70 38 L74 26 L64 19 L76 19 Z" fill="#ffd34d" stroke="#e5a60f" stroke-width="1"/></g>' +
@@ -141,14 +143,16 @@
 
   // ===== cheminée avec la flamme du logo (écrans de connexion) =====
   var fp = document.createElement('div'); fp.className = 'nl-fp'; fp.style.display = 'none';
-  fp.innerHTML = '<div class="nl-glow"></div><svg viewBox="0 0 320 170" width="280" height="149"><defs><linearGradient id="fb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a4a2a"/><stop offset="1" stop-color="#4b2a14"/></linearGradient><linearGradient id="fw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8d3f2a"/><stop offset="1" stop-color="#5a2418"/></linearGradient></defs>' +
+  var FB = '<defs><linearGradient id="fw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8d3f2a"/><stop offset="1" stop-color="#5a2418"/></linearGradient><radialGradient id="fi" cx=".5" cy=".9" r=".8"><stop offset="0" stop-color="#5a2a10"/><stop offset=".5" stop-color="#1d0e08"/><stop offset="1" stop-color="#0b0605"/></radialGradient><linearGradient id="fb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a4a2a"/><stop offset="1" stop-color="#3b200f"/></linearGradient></defs>';
+  fp.innerHTML = '<div class="nl-glow"></div><div class="nl-fpw"><svg viewBox="0 0 320 170" width="280" height="149" style="position:absolute;left:0;top:0">' + FB +
     '<rect x="14" y="40" width="292" height="130" rx="4" fill="url(#fw)"/><g stroke="#3d170e" stroke-width="1.2" opacity=".6"><path d="M14 66 H306 M14 92 H306 M14 118 H306 M14 144 H306"/><path d="M60 40 V66 M120 40 V66 M200 40 V66 M260 40 V66 M30 66 V92 M90 66 V92 M160 66 V92 M230 66 V92 M290 66 V92 M60 92 V118 M120 92 V118 M200 92 V118 M260 92 V118"/></g>' +
-    '<path d="M70 170 V84 Q70 58 160 58 Q250 58 250 84 V170 Z" fill="#150c08"/><path d="M70 170 V84 Q70 58 160 58 Q250 58 250 84 V170" fill="none" stroke="#3a2418" stroke-width="5"/>' +
-    '<g class="nl-ff"><image href="assets/flame.svg" x="112" y="64" width="96" height="104"/></g><ellipse cx="160" cy="162" rx="64" ry="7" fill="#ff8a2b" opacity=".35" class="nl-glow2"/>' +
-    '<rect x="100" y="150" width="120" height="13" rx="6" fill="url(#fb)"/><rect x="92" y="158" width="136" height="11" rx="5" fill="#5c3418"/><circle cx="102" cy="156" r="5" fill="#8a5a35"/><circle cx="218" cy="156" r="5" fill="#8a5a35"/>' +
+    '<path d="M70 170 V84 Q70 58 160 58 Q250 58 250 84 V170 Z" fill="url(#fi)"/><path d="M70 170 V84 Q70 58 160 58 Q250 58 250 84 V170" fill="none" stroke="#3a2418" stroke-width="5"/></svg>' +
+    '<canvas width="140" height="120" style="position:absolute;left:70px;bottom:8px;width:140px;height:120px"></canvas>' +
+    '<svg viewBox="0 0 320 170" width="280" height="149" style="position:absolute;left:0;top:0">' + FB +
+    '<ellipse cx="160" cy="160" rx="66" ry="8" fill="#ff8a2b" opacity=".4" class="nl-glow2"/>' +
+    '<rect x="100" y="146" width="120" height="14" rx="7" fill="url(#fb)"/><rect x="92" y="155" width="136" height="12" rx="6" fill="#4a2814"/><path d="M104 150 Q160 143 216 150" stroke="#ff7a1a" stroke-width="2" fill="none" opacity=".7" class="nl-glow2"/><circle cx="102" cy="152" r="5.5" fill="#6b4226"/><circle cx="218" cy="152" r="5.5" fill="#6b4226"/>' +
     '<rect x="4" y="26" width="312" height="16" rx="4" fill="#8b5a2b"/><rect x="4" y="26" width="312" height="5" rx="2" fill="#b07a3e"/>' +
-    [[50, '#d3202a'], [160, '#1f8a4c'], [270, '#f4f1e8']].map(function (s, i) { return '<g class="nl-sk" style="transform-origin:' + s[0] + 'px 42px;animation-delay:' + i * 0.5 + 's"><path d="M' + (s[0] - 11) + ' 42 V70 Q' + (s[0] - 11) + ' 86 ' + (s[0] - 25) + ' 90 Q' + (s[0] - 6) + ' 98 ' + (s[0] + 6) + ' 86 Q' + (s[0] + 11) + ' 78 ' + (s[0] + 11) + ' 70 V42 Z" fill="' + s[1] + '" stroke="#00000033"/><rect x="' + (s[0] - 13) + '" y="38" width="26" height="9" rx="4.5" fill="#fff"/></g>'; }).join('') +
-    '<g class="nl-sp"><circle cx="150" cy="70" r="2" fill="#ffb347"/><circle cx="168" cy="66" r="1.6" fill="#ffd34d"/><circle cx="160" cy="72" r="1.8" fill="#ff8a2b"/><circle cx="140" cy="74" r="1.4" fill="#ffd34d"/></g></svg>';
+    [[50, '#d3202a'], [160, '#1f8a4c'], [270, '#f4f1e8']].map(function (s, i) { return '<g class="nl-sk" style="transform-origin:' + s[0] + 'px 42px;animation-delay:' + i * 0.5 + 's"><path d="M' + (s[0] - 11) + ' 42 V70 Q' + (s[0] - 11) + ' 86 ' + (s[0] - 25) + ' 90 Q' + (s[0] - 6) + ' 98 ' + (s[0] + 6) + ' 86 Q' + (s[0] + 11) + ' 78 ' + (s[0] + 11) + ' 70 V42 Z" fill="' + s[1] + '" stroke="#00000033"/><rect x="' + (s[0] - 13) + '" y="38" width="26" height="9" rx="4.5" fill="#fff"/></g>'; }).join('') + '</svg></div>';
   document.body.appendChild(fp);
   setInterval(function () {
     var lg = document.querySelector('#app img.logo.big'), en = lg && lg.closest('.enter, div'), show = false;
@@ -161,18 +165,35 @@
   var cx = cv.getContext('2d'), W = 0, H = 0, F = [], dpr = Math.min(2, window.devicePixelRatio || 1);
   function size() { W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0); }
   size(); addEventListener('resize', size);
-  var N = Math.min(70, Math.round(W / 9));
-  for (var i = 0; i < N; i++) F.push({ x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 2.6, s: 0.4 + Math.random() * 1.1, p: Math.random() * 6.28, a: 0.35 + Math.random() * 0.5 });
-  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var spr = document.createElement('canvas'); spr.width = spr.height = 64; (function () { var g = spr.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); })();
+  var N = Math.min(110, Math.round(W / 6));
+  for (var i = 0; i < N; i++) { var L = i % 10 < 6 ? 0 : (i % 10 < 9 ? 1 : 2); F.push({ L: L, x: Math.random() * W, y: Math.random() * H, r: L === 0 ? 1.2 + Math.random() * 1.2 : L === 1 ? 2.4 + Math.random() * 2 : 7 + Math.random() * 7, s: L === 0 ? 0.35 + Math.random() * 0.4 : L === 1 ? 0.9 + Math.random() * 0.8 : 1.7 + Math.random() * 1.2, p: Math.random() * 6.28, a: L === 0 ? 0.55 : L === 1 ? 0.85 : 0.35 }); }
+  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, T0 = Date.now();
+  // feu réaliste (particules additives) dans la cheminée
+  var fc = fp.querySelector('canvas'), fx = fc.getContext('2d'), FP = [];
+  function fire() {
+    var w = fc.width, h = fc.height; fx.globalCompositeOperation = 'source-over'; fx.clearRect(0, 0, w, h); fx.globalCompositeOperation = 'lighter';
+    for (var k = 0; k < 7; k++) FP.push({ x: w / 2 + (Math.random() - .5) * w * .42, y: h - 8, vx: (Math.random() - .5) * .5, vy: -(1.1 + Math.random() * 1.5), life: 0, max: 38 + Math.random() * 30, r: 9 + Math.random() * 11, e: Math.random() < .07 });
+    for (var i = FP.length - 1; i >= 0; i--) {
+      var q = FP[i]; q.life++; var t = q.life / q.max; if (t >= 1) { FP.splice(i, 1); continue; }
+      q.x += q.vx + Math.sin(q.life * .22 + i) * .45 + (w / 2 - q.x) * .012; q.y += q.vy * (q.e ? 1.3 : 1);
+      if (q.e) { fx.fillStyle = 'rgba(255,' + (150 + Math.random() * 60 | 0) + ',50,' + (1 - t) + ')'; fx.fillRect(q.x, q.y, 1.6, 1.6); continue; }
+      var rr = q.r * (1 - t * .75), R = t < .25 ? 255 : 255, G = Math.round(t < .25 ? 235 - t * 200 : 185 - (t - .25) * 230), B = Math.round(t < .15 ? 150 - t * 600 : 30), al = (t < .15 ? t / .15 : 1 - (t - .15) / .85) * .55;
+      var g = fx.createRadialGradient(q.x, q.y, 0, q.x, q.y, rr); g.addColorStop(0, 'rgba(' + R + ',' + Math.max(40, G) + ',' + Math.max(0, B) + ',' + al + ')'); g.addColorStop(1, 'rgba(255,60,0,0)'); fx.fillStyle = g; fx.beginPath(); fx.arc(q.x, q.y, rr, 0, 6.283); fx.fill();
+    }
+  }
   function loop() {
     if (!document.hidden) {
       cx.clearRect(0, 0, W, H);
       if (!calm) {
+        var wind = Math.sin((Date.now() - T0) / 4200) * .7 + Math.sin((Date.now() - T0) / 1300) * .25;
         for (var i = 0; i < F.length; i++) {
-          var f = F[i]; f.y += f.s; f.p += 0.015; f.x += Math.sin(f.p) * 0.4;
-          if (f.y > H + 5) { f.y = -5; f.x = Math.random() * W; }
-          cx.beginPath(); cx.fillStyle = 'rgba(255,255,255,' + f.a + ')'; cx.arc(f.x, f.y, f.r, 0, 6.283); cx.fill();
+          var f = F[i]; f.y += f.s; f.p += 0.02; f.x += Math.sin(f.p) * (f.L === 2 ? .7 : .35) + wind * (f.L === 0 ? .35 : f.L === 1 ? .7 : 1.2);
+          if (f.y > H + 12) { f.y = -12; f.x = Math.random() * W; } if (f.x > W + 14) f.x = -12; if (f.x < -14) f.x = W + 12;
+          cx.globalAlpha = f.a; cx.drawImage(spr, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
         }
+        cx.globalAlpha = 1;
+        if (fp.style.display !== 'none') fire();
       }
       sync();
     }
