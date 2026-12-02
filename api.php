@@ -1088,13 +1088,13 @@ switch ($a) {
   case 'price_merge': { need_admin(); ensure_prices(); // fusionne un article dans un autre (doublon repéré à la main)
     $a = row('SELECT supplier,nkey FROM inv_items WHERE id=?', [(int)($in['from'] ?? 0)]); $b = row('SELECT supplier,nkey,name FROM inv_items WHERE id=?', [(int)($in['to'] ?? 0)]);
     if (!$a || !$b) fail('Article introuvable.'); q('UPDATE inv_items SET supplier=?, nkey=?, name=? WHERE supplier=? AND nkey=?', [$b['supplier'], $b['nkey'], $b['name'], $a['supplier'], $a['nkey']]); jout(['ok' => true]); }
-  case 'price_add': { need_admin(); ensure_prices();
+  case 'price_add': { need_admin(); ensure_prices(); ignore_user_abort(true); @set_time_limit(150); // la lecture continue même si on quitte la page
     if (setting('gemini_key', '') === '') fail('L\'IA n\'est pas activée (clé Gemini dans Réglages).');
     $fl = []; $names = []; $up = $_FILES['files'] ?? null;
     if ($up && is_array($up['tmp_name'])) foreach ($up['tmp_name'] as $i => $tmp) {
       if ($up['error'][$i] !== UPLOAD_ERR_OK || $up['size'][$i] > 15 * 1024 * 1024) continue;
       $head = (string)@file_get_contents($tmp, false, null, 0, 5);
-      if ($head === '%PDF-') { @mkdir(DATA_DIR . '/invoices', 0775, true); $dst = DATA_DIR . '/invoices/' . date('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.pdf'; if (move_uploaded_file($tmp, $dst)) $fl[] = ['path' => $dst, 'mime' => 'application/pdf']; continue; }
+      if ($head === '%PDF-') { @mkdir(DATA_DIR . '/invoices', 0775, true); $dst = DATA_DIR . '/invoices/' . date('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.pdf'; if (move_uploaded_file($tmp, $dst)) { $fl[] = ['path' => $dst, 'mime' => 'application/pdf']; $names[] = 'invoices/' . basename($dst); } continue; }
       $n = save_photo(['tmp_name' => $tmp, 'error' => $up['error'][$i], 'size' => $up['size'][$i]], 'i'); if ($n) { $names[] = $n; $fl[] = ['path' => DATA_DIR . '/photos/' . $n, 'mime' => 'image/jpeg']; }
     }
     if (!$fl) fail('Ajoute une photo ou un PDF de facture.');

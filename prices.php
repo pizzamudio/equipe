@@ -122,7 +122,8 @@ function price_store(int $docId, array $t, ?string $supplierHint = null, bool $q
 
 function price_files_from_names(string $csv): array { // photos du dossier photos/ → pour Gemini
   $out = [];
-  foreach (explode(',', $csv) as $f) { $f = trim($f); if (preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $f) && is_file(DATA_DIR . '/photos/' . $f)) $out[] = ['path' => DATA_DIR . '/photos/' . $f, 'mime' => 'image/jpeg']; }
+  foreach (explode(',', $csv) as $f) { $f = trim($f);
+    if (preg_match('~^invoices/[A-Za-z0-9_-]+\.pdf$~', $f) && is_file(DATA_DIR . '/' . $f)) { $out[] = ['path' => DATA_DIR . '/' . $f, 'mime' => 'application/pdf']; continue; } if (preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $f) && is_file(DATA_DIR . '/photos/' . $f)) $out[] = ['path' => DATA_DIR . '/photos/' . $f, 'mime' => 'image/jpeg']; }
   return $out;
 }
 
@@ -139,6 +140,14 @@ function prices_process_pending(): array {
     [$t, $err] = gemini_invoice(price_files_from_names((string)$r['photo']));
     if ($t === null) { q('UPDATE inv_docs SET tries=tries+1, note=? WHERE id=?', [mb_substr($err, 0, 190), $d['id']]); if ((int)$d['tries'] + 1 >= 3) q("UPDATE inv_docs SET status='error' WHERE id=?", [$d['id']]); $log[] = 'recep ' . $r['id'] . ' : ' . $err; continue; }
     $s = price_store((int)$d['id'], $t, (string)$r['supplier'], (string)$r['day'] < $recent); $log[] = 'recep ' . $r['id'] . ' : ' . $s['items'] . ' prix';
+  }
+  // documents ajoutés à la main dont la lecture a été coupée (page quittée) : on les relit
+  $man = rows("SELECT id,supplier,photo,tries FROM inv_docs WHERE src='manual' AND status='todo' AND tries<3 AND photo IS NOT NULL AND photo<>'' AND created_at<? ORDER BY id LIMIT 1", [date('Y-m-d H:i:s', time() - 120)]);
+  foreach ($man as $d) {
+    q('UPDATE inv_docs SET tries=tries+1 WHERE id=?', [$d['id']]);
+    [$t, $err] = gemini_invoice(price_files_from_names((string)$d['photo']));
+    if ($t === null) { q('UPDATE inv_docs SET note=? WHERE id=?', [mb_substr($err, 0, 190), $d['id']]); if ((int)$d['tries'] + 1 >= 3) q("UPDATE inv_docs SET status='error' WHERE id=?", [$d['id']]); $log[] = 'manuel ' . $d['id'] . ' : ' . $err; continue; }
+    $s = price_store((int)$d['id'], $t, (string)$d['supplier'], true); $log[] = 'manuel ' . $d['id'] . ' : ' . $s['items'] . ' prix';
   }
   return $log;
 }

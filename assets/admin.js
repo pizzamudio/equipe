@@ -725,6 +725,7 @@ async function prix() {
   V().querySelectorAll('tr[data-pi]').forEach((c) => c.onclick = (e) => { if (e.target.closest('button,select')) return; const d = V().querySelector('[data-pdr="' + c.dataset.pi + '"]'); if (d) d.hidden = !d.hidden; });
   V().querySelectorAll('[data-pdel]').forEach((b) => b.onclick = async () => { if (confirm('Supprimer cette ligne de prix ?')) { await api('price_del', { body: { id: +b.dataset.pdel } }); prix(); } });
   V().querySelectorAll('[data-pmb]').forEach((b) => b.onclick = async () => { const sel = V().querySelector('[data-pm="' + b.dataset.pmb + '"]'); if (!sel.value) { alert('Choisis l\'article avec lequel fusionner.'); return; } if (confirm('Fusionner ces deux articles en un seul ?')) { const r = await api('price_merge', { body: { from: +b.dataset.pmb, to: +sel.value } }); if (r.ok) prix(); else alert(r.error || 'Erreur'); } });
+  clearTimeout(window.__pt); if (j.pending) window.__pt = setTimeout(() => { if (tab === 'prix' && $('#pq') && document.activeElement !== $('#pq')) prix(); }, 15000); // lecture en cours : le tableau se rafraîchit seul
   $('#pq').oninput = (e) => { window.__pq = e.target.value; const p = e.target.selectionStart; prix().then(() => { const x = $('#pq'); if (x) { x.focus(); x.setSelectionRange(p, p); } }); };
   $('#pf').onchange = async (e) => {
     const fs = [...e.target.files].slice(0, 5); if (!fs.length) return; const st = $('#pst'); st.textContent = '🤖 Lecture en cours… (10 à 30 secondes)';
