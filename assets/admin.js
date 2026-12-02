@@ -499,7 +499,16 @@ async function tour() {
 async function direct() {
   const j = await api('live'); if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error || 'Erreur')}</p>`; return; }
   const adm = ROLE === 'admin';
-  V().innerHTML = `<div class="banner" style="margin-bottom:12px;border-color:var(--gold)"><b style="color:var(--gold)">👥 En direct · service du ${j.svc === 'midi' ? 'midi' : 'soir'}</b><div class="mut small">Se met à jour tout seul. Touche une personne pour voir ses tâches.</div></div><div class="stack">${j.board.length ? j.board.map((b) => {
+  if (window.__dsc) { clearInterval(window.__dsc); window.__dsc = null; }
+  let mode = 'tab'; try { mode = localStorage.getItem('dir_mode') || 'tab'; } catch (e) {}
+  const old = document.querySelector('#dtab'), keep = old ? old.scrollTop : 0;
+  const rows = j.board.map((b) => {
+    const nd = b.fin + b.did, nl = b.left.length, tot = nd + nl, fn1 = b.name.split(' ')[0], pc = tot ? Math.round(nd / tot * 100) : 0;
+    const st = !b.here ? '<span style="color:var(--bad)">🔴 absent</span>' : tot && !nl ? '<span style="color:var(--ok)">✅ Fini</span>' : '<span style="color:var(--or)">🟢 en cours</span>';
+    return `<tr style="${b.here ? '' : 'opacity:.6'}"><td><b>${esc(fn1)}</b></td><td>${b.here ? esc(b.wk) : '–'}</td><td style="min-width:90px"><div class="bar" style="height:6px"><i style="width:${pc}%"></i></div><small>${b.here ? nd + '/' + tot : '–'}</small></td><td>${st}</td><td><small>${b.here ? esc(b.left[0] || '') + (nl > 1 ? ' +' + (nl - 1) : '') : (b.plan ? 'prévu ' + esc(b.plan) : '')}</small></td></tr>`;
+  }).join('');
+  const board = `<div style="display:flex;gap:6px;margin-bottom:8px"><button class="btn small ${mode === 'tab' ? '' : 'ghost'}" data-dm="tab">📋 Tableau défilant</button><button class="btn small ${mode === 'card' ? '' : 'ghost'}" data-dm="card">🗂 Cartes</button></div>${mode === 'tab' ? `<div id="dtab" style="max-height:60vh;overflow-y:auto;border:1px solid var(--gold);border-radius:12px"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead style="position:sticky;top:0;background:#191517;color:var(--gold)"><tr><th align="left">Nom</th><th align="left">Site</th><th align="left">Avancée</th><th align="left">État</th><th align="left">Reste</th></tr></thead><tbody>${rows || '<tr><td colspan="5">Personne pour l\'instant.</td></tr>'}</tbody></table></div>` : ''}`;
+  V().innerHTML = board + `<div class="banner" style="margin-bottom:12px;border-color:var(--gold)"><b style="color:var(--gold)">👥 En direct · service du ${j.svc === 'midi' ? 'midi' : 'soir'}</b><div class="mut small">Se met à jour tout seul. Touche une personne pour voir ses tâches.</div></div><div class="stack">${j.board.length ? j.board.map((b) => {
     const nd = b.fin + b.did, nl = b.left.length, tot = nd + nl, fini = b.here && tot > 0 && nl === 0, fn1 = b.name.split(' ')[0];
     const site = b.here ? `<span class="chip" style="font-size:11px;padding:2px 8px;background:${b.wk === 'LDB' ? '#3aa0ff;color:#06131f' : 'var(--or);color:#191517'}">${esc(b.wk)}</span>` : '';
     if (!b.here) return `<div class="card" style="padding:10px 14px;opacity:.65">🔴 <b>${esc(fn1)}</b> <small class="mut">pas connecté${b.plan ? ' (prévu ' + esc(b.pk) + ' à ' + esc(b.plan) + ')' : ''}</small></div>`;
@@ -508,6 +517,19 @@ async function direct() {
       <div style="margin:6px 0 2px;font-size:13px;line-height:1.55">${(b.dn || []).map((x) => `<div style="color:var(--ok)">✓ ${esc(x)}</div>`).join('')}${b.left.map((x) => `<div style="color:var(--or)">• ${esc(x)}</div>`).join('')}${tot ? '' : '<span class="mut">Rien à faire pour l\'instant</span>'}<small class="mut">Connecté depuis ${esc(b.at)} · ${esc(b.where || '')}</small></div>
       ${b.uid ? `<button class="btn small ghost" data-ph="${b.uid}" data-kn="${esc(fn1)}" style="margin-top:8px;margin-right:6px">📷 Voir ses photos</button><button class="btn small ghost" data-kick="${b.uid}" data-kn="${esc(fn1)}" style="margin-top:8px">⏏ Déconnecter ${esc(fn1)}</button>` : ''}</details>`;
   }).join('') : '<div class="card"><small class="mut">Personne de connecté ni de prévu pour l\'instant.</small></div>'}</div>`;
+  V().querySelectorAll('[data-dm]').forEach((k) => k.onclick = () => { try { localStorage.setItem('dir_mode', k.dataset.dm); } catch (e) {} direct(); });
+  const dt = V().querySelector('#dtab');
+  if (dt) {
+    dt.scrollTop = keep; let dir = 1, pause = 0;
+    const hold = () => { pause = Date.now() + 8000; };
+    ['pointerdown', 'wheel', 'touchstart'].forEach((ev) => dt.addEventListener(ev, hold, { passive: true }));
+    window.__dsc = setInterval(() => {
+      if (!document.body.contains(dt)) { clearInterval(window.__dsc); return; }
+      if (Date.now() < pause || dt.scrollHeight <= dt.clientHeight + 2) return;
+      dt.scrollTop += dir;
+      if (dt.scrollTop + dt.clientHeight >= dt.scrollHeight - 1) { dir = -1; pause = Date.now() + 2500; } else if (dt.scrollTop <= 0) { dir = 1; pause = Date.now() + 2500; }
+    }, 40);
+  }
   V().querySelectorAll('[data-ph]').forEach((k) => k.onclick = async (e) => { e.preventDefault(); k.disabled = true; await userPhotos(+k.dataset.ph, k.dataset.kn); k.disabled = false; });
   V().querySelectorAll('[data-kick]').forEach((k) => k.onclick = async (e) => {
     e.preventDefault(); if (!confirm('Déconnecter ' + k.dataset.kn + ' du service ?\nSes tâches restantes seront redistribuées aux autres.')) return;
