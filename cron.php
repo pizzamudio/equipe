@@ -211,6 +211,7 @@ $upd = null;
 try {
   if (setting('auto_update', '1') !== '0') {
     $sha = gh_sha();
+    set_setting('upd_check', now() . ' · ' . ($sha === '' ? 'GitHub injoignable (nouvel essai au prochain passage)' : ($sha === setting('upd_sha', '') ? 'déjà à jour' : ($sha === setting('skip_sha', '') ? 'version ignorée après un retour en arrière' : 'nouvelle version trouvée'))));
     if ($sha && $sha !== setting('upd_sha', '') && $sha !== setting('skip_sha', '')) {
       $r = run_update();
       if (!empty($r['ok'])) {
@@ -220,7 +221,7 @@ try {
           $body = (string)curl_exec($ch); curl_close($ch); $js = json_decode($body, true);
           if (!is_array($js) || empty($js['ok'])) { $rb = rollback_last(); $upd = 'plantage détecté, retour à la version précédente : ' . (!empty($rb['ok']) ? 'ok' : ($rb['error'] ?? '?')); }
         }
-      } else $upd = 'échec : ' . ($r['error'] ?? '?');
+      } else { $upd = 'échec : ' . ($r['error'] ?? '?'); set_setting('upd_check', now() . ' · ' . $upd); }
     }
   }
 } catch (Throwable $e) {}

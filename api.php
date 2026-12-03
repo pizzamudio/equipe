@@ -989,7 +989,7 @@ switch ($a) {
     need_admin();
     $h = hours(); $lines = [];
     foreach ([1,2,3,4,5,6,0] as $d) $lines[] = ['day' => $d, 'name' => ucfirst(DAYS_FR[$d]), 'text' => implode(', ', array_map(fn($w) => $w[0] . '-' . $w[1], $h[(string)$d] ?? []))];
-    jout(['ok' => true, 'cron_last' => setting('cron_last', ''), 'cron_gap' => (int)setting('cron_gap', '0'), 'srv_now' => time(), 'gemini_on' => setting('gemini_key', '') !== '', 'claude_on' => claude_on(), 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '']);
+    jout(['ok' => true, 'cron_last' => setting('cron_last', ''), 'cron_gap' => (int)setting('cron_gap', '0'), 'srv_now' => time(), 'gemini_on' => setting('gemini_key', '') !== '', 'claude_on' => claude_on(), 'upd_check' => setting('upd_check', ''), 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '']);
   }
   case 'settings_set': {
     need_admin();
