@@ -357,6 +357,7 @@ switch ($a) {
         [$sv['id'], $t['id'], $t['title'], $site, $svc, today(), $u['id'], $u['name'], $photo, $ainote, $askrv, 'pending', now()]);
       $rid = (int)db()->lastInsertId();
       push_user($askrv, '📸 Photo à vérifier', explode(' ', $u['name'])[0] . ' te demande de vérifier : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ').', '/admin.html#verif-' . $rid);
+      foreach (rows("SELECT id FROM users WHERE active=1 AND role IN ('admin','manager') AND id<>? AND id<>?", [$askrv, (int)$u['id']]) as $o) push_user((int)$o['id'], '📸 Photo à vérifier', explode(' ', $u['name'])[0] . ' : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ') à valider.', '/admin.html#verif-' . $rid); // le gérant et le responsable sont tous les deux prévenus
     }
     jout(['ok' => true, 'closed' => try_close($site, $svc, $sv), 'rec' => $GLOBALS['svc_rec'] ?? null]);
   }

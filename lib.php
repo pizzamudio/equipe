@@ -624,10 +624,12 @@ function push_roles(array $roles, string $title, string $body, string $url, stri
 // notification à une seule personne (le contenu est lu par le service worker via api.php?a=latest)
 function push_user(int $uid, string $title, string $body, string $url): void {
   set_setting('latest_push_u' . $uid, json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
+  $codes = [];
   foreach (rows('SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.id=? AND u.active=1', [$uid]) as $s) {
-    $code = push_one($s['endpoint']);
+    $code = push_one($s['endpoint']); $codes[] = $code;
     if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
   }
+  set_setting('push_res_u' . $uid, json_encode(['at' => now(), 'title' => mb_substr($title, 0, 40), 'subs' => count($codes), 'codes' => $codes])); // trace : permet de voir si l'envoi a marché (aucun appareil inscrit = personne ne reçoit rien)
 }
 function notify_planning(int $uid): void {
   global $u;
