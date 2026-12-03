@@ -111,7 +111,7 @@ switch ($a) {
       $eq = array_map(fn($e) => ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'], 'last' => null], rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$sk]));
       $out[$sk] = ['tasks' => array_map(fn($t) => norm_task($t, [], $u), $ts), 'equips' => $eq];
     }
-    jout(['ok' => true, 'ai' => setting('gemini_key', '') !== '', 'svc' => $svc, 'sites' => $out]);
+    jout(['ok' => true, 'ai' => ai_on(), 'svc' => $svc, 'sites' => $out]);
   }
   case 'demo_start': { // un employé lance le mode essai : le gérant est prévenu (une fois par 10 min et par personne)
     need_user();
@@ -271,7 +271,7 @@ switch ($a) {
   }
   case 'photo_ai': { // l'IA regarde la photo avant l'envoi (formule gratuite Gemini) ; en cas de doute ou de panne la photo passe
     need_staff(); need_site($site);
-    if (setting('gemini_key', '') === '') jout(['ok' => true, 'ai' => false]);
+    if (!ai_on()) jout(['ok' => true, 'ai' => false]);
     $f = $_FILES['photo'] ?? null; if (!$f || $f['error'] !== UPLOAD_ERR_OK || $f['size'] > 2 * 1024 * 1024) jout(['ok' => true, 'ai' => true, 'verdict' => null]);
     $kk = 'ain_' . date('YmdHi'); $n = (int)setting($kk, '0'); if ($n >= 10) jout(['ok' => true, 'ai' => true, 'verdict' => null]); set_setting($kk, (string)($n + 1)); // la formule gratuite limite les requêtes par minute
     $title = mb_substr(trim((string)($in['title'] ?? '')), 0, 120); $info = mb_substr(trim((string)($in['info'] ?? '')), 0, 200);
@@ -283,12 +283,19 @@ switch ($a) {
     if ($v === null && $err !== '') { set_setting('gemini_err', now() . ' ' . $err); }
     jout(['ok' => true, 'ai' => true, 'verdict' => $v, 'why' => $why, 'tip' => $v === true ? (string)($GLOBALS['gemini_tip'] ?? '') : '']);
   }
+  case 'claude_set': { // Claude (Anthropic) en renfort de Gemini
+    need_admin(); $k = preg_replace('~[\s"\'«»]+~u', '', (string)($in['key'] ?? ''));
+    if ($k === '') { set_setting('claude_key', ''); jout(['ok' => true, 'on' => false]); }
+    if (strlen($k) < 20 || strlen($k) > 300) fail('Clé trop courte ou trop longue : copie-la entièrement depuis console.anthropic.com.');
+    set_setting('claude_key', $k); [$t, $e] = claude_call([['type' => 'text', 'text' => 'Réponds juste : OK']], 20, 0.0, 20);
+    if ($t === null) { set_setting('claude_key', ''); fail('La clé ne marche pas : ' . ($e ?: 'pas de réponse') . '.'); }
+    jout(['ok' => true, 'on' => true]); }
   case 'gemini_set': {
     need_admin(); $k = preg_replace('~[\s"\'«»]+~u', '', (string)($in['key'] ?? ''));
     if ($k === '') { set_setting('gemini_key', ''); jout(['ok' => true, 'on' => false]); }
     if (strlen($k) < 15 || strlen($k) > 300) fail('Clé trop courte ou trop longue (' . strlen($k) . ' caractères reçus) : copie-la entièrement depuis Google AI Studio.');
     set_setting('gemini_key', $k); set_setting('gemini_model', '');
-    [$v, $why, $err] = gemini_ask('Réponds uniquement en JSON {"ok": true, "why": "test"}');
+    [$v, $why, $err] = gemini_ask_g('Réponds uniquement en JSON {"ok": true, "why": "test"}');
     if ($v === null) { set_setting('gemini_key', ''); fail('La clé ne marche pas : ' . ($err ?: 'pas de réponse') . '.'); }
     set_setting('gemini_err', ''); jout(['ok' => true, 'on' => true]);
   }
@@ -981,7 +988,7 @@ switch ($a) {
     need_admin();
     $h = hours(); $lines = [];
     foreach ([1,2,3,4,5,6,0] as $d) $lines[] = ['day' => $d, 'name' => ucfirst(DAYS_FR[$d]), 'text' => implode(', ', array_map(fn($w) => $w[0] . '-' . $w[1], $h[(string)$d] ?? []))];
-    jout(['ok' => true, 'cron_last' => setting('cron_last', ''), 'cron_gap' => (int)setting('cron_gap', '0'), 'srv_now' => time(), 'gemini_on' => setting('gemini_key', '') !== '', 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '']);
+    jout(['ok' => true, 'cron_last' => setting('cron_last', ''), 'cron_gap' => (int)setting('cron_gap', '0'), 'srv_now' => time(), 'gemini_on' => setting('gemini_key', '') !== '', 'claude_on' => claude_on(), 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '']);
   }
   case 'settings_set': {
     need_admin();
@@ -1033,7 +1040,7 @@ switch ($a) {
   }
   case 'assistant_ask': { // assistant IA : lecture seule des données de l'appli ; gérant = 30 jours, responsable = 24 h
     need_mgr(); $q = mb_substr(trim((string)($in['q'] ?? '')), 0, 400); if ($q === '') fail('Écris ta question.');
-    if (setting('gemini_key', '') === '') fail("L'IA n'est pas activée (clé Gemini manquante dans Réglages).");
+    if (!ai_on()) fail("L'IA n'est pas activée (clé manquante dans Réglages).");
     $kk = 'ast_' . date('YmdHi'); $n = (int)setting($kk, '0'); if ($n >= 6) fail('Trop de questions d\'un coup : attends une minute.'); set_setting($kk, (string)($n + 1));
     $admin = $u['role'] === 'admin'; $hist = '';
     foreach (array_slice((array)($in['hist'] ?? []), -3) as $h) if (is_array($h) && isset($h[0], $h[1])) $hist .= 'Question précédente : ' . mb_substr((string)$h[0], 0, 300) . "\nRéponse précédente : " . mb_substr((string)$h[1], 0, 600) . "\n";
@@ -1085,12 +1092,12 @@ switch ($a) {
     usort($out, fn($a, $b) => strcmp(price_key($a['name']), price_key($b['name'])));
     $pend = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='todo'")['c']; $err = (int)row("SELECT COUNT(*) c FROM inv_docs WHERE status='error'")['c'];
     ensure_recep(); $wait = (int)row("SELECT COUNT(*) c FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3))")['c'];
-    jout(['ok' => true, 'waiting' => $wait, 'items' => $out, 'pending' => $pend, 'errors' => $err, 'ai' => setting('gemini_key', '') !== '']); }
+    jout(['ok' => true, 'waiting' => $wait, 'items' => $out, 'pending' => $pend, 'errors' => $err, 'ai' => ai_on()]); }
   case 'price_merge': { need_admin(); ensure_prices(); // fusionne un article dans un autre (doublon repéré à la main)
     $a = row('SELECT supplier,nkey FROM inv_items WHERE id=?', [(int)($in['from'] ?? 0)]); $b = row('SELECT supplier,nkey,name FROM inv_items WHERE id=?', [(int)($in['to'] ?? 0)]);
     if (!$a || !$b) fail('Article introuvable.'); q('UPDATE inv_items SET supplier=?, nkey=?, name=? WHERE supplier=? AND nkey=?', [$b['supplier'], $b['nkey'], $b['name'], $a['supplier'], $a['nkey']]); jout(['ok' => true]); }
   case 'price_add': { need_admin(); ensure_prices(); ignore_user_abort(true); @set_time_limit(150); // la lecture continue même si on quitte la page
-    if (setting('gemini_key', '') === '') fail('L\'IA n\'est pas activée (clé Gemini dans Réglages).');
+    if (!ai_on()) fail('L\'IA n\'est pas activée (clé dans Réglages).');
     $fl = []; $names = []; $up = $_FILES['files'] ?? null;
     if ($up && is_array($up['tmp_name'])) foreach ($up['tmp_name'] as $i => $tmp) {
       if ($up['error'][$i] !== UPLOAD_ERR_OK || $up['size'][$i] > 15 * 1024 * 1024) continue;

@@ -487,7 +487,7 @@ function gemini_models(string $key): array {
   return array_column($c, 0);
 }
 // appel à Gemini (formule gratuite de Google). Retourne [ok(bool|null), pourquoi, erreur]. null = pas de verdict (panne, quota, clé absente) : on laisse passer.
-function gemini_ask(string $prompt, ?string $jpegPath = null): array {
+function gemini_ask_g(string $prompt, ?string $jpegPath = null): array {
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, '', 'pas de clé'];
   $parts = [['text' => $prompt]];
   if ($jpegPath) { $b = @file_get_contents($jpegPath); if ($b === false) return [null, '', 'photo illisible']; $parts[] = ['inline_data' => ['mime_type' => 'image/jpeg', 'data' => base64_encode($b)]]; }
@@ -863,7 +863,7 @@ function build_backup(): string {
 }
 
 // ---------- assistant IA (gérant + responsables) : répond à des questions à partir des données de l'appli ----------
-function gemini_text(string $prompt, int $max = 1200, float $temp = 0.2): array { // [texte|null, erreur]
+function gemini_text_g(string $prompt, int $max = 1200, float $temp = 0.2): array { // [texte|null, erreur]
   $key = setting('gemini_key', ''); if ($key === '' || !function_exists('curl_init')) return [null, 'L\'IA n\'est pas activée (clé Gemini manquante dans Réglages).'];
   $body = json_encode(['contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]], 'generationConfig' => ['temperature' => $temp, 'maxOutputTokens' => $max]]);
   $models = array_filter([setting('gemini_model', '')]) ?: array_slice(gemini_models($key), 0, 3); $err = 'aucun modèle disponible';
@@ -880,6 +880,46 @@ function gemini_text(string $prompt, int $max = 1200, float $temp = 0.2): array 
     }
   }
   return [null, 'L\'IA ne répond pas pour le moment (' . $err . ').'];
+}
+// ---------- Claude (Anthropic) en renfort : prend le relais quand Gemini échoue (ou seul, si Gemini n'a pas de clé) ----------
+function claude_on(): bool { return setting('claude_key', '') !== '' && function_exists('curl_init'); }
+function ai_on(): bool { return setting('gemini_key', '') !== '' || claude_on(); }
+function claude_call(array $blocks, int $max = 1000, float $temp = 0.0, int $timeout = 60): array { // [texte|null, erreur]
+  if (!claude_on()) return [null, 'pas de clé Claude'];
+  $model = setting('claude_model', '') ?: 'claude-haiku-5-5';
+  $body = json_encode(['model' => $model, 'max_tokens' => $max, 'messages' => [['role' => 'user', 'content' => $blocks]]]);
+  $err = '';
+  for ($try = 0; $try < 2; $try++) {
+    $ch = curl_init('https://api.anthropic.com/v1/messages');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-api-key: ' . setting('claude_key', ''), 'anthropic-version: 2023-06-01']]);
+    $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); $j = json_decode((string)$res, true);
+    if ($code === 200 && isset($j['content'][0]['text'])) return [trim((string)$j['content'][0]['text']), ''];
+    $err = 'Claude HTTP ' . $code . (isset($j['error']['message']) ? ' : ' . mb_substr((string)$j['error']['message'], 0, 140) : '');
+    if ($try === 0 && in_array($code, [0, 429, 500, 502, 503, 529], true)) { sleep(3); continue; }
+    break;
+  }
+  return [null, $err];
+}
+function claude_json(string $t): ?array { $a = strpos($t, '{'); $b = strrpos($t, '}'); if ($a === false || $b === false) return null; $r = json_decode(substr($t, $a, $b - $a + 1), true); return is_array($r) ? $r : null; }
+function claude_file_blocks(array $files): array { // [['path'=>..., 'mime'=>...]] → blocs image / PDF
+  $o = [];
+  foreach (array_slice($files, 0, 5) as $f) { $b = @file_get_contents($f['path']); if ($b === false) continue;
+    $o[] = $f['mime'] === 'application/pdf' ? ['type' => 'document', 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => base64_encode($b)]] : ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $f['mime'], 'data' => base64_encode($b)]]; }
+  return $o;
+}
+function gemini_ask(string $prompt, ?string $jpegPath = null): array { // Gemini d'abord, Claude en renfort
+  $r = setting('gemini_key', '') !== '' ? gemini_ask_g($prompt, $jpegPath) : [null, '', 'pas de clé'];
+  if ($r[0] !== null || !claude_on()) return $r;
+  $bl = $jpegPath ? claude_file_blocks([['path' => $jpegPath, 'mime' => 'image/jpeg']]) : []; $bl[] = ['type' => 'text', 'text' => $prompt];
+  [$t, $e] = claude_call($bl, 600, 0.0, 30); $j = $t ? claude_json($t) : null;
+  if (!$j || !array_key_exists('ok', $j)) return [null, '', $r[2] . ($r[2] ? ' / ' : '') . ($e ?: 'réponse Claude inattendue')];
+  $GLOBALS['gemini_tip'] = mb_substr(trim((string)($j['tip'] ?? '')), 0, 110); return [(bool)$j['ok'], mb_substr((string)($j['why'] ?? ''), 0, 160), ''];
+}
+function gemini_text(string $prompt, int $max = 1200, float $temp = 0.2): array { // Gemini d'abord, Claude en renfort
+  $r = setting('gemini_key', '') !== '' ? gemini_text_g($prompt, $max, $temp) : [null, 'pas de clé'];
+  if ($r[0] !== null || !claude_on()) return $r[0] === null && setting('gemini_key', '') === '' ? [null, 'L\'IA n\'est pas activée (clé manquante dans Réglages).'] : $r;
+  [$t, $e] = claude_call([['type' => 'text', 'text' => $prompt]], $max, min(1.0, $temp), 40);
+  return $t !== null ? [$t, ''] : [null, 'L\'IA ne répond pas pour le moment (' . $e . ').'];
 }
 function assistant_context(bool $admin): string {
   ensure_ai_cols(); ensure_assign(); ensure_planning(); ensure_recep();
