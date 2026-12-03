@@ -236,7 +236,8 @@ try { // rappel urgent chaque mardi dès 10h30 pour le responsable : caisses à 
     }
   }
 } catch (Throwable $e) {}
-try { prices_process_pending(); } catch (Throwable $e) {} // lecture IA des bons de livraison récents (prix TTC par article)
+try { prices_process_pending(); } catch (Throwable $e) {}
+try { ai_check_alert(); } catch (Throwable $e) {} // trop de ratés de l'IA : prévient le propriétaire (suggère Claude en renfort) // lecture IA des bons de livraison récents (prix TTC par article)
 try { resync_open(current_svc()); } catch (Throwable $e) {} // répartition remise à jour à chaque passage
 $gp = time() - (int)strtotime((string)setting('cron_last', '2000-01-01')); if ($gp >= 60 && $gp <= 7200) set_setting('cron_gap', (string)$gp); // intervalle réel entre deux passages (pour le compte à rebours de l'admin)
 set_setting('cron_last', now());

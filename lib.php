@@ -907,8 +907,21 @@ function claude_file_blocks(array $files): array { // [['path'=>..., 'mime'=>...
     $o[] = $f['mime'] === 'application/pdf' ? ['type' => 'document', 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => base64_encode($b)]] : ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $f['mime'], 'data' => base64_encode($b)]]; }
   return $o;
 }
+// Suivi des pannes de Gemini : si ça arrive trop souvent, le propriétaire est prévenu qu'il pourrait ajouter Claude en renfort
+function ai_track(bool $ok): void {
+  try { $d = json_decode((string)setting('ai_stat', ''), true); if (!is_array($d) || ($d['day'] ?? '') !== today()) $d = ['day' => today(), 'ok' => 0, 'ko' => 0, 'alerted' => 0];
+    $d[$ok ? 'ok' : 'ko']++; set_setting('ai_stat', json_encode($d)); } catch (Throwable $e) {}
+}
+function ai_check_alert(): void {
+  if (claude_on() || setting('gemini_key', '') === '') return;
+  $d = json_decode((string)setting('ai_stat', ''), true); if (!is_array($d) || ($d['day'] ?? '') !== today() || !empty($d['alerted'])) return;
+  $tot = (int)$d['ok'] + (int)$d['ko']; if ((int)$d['ko'] < 5 || $tot === 0 || (int)$d['ko'] / $tot < 0.3) return;
+  $d['alerted'] = 1; set_setting('ai_stat', json_encode($d));
+  push_roles(['admin'], '🤖 L\'IA a beaucoup raté aujourd\'hui', (int)$d['ko'] . ' échecs sur ' . $tot . ' demandes (Gemini). Il serait peut-être temps d\'ajouter Claude en renfort : Réglages → « Claude en renfort ».', '/admin.html', 'ai_fail');
+}
 function gemini_ask(string $prompt, ?string $jpegPath = null): array { // Gemini d'abord, Claude en renfort
   $r = setting('gemini_key', '') !== '' ? gemini_ask_g($prompt, $jpegPath) : [null, '', 'pas de clé'];
+  if (setting('gemini_key', '') !== '' && $r[2] !== 'photo illisible') ai_track($r[0] !== null);
   if ($r[0] !== null || !claude_on()) return $r;
   $bl = $jpegPath ? claude_file_blocks([['path' => $jpegPath, 'mime' => 'image/jpeg']]) : []; $bl[] = ['type' => 'text', 'text' => $prompt];
   [$t, $e] = claude_call($bl, 600, 0.0, 30); $j = $t ? claude_json($t) : null;
@@ -917,6 +930,7 @@ function gemini_ask(string $prompt, ?string $jpegPath = null): array { // Gemini
 }
 function gemini_text(string $prompt, int $max = 1200, float $temp = 0.2): array { // Gemini d'abord, Claude en renfort
   $r = setting('gemini_key', '') !== '' ? gemini_text_g($prompt, $max, $temp) : [null, 'pas de clé'];
+  if (setting('gemini_key', '') !== '') ai_track($r[0] !== null);
   if ($r[0] !== null || !claude_on()) return $r[0] === null && setting('gemini_key', '') === '' ? [null, 'L\'IA n\'est pas activée (clé manquante dans Réglages).'] : $r;
   [$t, $e] = claude_call([['type' => 'text', 'text' => $prompt]], $max, min(1.0, $temp), 40);
   return $t !== null ? [$t, ''] : [null, 'L\'IA ne répond pas pour le moment (' . $e . ').'];

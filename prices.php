@@ -51,6 +51,7 @@ function invoice_prompt(string $focus = ''): string {
 }
 function gemini_invoice(array $files, string $focus = ''): array { // Gemini d'abord, Claude en renfort
   $r = setting('gemini_key', '') !== '' ? gemini_invoice_g($files, $focus) : [null, 'pas de clé Gemini'];
+  if (setting('gemini_key', '') !== '') ai_track($r[0] !== null);
   if ($r[0] !== null || !claude_on()) return $r;
   $bl = claude_file_blocks($files); if (!$bl) return [null, 'document illisible']; $bl[] = ['type' => 'text', 'text' => invoice_prompt($focus)];
   [$t, $e] = claude_call($bl, 8000, 0.0, 90); $j = $t ? claude_json($t) : null;
