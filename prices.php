@@ -12,6 +12,7 @@ function ensure_prices(): void {
   foreach (['ht REAL NULL', 'pack_ht REAL NULL', 'pack_qty REAL NULL', 'pack_ttc REAL NULL', 'site VARCHAR(10) NULL'] as $c) { try { db()->exec('ALTER TABLE inv_items ADD COLUMN ' . $c); } catch (Throwable $e) {} }
   try { db()->exec('ALTER TABLE inv_docs ADD COLUMN site VARCHAR(10) NULL'); } catch (Throwable $e) {}
   db()->exec("CREATE TABLE IF NOT EXISTS inv_stock(id $ai, site VARCHAR(10), period VARCHAR(7), supplier VARCHAR(100), nkey VARCHAR(160), name VARCHAR(160), qty REAL NULL, updated_at VARCHAR(19))$tail");
+  try { db()->exec('ALTER TABLE inv_stock ADD COLUMN opened TINYINT DEFAULT 0'); } catch (Throwable $e) {}
   if (!setting('prix_site_fill')) { // les prix déjà lus sont rangés dans la pizzeria où la livraison a été photographiée
     set_setting('prix_site_fill', '1');
     try { db()->exec("UPDATE inv_docs SET site=(SELECT r.site FROM receptions r WHERE r.id=inv_docs.recep_id) WHERE site IS NULL AND recep_id IS NOT NULL"); db()->exec("UPDATE inv_items SET site=(SELECT d.site FROM inv_docs d WHERE d.id=inv_items.doc_id) WHERE site IS NULL"); } catch (Throwable $e) {}
