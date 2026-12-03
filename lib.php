@@ -370,6 +370,13 @@ function ensure_chores(): void {
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS chores(id $ai, site VARCHAR(10), title VARCHAR(200), info TEXT NULL, service VARCHAR(10) DEFAULT 'soir', photo_req TINYINT DEFAULT 0, every_days INT DEFAULT 14, next_day VARCHAR(10) NULL, last_done VARCHAR(10) NULL, notified_day VARCHAR(10) NULL, active TINYINT DEFAULT 1)$tail");
   if (!setting('chores_grp_col')) { foreach (['ALTER TABLE chores ADD COLUMN grp VARCHAR(30) NULL', 'ALTER TABLE chores ADD COLUMN day_off TINYINT DEFAULT 0'] as $q0) { try { db()->exec($q0); } catch (Throwable $e) {} } set_setting('chores_grp_col', '1'); }
+  if (!setting('seed_ldb_hebdo_1')) { // corvées de la semaine à LDB (une fois par semaine, photo obligatoire, au service du soir)
+    set_setting('seed_ldb_hebdo_1', '1');
+    foreach (['Plinthes', 'Nacos', 'Vitre de la porte', 'Panneau de la plonge', 'Dessous des frigos', 'Dessus des frigos', 'Étagère des boissons : tout enlever, nettoyer, remettre', 'Murs des toilettes', 'Porte arrière côté poubelles', 'Étagère des boîtes à pizza', 'Derrière le four', 'Dessous des étagères côté cuisine', 'Clôture', 'Carte pizza'] as $t0) {
+      if (row("SELECT id FROM chores WHERE site='ldb' AND title=? AND active=1", [$t0])) continue;
+      q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,active) VALUES('ldb',?,'','soir',1,7,?,1)", [$t0, chore_period_pick('week', 'ldb', 0, true)]);
+    }
+  }
   if (!setting('chores_weekday_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN weekday TINYINT NULL'); } catch (Throwable $e) {} set_setting('chores_weekday_col', '1'); }
 }
 // prochain jour de la semaine donné (1=lundi … 6=samedi), strictement après aujourd'hui
