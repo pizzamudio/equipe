@@ -9,7 +9,13 @@ function ensure_prices(): void {
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS inv_docs(id $ai, src VARCHAR(10), recep_id INT NULL, supplier VARCHAR(100) NULL, doc_date VARCHAR(10) NULL, photo TEXT NULL, status VARCHAR(10), tries INT DEFAULT 0, note VARCHAR(200) NULL, created_at VARCHAR(19))$tail");
   db()->exec("CREATE TABLE IF NOT EXISTS inv_items(id $ai, doc_id INT, supplier VARCHAR(100), name VARCHAR(160), nkey VARCHAR(160), qty REAL NULL, unit VARCHAR(20) NULL, ttc REAL, vat REAL NULL, est TINYINT DEFAULT 0, day VARCHAR(10), created_at VARCHAR(19))$tail");
-  foreach (['ht REAL NULL', 'pack_ht REAL NULL', 'pack_qty REAL NULL', 'pack_ttc REAL NULL'] as $c) { try { db()->exec('ALTER TABLE inv_items ADD COLUMN ' . $c); } catch (Throwable $e) {} }
+  foreach (['ht REAL NULL', 'pack_ht REAL NULL', 'pack_qty REAL NULL', 'pack_ttc REAL NULL', 'site VARCHAR(10) NULL'] as $c) { try { db()->exec('ALTER TABLE inv_items ADD COLUMN ' . $c); } catch (Throwable $e) {} }
+  try { db()->exec('ALTER TABLE inv_docs ADD COLUMN site VARCHAR(10) NULL'); } catch (Throwable $e) {}
+  db()->exec("CREATE TABLE IF NOT EXISTS inv_stock(id $ai, site VARCHAR(10), period VARCHAR(7), supplier VARCHAR(100), nkey VARCHAR(160), name VARCHAR(160), qty REAL NULL, updated_at VARCHAR(19))$tail");
+  if (!setting('prix_site_fill')) { // les prix déjà lus sont rangés dans la pizzeria où la livraison a été photographiée
+    set_setting('prix_site_fill', '1');
+    try { db()->exec("UPDATE inv_docs SET site=(SELECT r.site FROM receptions r WHERE r.id=inv_docs.recep_id) WHERE site IS NULL AND recep_id IS NOT NULL"); db()->exec("UPDATE inv_items SET site=(SELECT d.site FROM inv_docs d WHERE d.id=inv_items.doc_id) WHERE site IS NULL"); } catch (Throwable $e) {}
+  }
 }
 
 function price_key(string $s): string { // clé de rapprochement : sans accents/majuscules/ponctuation, nombres et unités normalisés, mots dans l'ordre alphabétique
@@ -96,9 +102,10 @@ function gemini_invoice_g(array $files, string $focus = ''): array {
 // Enregistre les lignes lues (HT, TVA, TTC, pack/unité), évite les doublons, compare avec le dernier prix connu, prévient en cas de hausse.
 function price_store(int $docId, array $t, ?string $supplierHint = null, bool $quiet = false): array {
   ensure_prices();
+  $site = (string)((row('SELECT site FROM inv_docs WHERE id=?', [$docId]) ?: [])['site'] ?? ''); // chaque pizzeria a ses propres prix
   $sup = trim((string)($t['supplier'] ?? '')) ?: (string)$supplierHint; $sup = mb_substr($sup !== '' ? $sup : 'Fournisseur inconnu', 0, 100); $sup = price_supplier($sup);
   $date = (isset($t['date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$t['date'])) ? $t['date'] : today();
-  $known = rows('SELECT DISTINCT nkey,name FROM inv_items WHERE supplier=?', [$sup]);
+  $known = rows("SELECT DISTINCT nkey,name FROM inv_items WHERE supplier=? AND COALESCE(site,'')=?", [$sup, $site]);
   $n = 0; $hikes = []; $seen = [];
   foreach (array_slice((array)($t['lines'] ?? []), 0, 80) as $l) {
     $name = trim((string)($l['name'] ?? '')); if ($name === '' || mb_strlen($name) > 160) continue;
@@ -123,11 +130,11 @@ function price_store(int $docId, array $t, ?string $supplierHint = null, bool $q
     $nk = price_key($name); if ($nk === '') continue;
     foreach ($known as $k0) if (price_same((string)$k0['nkey'], $nk)) { $nk = (string)$k0['nkey']; $name = (string)$k0['name']; break; } // même article déjà connu : on le met à jour, jamais de doublon
     if (isset($seen[$nk])) continue; $seen[$nk] = 1; if (!array_filter($known, fn($k0) => $k0['nkey'] === $nk)) $known[] = ['nkey' => $nk, 'name' => $name];
-    $prev = row('SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? ORDER BY day DESC, id DESC LIMIT 1', [$sup, $nk]);
+    $prev = row("SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? AND COALESCE(site,'')=? ORDER BY day DESC, id DESC LIMIT 1", [$sup, $nk, $site]);
     $unit = mb_substr(trim((string)($l['unit'] ?? '')), 0, 20) ?: null;
-    $dupe = false; foreach (rows('SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? AND day=?', [$sup, $nk, $date]) as $o) { if (($o['ht'] === null ? null : round((float)$o['ht'], 2)) === $ht && ($o['ttc'] === null ? null : round((float)$o['ttc'], 2)) === $ttc) { $dupe = true; break; } }
+    $dupe = false; foreach (rows("SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? AND day=? AND COALESCE(site,'')=?", [$sup, $nk, $date, $site]) as $o) { if (($o['ht'] === null ? null : round((float)$o['ht'], 2)) === $ht && ($o['ttc'] === null ? null : round((float)$o['ttc'], 2)) === $ttc) { $dupe = true; break; } }
     if ($dupe) continue; // même ligne déjà enregistrée (document relu) : pas de doublon
-    q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at,ht,pack_ht,pack_qty,pack_ttc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$docId, $sup, mb_substr($name, 0, 160), $nk, $qty, $unit, $ttc, $vat, 0, $date, now(), $ht, $packHt, $packq, $packTtc]);
+    q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at,ht,pack_ht,pack_qty,pack_ttc,site) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$docId, $sup, mb_substr($name, 0, 160), $nk, $qty, $unit, $ttc, $vat, 0, $date, now(), $ht, $packHt, $packq, $packTtc, $site !== '' ? $site : null]);
     $n++;
     if ($prev) { $a = ($ht !== null && $prev['ht'] !== null) ? [(float)$prev['ht'], $ht] : (($ttc !== null && $prev['ttc'] !== null) ? [(float)$prev['ttc'], $ttc] : null);
       if ($a && $a[1] > $a[0] + 0.004) $hikes[] = ['name' => $name, 'from' => $a[0], 'to' => $a[1], 'pct' => ($a[1] / $a[0] - 1) * 100, 'ht' => $ht !== null && $prev['ht'] !== null]; }
@@ -137,7 +144,8 @@ function price_store(int $docId, array $t, ?string $supplierHint = null, bool $q
     usort($hikes, fn($a, $b) => $b['pct'] <=> $a['pct']);
     $f = fn($x) => number_format($x, 2, ',', '') . ' €';
     $lines = array_map(fn($h) => $h['name'] . ' ' . $f($h['from']) . ' → ' . $f($h['to']) . ($h['ht'] ? ' HT' : ' TTC') . ' (+' . number_format($h['pct'], 1, ',', '') . ' %)', array_slice($hikes, 0, 3));
-    push_roles(['admin'], '📈 Hausse de prix · ' . $sup, implode(' · ', $lines) . (count($hikes) > 3 ? ' · +' . (count($hikes) - 3) . ' autre(s)' : ''), '/admin.html#prix', 'latest_push');
+    global $SITES; $sn = $site !== '' ? ' · ' . ($SITES[$site]['name'] ?? $site) : '';
+    push_roles(['admin'], '📈 Hausse de prix · ' . $sup . $sn, implode(' · ', $lines) . (count($hikes) > 3 ? ' · +' . (count($hikes) - 3) . ' autre(s)' : ''), '/admin.html#prix', 'latest_push');
   }
   return ['items' => $n, 'hikes' => count($hikes), 'supplier' => $sup];
 }
@@ -157,10 +165,10 @@ function prices_process_pending(int $max = 2): array {
   if (time() - (int)setting('prices_lock', '0') < 100) return []; // une lecture est déjà en cours : pas de double lecture
   set_setting('prices_lock', (string)time());
   $recent = date('Y-m-d', time() - 3 * 86400); $log = [];
-  $todo = rows("SELECT r.id,r.supplier,r.photo,r.day FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3)) ORDER BY r.day, r.id LIMIT " . max(1, min(4, $max)));
+  $todo = rows("SELECT r.id,r.supplier,r.photo,r.day,r.site FROM receptions r WHERE r.photo IS NOT NULL AND r.photo<>'' AND NOT EXISTS (SELECT 1 FROM inv_docs d WHERE d.recep_id=r.id AND (d.status<>'todo' OR d.tries>=3)) ORDER BY r.day, r.id LIMIT " . max(1, min(4, $max)));
   foreach ($todo as $r) {
     $d = row('SELECT id,tries,note FROM inv_docs WHERE recep_id=?', [$r['id']]);
-    if (!$d) { q("INSERT INTO inv_docs(src,recep_id,supplier,photo,status,tries,created_at) VALUES('recep',?,?,?,'todo',0,?)", [$r['id'], $r['supplier'], $r['photo'], now()]); $d = ['id' => (int)db()->lastInsertId(), 'tries' => 0]; }
+    if (!$d) { q("INSERT INTO inv_docs(src,recep_id,supplier,photo,status,tries,created_at,site) VALUES('recep',?,?,?,'todo',0,?,?)", [$r['id'], $r['supplier'], $r['photo'], now(), $r['site']]); $d = ['id' => (int)db()->lastInsertId(), 'tries' => 0]; }
     [$t, $err] = gemini_invoice(price_files_from_names((string)$r['photo']));
     if ($t === null) { q('UPDATE inv_docs SET tries=tries+1, note=? WHERE id=?', [mb_substr($err, 0, 190), $d['id']]); if ((int)$d['tries'] + 1 >= 3) q("UPDATE inv_docs SET status='error' WHERE id=?", [$d['id']]); $log[] = 'recep ' . $r['id'] . ' : ' . $err; continue; }
     $s = price_store((int)$d['id'], $t, (string)$r['supplier'], (string)$r['day'] < $recent || (($d['note'] ?? '') === 'reread')); $log[] = 'recep ' . $r['id'] . ' : ' . $s['items'] . ' prix';
@@ -175,4 +183,18 @@ function prices_process_pending(int $max = 2): array {
   }
   set_setting('prices_lock', '0');
   return $log;
+}
+
+function price_list(string $site): array { // tableau des prix d'UNE pizzeria ('none' = lignes pas encore classées)
+  ensure_prices();
+  $w = $site === 'none' ? "(site IS NULL OR site='')" : 'site=?';
+  $all = rows('SELECT id,supplier,name,nkey,ht,vat,ttc,pack_ht,pack_qty,pack_ttc,unit,day FROM inv_items WHERE ' . $w . ' ORDER BY day, id', $site === 'none' ? [] : [$site]); $g = [];
+  foreach ($all as $r) { $k = $r['supplier'] . '|' . $r['nkey']; $g[$k]['h'][] = [$r['day'], $r['ht'] !== null ? (float)$r['ht'] : null, $r['ttc'] !== null ? (float)$r['ttc'] : null]; $g[$k]['last'] = $r; }
+  $out = [];
+  foreach ($g as $x) { $l = $x['last']; $h = $x['h']; $n = count($h); $useHt = $l['ht'] !== null; $cur = $useHt ? $h[$n - 1][1] : $h[$n - 1][2]; $prev = $n > 1 ? $h[$n - 2][$useHt ? 1 : 2] : null;
+    $f = fn($v) => $v === null ? null : (float)$v;
+    $out[] = ['id' => (int)$l['id'], 'supplier' => $l['supplier'], 'name' => $l['name'], 'nkey' => $l['nkey'], 'ht' => $f($l['ht']), 'vat' => $f($l['vat']), 'ttc' => $f($l['ttc']), 'pack_ht' => $f($l['pack_ht']), 'pack_qty' => $f($l['pack_qty']), 'pack_ttc' => $f($l['pack_ttc']), 'unit' => $l['unit'], 'day' => $l['day'],
+      'pct' => ($prev && $cur) ? round(($cur / $prev - 1) * 100, 1) : null, 'hist' => array_map(fn($z) => [$z[0], $z[1] ?? $z[2]], array_slice($h, -8))]; }
+  usort($out, fn($a, $b) => strcmp(price_key($a['name']), price_key($b['name'])));
+  return $out;
 }
