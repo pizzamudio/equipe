@@ -1136,14 +1136,15 @@ switch ($a) {
     $old = ['ht' => $it['ht'], 'ttc' => $it['ttc']];
     q('DELETE FROM inv_items WHERE id=?', [$it['id']]);
     $s = price_store((int)$it['doc_id'], ['supplier' => $it['supplier'], 'date' => $it['day'], 'lines' => [$hit]], (string)$it['supplier'], true);
-    if (!$s['items']) { q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at,ht,pack_ht,pack_qty,pack_ttc,site) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$it['doc_id'], $it['supplier'], $it['name'], $it['nkey'], $it['qty'], $it['unit'], $it['ttc'], $it['vat'], 0, $it['day'], $it['created_at'], $it['ht'], $it['pack_ht'], $it['pack_qty'], $it['pack_ttc'], $it['site']]); fail('Relecture sans prix exploitable : ancien prix conservé.'); }
+    if (!$s['items']) { q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at,ht,pack_ht,pack_qty,pack_ttc,site,cat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$it['doc_id'], $it['supplier'], $it['name'], $it['nkey'], $it['qty'], $it['unit'], $it['ttc'], $it['vat'], 0, $it['day'], $it['created_at'], $it['ht'], $it['pack_ht'], $it['pack_qty'], $it['pack_ttc'], $it['site'], $it['cat']]); fail('Relecture sans prix exploitable : ancien prix conservé.'); }
     $nw = row('SELECT ht,ttc,pack_qty,pack_ht FROM inv_items WHERE doc_id=? AND nkey=? ORDER BY id DESC LIMIT 1', [$it['doc_id'], $it['nkey']]);
     jout(['ok' => true, 'old' => $old, 'new' => $nw]); }
   case 'inv_sheet': { need_admin(); ensure_prices(); global $SITES; // feuille d'inventaire d'une pizzeria pour un mois : articles = ceux du tableau des prix de CETTE pizzeria
     $st = (string)($_GET['site'] ?? $in['site'] ?? '400'); if (!isset($SITES[$st])) $st = '400'; $pe = (string)($_GET['period'] ?? $in['period'] ?? date('Y-m')); if (!preg_match('/^\d{4}-\d{2}$/', $pe)) $pe = date('Y-m');
     $sv = []; $op = []; foreach (rows('SELECT supplier,nkey,qty,opened FROM inv_stock WHERE site=? AND period=?', [$st, $pe]) as $r0) { $sv[$r0['supplier'] . '|' . $r0['nkey']] = $r0['qty'] === null ? null : (float)$r0['qty']; $op[$r0['supplier'] . '|' . $r0['nkey']] = (int)$r0['opened']; }
-    $items = array_map(fn($i) => ['supplier' => $i['supplier'], 'nkey' => $i['nkey'], 'name' => $i['name'], 'unit' => $i['unit'], 'ht' => $i['ht'], 'vat' => $i['vat'], 'ttc' => $i['ttc'], 'qty' => $sv[$i['supplier'] . '|' . $i['nkey']] ?? null, 'opened' => $op[$i['supplier'] . '|' . $i['nkey']] ?? 0], price_list($st));
-    usort($items, fn($a, $b) => strcmp($a['supplier'], $b['supplier']) ?: strcmp(price_key($a['name']), price_key($b['name'])));
+    $items = array_map(fn($i) => ['supplier' => $i['supplier'], 'nkey' => $i['nkey'], 'name' => $i['name'], 'unit' => $i['unit'], 'ht' => $i['ht'], 'vat' => $i['vat'], 'ttc' => $i['ttc'], 'cat' => $i['cat'], 'qty' => $sv[$i['supplier'] . '|' . $i['nkey']] ?? null, 'opened' => $op[$i['supplier'] . '|' . $i['nkey']] ?? 0], price_list($st));
+    $co = ['boissons' => 0, 'frais' => 1, 'surgele' => 2, 'sec' => 3, 'autre' => 4];
+    usort($items, fn($a, $b) => ($co[$a['cat']] ?? 4) <=> ($co[$b['cat']] ?? 4) ?: strcmp($a['supplier'], $b['supplier']) ?: strcmp(price_key($a['name']), price_key($b['name'])));
     jout(['ok' => true, 'site' => $st, 'site_name' => $SITES[$st]['name'], 'period' => $pe, 'items' => $items]); }
   case 'inv_save': { need_admin(); ensure_prices(); global $SITES; // enregistre une quantité comptée (vide = effacer)
     $st = (string)($in['site'] ?? ''); $pe = (string)($in['period'] ?? ''); if (!isset($SITES[$st]) || !preg_match('/^\d{4}-\d{2}$/', $pe)) fail('Pizzeria ou mois invalide.');
@@ -1155,11 +1156,16 @@ switch ($a) {
   case 'inv_export': { need_admin(); ensure_prices(); global $SITES; // fichier Excel (CSV) de l'inventaire
     $st = (string)($_GET['site'] ?? '400'); if (!isset($SITES[$st])) $st = '400'; $pe = (string)($_GET['period'] ?? date('Y-m')); if (!preg_match('/^\d{4}-\d{2}$/', $pe)) $pe = date('Y-m');
     $sv = []; $op = []; foreach (rows('SELECT supplier,nkey,qty,opened FROM inv_stock WHERE site=? AND period=?', [$st, $pe]) as $r0) { $sv[$r0['supplier'] . '|' . $r0['nkey']] = $r0['qty'] === null ? null : (float)$r0['qty']; $op[$r0['supplier'] . '|' . $r0['nkey']] = (int)$r0['opened']; }
-    $its = price_list($st); usort($its, fn($a, $b) => strcmp($a['supplier'], $b['supplier']) ?: strcmp(price_key($a['name']), price_key($b['name'])));
+    $its = price_list($st); $co = ['boissons' => 0, 'frais' => 1, 'surgele' => 2, 'sec' => 3, 'autre' => 4]; $cn = ['boissons' => 'Boissons', 'frais' => 'Frais', 'surgele' => 'Surgelé', 'sec' => 'Sec', 'autre' => 'Non classé'];
+    usort($its, fn($a, $b) => ($co[$a['cat']] ?? 4) <=> ($co[$b['cat']] ?? 4) ?: strcmp($a['supplier'], $b['supplier']) ?: strcmp(price_key($a['name']), price_key($b['name'])));
     $n = fn($x) => $x === null ? '' : number_format((float)$x, 2, ',', ''); $cell = fn($x) => '"' . str_replace('"', '""', (string)$x) . '"';
-    $out = "\xEF\xBB\xBF" . 'sep=;' . "\r\n" . implode(';', array_map($cell, ['Pizzeria', 'Mois', 'Fournisseur', 'Article', 'Prix unitaire HT', 'TVA %', 'Prix unitaire TTC', 'Quantité comptée', 'Entamé'])) . "\r\n";
-    foreach ($its as $i) { $qv = $sv[$i['supplier'] . '|' . $i['nkey']] ?? null;       $out .= implode(';', [$cell($SITES[$st]['name']), $cell($pe), $cell($i['supplier']), $cell($i['name']), $n($i['ht']), $i['vat'] === null ? '' : str_replace('.', ',', (string)$i['vat']), $n($i['ttc']), $qv === null ? '' : str_replace('.', ',', (string)$qv), !empty($op[$i['supplier'] . '|' . $i['nkey']]) ? 'Oui' : '']) . "\r\n"; }
+    $out = "\xEF\xBB\xBF" . 'sep=;' . "\r\n" . implode(';', array_map($cell, ['Pizzeria', 'Mois', 'Rayon', 'Fournisseur', 'Article', 'Prix unitaire HT', 'TVA %', 'Prix unitaire TTC', 'Quantité comptée', 'Entamé'])) . "\r\n";
+    foreach ($its as $i) { $qv = $sv[$i['supplier'] . '|' . $i['nkey']] ?? null;       $out .= implode(';', [$cell($SITES[$st]['name']), $cell($pe), $cell($cn[$i['cat']] ?? 'Non classé'), $cell($i['supplier']), $cell($i['name']), $n($i['ht']), $i['vat'] === null ? '' : str_replace('.', ',', (string)$i['vat']), $n($i['ttc']), $qv === null ? '' : str_replace('.', ',', (string)$qv), !empty($op[$i['supplier'] . '|' . $i['nkey']]) ? 'Oui' : '']) . "\r\n"; }
     header_remove('Content-Type'); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename="inventaire-' . $st . '-' . $pe . '.csv"'); echo $out; exit; }
+  case 'price_cat': { need_admin(); ensure_prices(); // change le rayon d'un article (toutes ses lignes dans cette pizzeria)
+    $c = (string)($in['cat'] ?? ''); if (!in_array($c, ['boissons', 'frais', 'surgele', 'sec', 'autre'], true)) fail('Rayon invalide.');
+    $it = row('SELECT supplier,nkey,site FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); if (!$it) fail('Article introuvable.');
+    q("UPDATE inv_items SET cat=? WHERE supplier=? AND nkey=? AND COALESCE(site,'')=?", [$c, $it['supplier'], $it['nkey'], (string)$it['site']]); jout(['ok' => true]); }
   case 'price_del': need_admin(); ensure_prices(); q('DELETE FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)

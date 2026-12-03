@@ -9,10 +9,14 @@ function ensure_prices(): void {
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS inv_docs(id $ai, src VARCHAR(10), recep_id INT NULL, supplier VARCHAR(100) NULL, doc_date VARCHAR(10) NULL, photo TEXT NULL, status VARCHAR(10), tries INT DEFAULT 0, note VARCHAR(200) NULL, created_at VARCHAR(19))$tail");
   db()->exec("CREATE TABLE IF NOT EXISTS inv_items(id $ai, doc_id INT, supplier VARCHAR(100), name VARCHAR(160), nkey VARCHAR(160), qty REAL NULL, unit VARCHAR(20) NULL, ttc REAL, vat REAL NULL, est TINYINT DEFAULT 0, day VARCHAR(10), created_at VARCHAR(19))$tail");
-  foreach (['ht REAL NULL', 'pack_ht REAL NULL', 'pack_qty REAL NULL', 'pack_ttc REAL NULL', 'site VARCHAR(10) NULL'] as $c) { try { db()->exec('ALTER TABLE inv_items ADD COLUMN ' . $c); } catch (Throwable $e) {} }
+  foreach (['ht REAL NULL', 'pack_ht REAL NULL', 'pack_qty REAL NULL', 'pack_ttc REAL NULL', 'site VARCHAR(10) NULL', 'cat VARCHAR(10) NULL'] as $c) { try { db()->exec('ALTER TABLE inv_items ADD COLUMN ' . $c); } catch (Throwable $e) {} }
   try { db()->exec('ALTER TABLE inv_docs ADD COLUMN site VARCHAR(10) NULL'); } catch (Throwable $e) {}
   db()->exec("CREATE TABLE IF NOT EXISTS inv_stock(id $ai, site VARCHAR(10), period VARCHAR(7), supplier VARCHAR(100), nkey VARCHAR(160), name VARCHAR(160), qty REAL NULL, updated_at VARCHAR(19))$tail");
   try { db()->exec('ALTER TABLE inv_stock ADD COLUMN opened TINYINT DEFAULT 0'); } catch (Throwable $e) {}
+  if (!setting('prix_cat_fill')) { // rayon (boissons / frais / surgelé / sec) deviné d'après le nom pour les articles déjà lus ; modifiable à la main
+    set_setting('prix_cat_fill', '1');
+    try { foreach (rows("SELECT DISTINCT supplier,nkey,name FROM inv_items WHERE cat IS NULL") as $r0) q("UPDATE inv_items SET cat=? WHERE supplier=? AND nkey=? AND cat IS NULL", [price_cat_guess((string)$r0['name']), $r0['supplier'], $r0['nkey']]); } catch (Throwable $e) {}
+  }
   if (!setting('prix_site_fill')) { // les prix déjà lus sont rangés dans la pizzeria où la livraison a été photographiée
     set_setting('prix_site_fill', '1');
     try { db()->exec("UPDATE inv_docs SET site=(SELECT r.site FROM receptions r WHERE r.id=inv_docs.recep_id) WHERE site IS NULL AND recep_id IS NOT NULL"); db()->exec("UPDATE inv_items SET site=(SELECT d.site FROM inv_docs d WHERE d.id=inv_items.doc_id) WHERE site IS NULL"); } catch (Throwable $e) {}
@@ -51,8 +55,8 @@ function price_vat($v): ?float { // taux lu sur le document : 2,1 % et 8,5 % (ar
 // Envoie les images/PDF à Gemini et renvoie le JSON lu : [tableau|null, erreur]
 function invoice_prompt(string $focus = ''): string {
   $prompt = "Tu lis une facture ou un bon de livraison d'un fournisseur de pizzeria (La Réunion : TVA 8,5 % ou 2,1 %). "
-    . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"unit\":\"kg|pce|l|colis|carton|sac|barquette|autre\",\"price_ht\":prix HT tel que facturé pour UNE unité de vente ou null,\"price_ttc\":prix TTC tel que facturé ou null,\"price_per\":\"unit\" si le prix lu est DÉJÀ le prix d'un seul article (colonne PU, prix unitaire, prix au kg ou à la pièce) ou en cas de doute, \"pack\" seulement si le prix lu est clairement celui d'un lot entier de plusieurs articles,\"pack_qty\":nombre d'articles du lot SI price_per vaut pack (ex 6, 12, 24) sinon null,\"vat_rate\":taux de TVA de la ligne en % tel qu'indiqué (8.5, 2.1, ou un autre taux s'il est écrit) ou null si non indiqué,\"line_total_ht\":total HT de la ligne ou null,\"qty\":quantité commandée ou null}]}. "
-    . "Règles : donne le prix d'UNE unité de vente (pas le total de la ligne) ; si le prix concerne un pack de plusieurs articles, mets le prix du pack dans price_ht et le nombre d'articles dans pack_qty ; ne mélange pas les colonnes ; recopie les désignations telles qu'écrites ; ignore transport, remises globales, consignes et totaux. Si le document n'a aucun prix, mets has_prices à false et lines à []. N'invente jamais : null si tu n'es pas sûr (surtout la TVA).";
+    . "Réponds uniquement en JSON : {\"supplier\":\"nom du fournisseur\",\"date\":\"AAAA-MM-JJ ou null\",\"has_prices\":true|false,\"lines\":[{\"name\":\"désignation de l'article\",\"unit\":\"kg|pce|l|colis|carton|sac|barquette|autre\",\"price_ht\":prix HT tel que facturé pour UNE unité de vente ou null,\"price_ttc\":prix TTC tel que facturé ou null,\"price_per\":\"unit\" si le prix lu est DÉJÀ le prix d'un seul article (colonne PU, prix unitaire, prix au kg ou à la pièce) ou en cas de doute, \"pack\" seulement si le prix lu est clairement celui d'un lot entier de plusieurs articles,\"pack_qty\":nombre d'articles du lot SI price_per vaut pack (ex 6, 12, 24) sinon null,\"vat_rate\":taux de TVA de la ligne en % tel qu'indiqué (8.5, 2.1, ou un autre taux s'il est écrit) ou null si non indiqué,\"line_total_ht\":total HT de la ligne ou null,\"qty\":quantité commandée ou null,\"category\":\"boissons|frais|surgele|sec\"}]}. "
+    . "Règles : donne le prix d'UNE unité de vente (pas le total de la ligne) ; si le prix concerne un pack de plusieurs articles, mets le prix du pack dans price_ht et le nombre d'articles dans pack_qty ; ne mélange pas les colonnes ; recopie les désignations telles qu'écrites ; ignore transport, remises globales, consignes et totaux. Rayon (category) : boissons = sodas, eau, jus, bière, vin, boissons énergisantes ; frais = produits au froid positif (fromage, mozzarella, charcuterie, lardons, viande, volaille, crème, œufs, légumes et salades frais, pâte fraîche) ; surgele = produits congelés ou surgelés ; sec = épicerie sèche, conserves, farine, huile, sel, sucre, épices, emballages, cartons à pizza, produits d'entretien. Si le document n'a aucun prix, mets has_prices à false et lines à []. N'invente jamais : null si tu n'es pas sûr (surtout la TVA).";
   if ($focus !== '') $prompt .= " VÉRIFICATION CIBLÉE : relis avec une attention maximale la ligne de l'article « " . $focus . " » (et uniquement elle, mets-la seule dans lines). Regarde les en-têtes de colonnes : le prix lu est-il le prix d'UNE pièce (PU) ou celui d'un lot entier ? Contrôle que prix × quantité = total de la ligne. Ne devine pas.";
   return $prompt;
 }
@@ -101,12 +105,21 @@ function gemini_invoice_g(array $files, string $focus = ''): array {
 }
 
 // Enregistre les lignes lues (HT, TVA, TTC, pack/unité), évite les doublons, compare avec le dernier prix connu, prévient en cas de hausse.
+function price_cat_guess(string $name): string { // rayon probable d'après le nom (sinon « autre » = à classer à la main)
+  $n = mb_strtolower($name);
+  $has = fn(array $w) => (bool)array_filter($w, fn($x) => str_contains($n, $x));
+  if ($has(['surgel', 'congel', 'glace', 'frites', 'nuggets', 'pané'])) return 'surgele';
+  if ($has(['coca', 'cola', 'fanta', 'sprite', 'oasis', 'monster', 'redbull', 'red bull', 'schweppes', 'perrier', 'evian', 'cristalline', 'eau ', 'jus', 'ice tea', 'icetea', 'lipton', 'orangina', 'limonade', 'soda', 'bière', 'biere', 'heineken', 'bourbon', 'dodo', 'vin ', 'rosé', 'rhum', 'boisson', 'energy', 'canette', 'sirop', 'cidre', 'badoit', 'vittel'])) return 'boissons';
+  if ($has(['mozza', 'fromage', 'emmental', 'chèvre', 'chevre', 'gorgonzola', 'parmesan', 'jambon', 'lardon', 'chorizo', 'saucisse', 'merguez', 'poulet', 'volaille', 'boeuf', 'bœuf', 'viande', 'porc', 'thon frais', 'saumon', 'crème', 'creme', 'beurre', 'lait', 'oeuf', 'œuf', 'yaourt', 'salade', 'tomate fra', 'oignon', 'poivron', 'champignon', 'légume', 'legume', 'basilic', 'ananas', 'frais', 'pâte à pizza', 'pate a pizza', 'pâton', 'paton', 'charcut', 'bacon', 'pepperoni'])) return 'frais';
+  if ($has(['farine', 'sel', 'sucre', 'huile', 'olive', 'conserve', 'concass', 'sauce', 'ketchup', 'mayo', 'moutarde', 'épice', 'epice', 'origan', 'poivre', 'pâtes', 'pates', 'riz', 'carton', 'boîte', 'boite', 'sachet', 'sac ', 'serviette', 'gobelet', 'barquette', 'film', 'aluminium', 'papier', 'nettoy', 'détergent', 'lessive', 'javel', 'savon', 'éponge', 'eponge', 'gant', 'levure', 'vinaigre', 'câpre', 'capre', 'maïs', 'mais'])) return 'sec';
+  return 'autre';
+}
 function price_store(int $docId, array $t, ?string $supplierHint = null, bool $quiet = false): array {
   ensure_prices();
   $site = (string)((row('SELECT site FROM inv_docs WHERE id=?', [$docId]) ?: [])['site'] ?? ''); // chaque pizzeria a ses propres prix
   $sup = trim((string)($t['supplier'] ?? '')) ?: (string)$supplierHint; $sup = mb_substr($sup !== '' ? $sup : 'Fournisseur inconnu', 0, 100); $sup = price_supplier($sup);
   $date = (isset($t['date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$t['date'])) ? $t['date'] : today();
-  $known = rows("SELECT DISTINCT nkey,name FROM inv_items WHERE supplier=? AND COALESCE(site,'')=?", [$sup, $site]);
+  $known = rows("SELECT nkey,name,MAX(cat) cat FROM inv_items WHERE supplier=? AND COALESCE(site,'')=? GROUP BY nkey,name", [$sup, $site]);
   $n = 0; $hikes = []; $seen = [];
   foreach (array_slice((array)($t['lines'] ?? []), 0, 80) as $l) {
     $name = trim((string)($l['name'] ?? '')); if ($name === '' || mb_strlen($name) > 160) continue;
@@ -129,13 +142,14 @@ function price_store(int $docId, array $t, ?string $supplierHint = null, bool $q
     $ht = $r2($ht); $ttc = $r2($ttc); $packHt = $r2($packHt); $packTtc = $r2($packTtc);
     $ref = $ht ?? $ttc; if ($ref === null || $ref <= 0 || $ref > 20000) continue;
     $nk = price_key($name); if ($nk === '') continue;
-    foreach ($known as $k0) if (price_same((string)$k0['nkey'], $nk)) { $nk = (string)$k0['nkey']; $name = (string)$k0['name']; break; } // même article déjà connu : on le met à jour, jamais de doublon
+    $cat = in_array((string)($l['category'] ?? ''), ['boissons', 'frais', 'surgele', 'sec'], true) ? (string)$l['category'] : price_cat_guess($name);
+    foreach ($known as $k0) if (price_same((string)$k0['nkey'], $nk)) { $nk = (string)$k0['nkey']; $name = (string)$k0['name']; if (!empty($k0['cat'])) $cat = (string)$k0['cat']; break; } // même article déjà connu : on le met à jour, jamais de doublon
     if (isset($seen[$nk])) continue; $seen[$nk] = 1; if (!array_filter($known, fn($k0) => $k0['nkey'] === $nk)) $known[] = ['nkey' => $nk, 'name' => $name];
     $prev = row("SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? AND COALESCE(site,'')=? ORDER BY day DESC, id DESC LIMIT 1", [$sup, $nk, $site]);
     $unit = mb_substr(trim((string)($l['unit'] ?? '')), 0, 20) ?: null;
     $dupe = false; foreach (rows("SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? AND day=? AND COALESCE(site,'')=?", [$sup, $nk, $date, $site]) as $o) { if (($o['ht'] === null ? null : round((float)$o['ht'], 2)) === $ht && ($o['ttc'] === null ? null : round((float)$o['ttc'], 2)) === $ttc) { $dupe = true; break; } }
     if ($dupe) continue; // même ligne déjà enregistrée (document relu) : pas de doublon
-    q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at,ht,pack_ht,pack_qty,pack_ttc,site) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$docId, $sup, mb_substr($name, 0, 160), $nk, $qty, $unit, $ttc, $vat, 0, $date, now(), $ht, $packHt, $packq, $packTtc, $site !== '' ? $site : null]);
+    q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,vat,est,day,created_at,ht,pack_ht,pack_qty,pack_ttc,site,cat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$docId, $sup, mb_substr($name, 0, 160), $nk, $qty, $unit, $ttc, $vat, 0, $date, now(), $ht, $packHt, $packq, $packTtc, $site !== '' ? $site : null, $cat]);
     $n++;
     if ($prev) { $a = ($ht !== null && $prev['ht'] !== null) ? [(float)$prev['ht'], $ht] : (($ttc !== null && $prev['ttc'] !== null) ? [(float)$prev['ttc'], $ttc] : null);
       if ($a && $a[1] > $a[0] + 0.004) $hikes[] = ['name' => $name, 'from' => $a[0], 'to' => $a[1], 'pct' => ($a[1] / $a[0] - 1) * 100, 'ht' => $ht !== null && $prev['ht'] !== null]; }
@@ -189,12 +203,12 @@ function prices_process_pending(int $max = 2): array {
 function price_list(string $site): array { // tableau des prix d'UNE pizzeria ('none' = lignes pas encore classées)
   ensure_prices();
   $w = $site === 'none' ? "(site IS NULL OR site='')" : 'site=?';
-  $all = rows('SELECT id,supplier,name,nkey,ht,vat,ttc,pack_ht,pack_qty,pack_ttc,unit,day FROM inv_items WHERE ' . $w . ' ORDER BY day, id', $site === 'none' ? [] : [$site]); $g = [];
+  $all = rows('SELECT id,supplier,name,nkey,ht,vat,ttc,pack_ht,pack_qty,pack_ttc,unit,day,cat FROM inv_items WHERE ' . $w . ' ORDER BY day, id', $site === 'none' ? [] : [$site]); $g = [];
   foreach ($all as $r) { $k = $r['supplier'] . '|' . $r['nkey']; $g[$k]['h'][] = [$r['day'], $r['ht'] !== null ? (float)$r['ht'] : null, $r['ttc'] !== null ? (float)$r['ttc'] : null]; $g[$k]['last'] = $r; }
   $out = [];
   foreach ($g as $x) { $l = $x['last']; $h = $x['h']; $n = count($h); $useHt = $l['ht'] !== null; $cur = $useHt ? $h[$n - 1][1] : $h[$n - 1][2]; $prev = $n > 1 ? $h[$n - 2][$useHt ? 1 : 2] : null;
     $f = fn($v) => $v === null ? null : (float)$v;
-    $out[] = ['id' => (int)$l['id'], 'supplier' => $l['supplier'], 'name' => $l['name'], 'nkey' => $l['nkey'], 'ht' => $f($l['ht']), 'vat' => $f($l['vat']), 'ttc' => $f($l['ttc']), 'pack_ht' => $f($l['pack_ht']), 'pack_qty' => $f($l['pack_qty']), 'pack_ttc' => $f($l['pack_ttc']), 'unit' => $l['unit'], 'day' => $l['day'],
+    $out[] = ['id' => (int)$l['id'], 'supplier' => $l['supplier'], 'name' => $l['name'], 'nkey' => $l['nkey'], 'ht' => $f($l['ht']), 'vat' => $f($l['vat']), 'ttc' => $f($l['ttc']), 'pack_ht' => $f($l['pack_ht']), 'pack_qty' => $f($l['pack_qty']), 'pack_ttc' => $f($l['pack_ttc']), 'unit' => $l['unit'], 'day' => $l['day'], 'cat' => $l['cat'] ?: 'autre',
       'pct' => ($prev && $cur) ? round(($cur / $prev - 1) * 100, 1) : null, 'hist' => array_map(fn($z) => [$z[0], $z[1] ?? $z[2]], array_slice($h, -8))]; }
   usort($out, fn($a, $b) => strcmp(price_key($a['name']), price_key($b['name'])));
   return $out;
