@@ -209,7 +209,7 @@ async function allergenes() {
 }
 // ---------- historique d'une personne (tâches + photos) ----------
 async function historique(more) {
-  if (!window.__hu) { const us = await api('users'); window.__hl = (us.users || []).filter((u) => u.role !== 'admin'); window.__hu = window.__hl[0] ? String(window.__hl[0].id) : ''; window.__hd = window.__hd || '183'; }
+  if (!window.__hu) { const us = await api('users'); window.__hl = (us.users || []).filter((u) => u.role !== 'admin'); window.__hu = window.__hl[0] ? String(window.__hl[0].id) : ''; window.__hd = '40'; }
   if (!more) window.__ho = 0;
   const j = await api('user_history', { q: { uid: window.__hu, days: window.__hd, off: window.__ho } });
   if (!j.ok) { V().innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
@@ -222,7 +222,7 @@ async function historique(more) {
   const body = j.items.length ? html : '<p class="mut">Aucune tâche sur cette période.</p>';
   if (more) { $('#hl').insertAdjacentHTML('beforeend', html); } else {
     V().innerHTML = `<h2>Historique d'une personne</h2><div class="card stack"><div><label>Personne</label><select id="hs">${window.__hl.map((u) => `<option value="${u.id}" ${String(u.id) === window.__hu ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></div>
-      <div><label>Période</label><select id="hp">${[['30', '30 derniers jours'], ['91', '3 derniers mois'], ['183', '6 derniers mois']].map(([v, l]) => `<option value="${v}" ${window.__hd === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div><label>Période</label><select id="hp">${[['7', '7 derniers jours'], ['15', '15 derniers jours'], ['40', '40 derniers jours (photos gardées)']].map(([v, l]) => `<option value="${v}" ${window.__hd === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <small class="mut">Les photos sont gardées ${j.photo_days} jours : au-delà, la tâche reste dans la liste mais la photo est marquée « supprimée ».</small></div><div id="hl">${body}</div><div id="hm"></div>`;
     $('#hs').onchange = (e) => { window.__hu = e.target.value; historique(); }; $('#hp').onchange = (e) => { window.__hd = e.target.value; historique(); };
   }
