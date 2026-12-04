@@ -1107,6 +1107,7 @@ switch ($a) {
     q("INSERT INTO inv_docs(src,supplier,photo,status,tries,created_at,site) VALUES('manual',?,?,'todo',1,?,?)", [trim((string)($_POST['supplier'] ?? '')) ?: null, $names ? implode(',', $names) : null, now(), $psite]); $did = (int)db()->lastInsertId();
     [$t, $err] = gemini_invoice($fl);
     if ($t === null) { q("UPDATE inv_docs SET status='error', note=? WHERE id=?", [mb_substr($err, 0, 190), $did]); fail('L\'IA n\'a pas pu lire ce document : ' . $err); }
+    if (($t['readable'] ?? true) === false) { q("UPDATE inv_docs SET status='error', note='photo illisible' WHERE id=?", [$did]); fail('📷 Photo illisible (floue, coupée ou trop sombre) : reprends-la en photo, bien nette, de face et bien éclairée.'); }
     jout(['ok' => true] + price_store($did, $t, trim((string)($_POST['supplier'] ?? '')))); }
   case 'price_reread': { need_admin(); ensure_prices(); // efface les prix lus et remet les documents à relire (sans notification)
     $docs = rows("SELECT id FROM inv_docs WHERE photo IS NOT NULL AND photo<>''"); $n = 0;
