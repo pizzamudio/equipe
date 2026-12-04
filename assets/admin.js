@@ -202,10 +202,7 @@ async function allergenes() {
   if ($('#aadd')) $('#aadd').onclick = () => show(null);
   V().querySelectorAll('[data-ae]').forEach((b) => b.onclick = () => show(j.items.find((d) => d.id == b.dataset.ae)));
   V().querySelectorAll('[data-ad]').forEach((b) => b.onclick = async () => { const d = j.items.find((x) => x.id == b.dataset.ad); if (!confirm('Supprimer « ' + d.name + ' » du registre ?')) return; await api('allergen_del', { body: { id: d.id } }); allergenes(); });
-  $('#apr').onclick = () => { const w = window.open('', '_blank'); if (!w) { alert('Autorise les fenêtres pour imprimer.'); return; }
-    const th = A.map((a) => `<th class="v"><div>${esc(a.name)}</div></th>`).join('');
-    const tr = cats.map((c) => `<tr><td class="c" colspan="${A.length + 1}">${esc(c)}</td></tr>` + j.items.filter((d) => (d.cat || 'Sans rubrique') === c).map((d) => `<tr><td>${esc(d.name)}${d.note ? '<br><small>' + esc(d.note) + '</small>' : ''}</td>${A.map((a) => `<td class="m">${d.allergens.includes(a.k) ? '●' : ''}</td>`).join('')}</tr>`).join('')).join('');
-    w.document.write('<!doctype html><meta charset="utf-8"><title>Allergènes PIZZA MUDIO</title><style>body{font:12px Arial,sans-serif;margin:16px;color:#111}h1{font-size:18px;margin:0 0 4px}p{margin:0 0 10px;color:#444}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 5px}th.v{height:110px;width:26px;padding:2px}th.v div{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:11px;margin:auto}td.m{text-align:center;font-size:15px}td.c{background:#eee;font-weight:bold}small{color:#555}@media print{button{display:none}}</style><button onclick="print()">Imprimer / Enregistrer en PDF</button><h1>PIZZA MUDIO · Allergènes</h1><p>Mis à jour le ' + new Date().toLocaleDateString('fr-FR') + ' · ● = le plat contient cet allergène. Demandez au personnel en cas de doute.</p><table><thead><tr><th>Plat</th>' + th + '</tr></thead><tbody>' + tr + '</tbody></table>'); w.document.close(); };
+  $('#apr').onclick = () => { window.open('api.php?a=allergens_print', '_blank'); };
 }
 // ---------- historique d'une personne (tâches + photos) ----------
 async function historique(more) {

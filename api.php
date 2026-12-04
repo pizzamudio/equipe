@@ -763,6 +763,26 @@ switch ($a) {
     $al = []; foreach (allergen_list() as $k => $v) $al[] = ['k' => $k, 'name' => $v[0], 'icon' => $v[1]];
     jout(['ok' => true, 'items' => $out, 'allergens' => $al, 'can_edit' => is_admin($u)]);
   }
+  case 'allergens_print': { // page prête à imprimer / enregistrer en PDF (ouverte directement, comme le registre mensuel)
+    need_mgr(); ensure_allergens(); $h = fn($x) => htmlspecialchars((string)$x, ENT_QUOTES, 'UTF-8'); $al = allergen_list();
+    $items = rows('SELECT * FROM dishes WHERE active=1 ORDER BY cat,name'); $cats = [];
+    foreach ($items as $d) $cats[(string)($d['cat'] ?: 'Sans rubrique')][] = $d;
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Allergènes · Pizza Mudio</title><style>
+      @page{size:A4 landscape;margin:10mm}body{font:12px/1.35 -apple-system,Helvetica,Arial,sans-serif;color:#111;margin:0;padding:14px}h1{font-size:20px;margin:0 0 2px}p{margin:0 0 10px;color:#444}
+      .bar{margin:0 0 12px}.bar button{font:700 15px Arial;padding:12px 18px;border:0;border-radius:10px;background:#c4491b;color:#fff}.wrap{overflow-x:auto}
+      table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:3px 4px}th.v{height:105px;width:24px;padding:2px;vertical-align:bottom}th.v div{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:11px;margin:auto}
+      td.m{text-align:center;font-size:14px}td.c{background:#eee;font-weight:700}small{color:#555}@media print{.bar{display:none}}</style></head><body>
+      <div class="bar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button></div>
+      <h1>PIZZA MUDIO · Allergènes</h1><p>Mis à jour le ' . date('d/m/Y') . ' · ● = le plat contient cet allergène. Demandez au personnel en cas de doute.</p><div class="wrap"><table><thead><tr><th>Plat</th>';
+    foreach ($al as $v) echo '<th class="v"><div>' . $h($v[0]) . '</div></th>';
+    echo '</tr></thead><tbody>';
+    foreach ($cats as $c => $ds) {
+      echo '<tr><td class="c" colspan="' . (count($al) + 1) . '">' . $h($c) . '</td></tr>';
+      foreach ($ds as $d) { $mine = array_filter(explode(',', (string)$d['allergens'])); echo '<tr><td>' . $h($d['name']) . ($d['note'] ? '<br><small>' . $h($d['note']) . '</small>' : '') . '</td>'; foreach ($al as $k => $v) echo '<td class="m">' . (in_array($k, $mine, true) ? '●' : '') . '</td>'; echo '</tr>'; }
+    }
+    echo '</tbody></table></div></body></html>'; exit;
+  }
   case 'allergen_save': { need_admin(); ensure_allergens();
     $names = trim((string)($in['name'] ?? '')); if ($names === '') fail('Écris le nom du plat.');
     $ok = array_keys(allergen_list()); $al = implode(',', array_values(array_intersect($ok, (array)($in['allergens'] ?? []))));
