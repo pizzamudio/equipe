@@ -1222,6 +1222,30 @@ switch ($a) {
     $out = "\xEF\xBB\xBF" . 'sep=;' . "\r\n" . implode(';', array_map($cell, ['Pizzeria', 'Mois', 'Rayon', 'Fournisseur', 'Article', 'Prix unitaire HT', 'TVA %', 'Prix unitaire TTC', 'Quantité comptée', 'Entamé'])) . "\r\n";
     foreach ($its as $i) { $qv = $sv[$i['supplier'] . '|' . $i['nkey']] ?? null;       $out .= implode(';', [$cell($SITES[$st]['name']), $cell($pe), $cell($cn[$i['cat']] ?? 'Non classé'), $cell($i['supplier']), $cell($i['name']), $n($i['ht']), $i['vat'] === null ? '' : str_replace('.', ',', (string)$i['vat']), $n($i['ttc']), $qv === null ? '' : str_replace('.', ',', (string)$qv), !empty($op[$i['supplier'] . '|' . $i['nkey']]) ? 'Oui' : '']) . "\r\n"; }
     header_remove('Content-Type'); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename="inventaire-' . $st . '-' . $pe . '.csv"'); echo $out; exit; }
+  case 'inv_print': { need_admin(); ensure_prices(); global $SITES; // feuille d'inventaire prête à imprimer (sans valeurs ni totaux)
+    $st = (string)($_GET['site'] ?? '400'); if (!isset($SITES[$st])) $st = '400'; $pe = (string)($_GET['period'] ?? date('Y-m')); if (!preg_match('/^\d{4}-\d{2}$/', $pe)) $pe = date('Y-m');
+    $sv = []; $op = []; foreach (rows('SELECT supplier,nkey,qty,opened FROM inv_stock WHERE site=? AND period=?', [$st, $pe]) as $r0) { $sv[$r0['supplier'] . '|' . $r0['nkey']] = $r0['qty'] === null ? '' : rtrim(rtrim(number_format((float)$r0['qty'], 2, ',', ''), '0'), ','); $op[$r0['supplier'] . '|' . $r0['nkey']] = (int)$r0['opened']; }
+    $its = price_list($st); $co = ['boissons' => 0, 'frais' => 1, 'surgele' => 2, 'sec' => 3, 'autre' => 4]; $cn = ['boissons' => 'Boissons', 'frais' => 'Frais', 'surgele' => 'Surgelé', 'sec' => 'Sec', 'autre' => 'Non classé'];
+    usort($its, fn($a, $b) => ($co[$a['cat']] ?? 4) <=> ($co[$b['cat']] ?? 4) ?: strcmp($a['supplier'], $b['supplier']) ?: strcmp(price_key($a['name']), price_key($b['name'])));
+    $h = fn($x) => htmlspecialchars((string)$x, ENT_QUOTES, 'UTF-8'); $mois = ['01'=>'janvier','02'=>'février','03'=>'mars','04'=>'avril','05'=>'mai','06'=>'juin','07'=>'juillet','08'=>'août','09'=>'septembre','10'=>'octobre','11'=>'novembre','12'=>'décembre'];
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inventaire ' . $h($SITES[$st]['name']) . ' ' . $h($pe) . '</title><style>
+      @page{size:A4;margin:10mm}body{font:13px/1.35 -apple-system,Helvetica,Arial,sans-serif;color:#111;margin:0;padding:16px;max-width:820px;margin:auto}h1{font-size:20px;margin:0 0 2px}p{margin:0 0 10px;color:#444}
+      .bar{margin:0 0 12px}.bar button{font:700 15px Arial;padding:12px 18px;border:0;border-radius:10px;background:#c4491b;color:#fff}
+      table{border-collapse:collapse;width:100%;margin:0 0 6px}td,th{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#f1ece8;font-size:11px;text-transform:uppercase}td.q{width:90px;text-align:center}td.o{width:60px;text-align:center}
+      h2{font-size:16px;margin:16px 0 4px;border-bottom:2px solid #c4491b;padding-bottom:2px}h3{font-size:13px;margin:10px 0 3px;color:#555}tr{page-break-inside:avoid}@media print{.bar{display:none}}</style></head><body>
+      <div class="bar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button></div>
+      <h1>Inventaire · ' . $h($SITES[$st]['name']) . '</h1><p>' . $h($mois[substr($pe, 5, 2)] . ' ' . substr($pe, 0, 4)) . ' · Écris la quantité comptée (ex. 2,5) et coche « Entamé » si l\'article est ouvert.</p>';
+    $lc = null; $ls = null; $open = false;
+    foreach ($its as $i) {
+      $c = $i['cat'] ?? 'autre';
+      if ($c !== $lc) { if ($open) echo '</tbody></table>'; echo '<h2>' . $h($cn[$c] ?? 'Non classé') . '</h2>'; $lc = $c; $ls = null; $open = false; }
+      if ($i['supplier'] !== $ls) { if ($open) echo '</tbody></table>'; echo '<h3>' . $h($i['supplier']) . '</h3><table><thead><tr><th>Article</th><th class="q">Quantité</th><th class="o">Entamé</th></tr></thead><tbody>'; $ls = $i['supplier']; $open = true; }
+      $k = $i['supplier'] . '|' . $i['nkey'];
+      echo '<tr><td>' . $h($i['name']) . '</td><td class="q">' . $h($sv[$k] ?? '') . '</td><td class="o">' . (!empty($op[$k]) ? '☑' : '☐') . '</td></tr>';
+    }
+    if ($open) echo '</tbody></table>';
+    echo '</body></html>'; exit; }
   case 'price_cat': { need_admin(); ensure_prices(); // change le rayon d'un article (toutes ses lignes dans cette pizzeria)
     $c = (string)($in['cat'] ?? ''); if (!in_array($c, ['boissons', 'frais', 'surgele', 'sec', 'autre'], true)) fail('Rayon invalide.');
     $it = row('SELECT supplier,nkey,site FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); if (!$it) fail('Article introuvable.');
