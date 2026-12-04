@@ -944,7 +944,7 @@ switch ($a) {
   case 'temps_hist': need_admin(); jout(['ok' => true, 'temps' => rows('SELECT * FROM temps ORDER BY id DESC LIMIT 120')]);
 
   case 'login_log': need_admin(); ensure_security(); jout(['ok' => true, 'items' => rows('SELECT l.email,l.ip,l.ok,l.note,l.at,l.ua,(SELECT name FROM users u WHERE u.email=l.email) name FROM login_log l ORDER BY l.id DESC LIMIT 60')]);
-  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,temp_access,phone,(SELECT COUNT(*) FROM push_subs ps WHERE ps.user_id=users.id) push,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
+  case 'users': need_admin(); ensure_user_cols(); jout(['ok' => true, 'users' => rows('SELECT id,email,name,role,active,temp_notify,temp_access,fixed_only,phone,(SELECT COUNT(*) FROM push_subs ps WHERE ps.user_id=users.id) push,created_by,created_at,CASE WHEN invite_token IS NOT NULL THEN 1 ELSE 0 END pending,invite_token FROM users ORDER BY role,name')]);
   case 'invite': {
     need_admin();
     $email = strtolower(trim($in['email'] ?? '')); $name = trim($in['name'] ?? '');
@@ -962,6 +962,8 @@ switch ($a) {
   }
   case 'user_tempnotify': need_admin(); ensure_user_cols();
     q('UPDATE users SET temp_notify=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); jout(['ok' => true]);
+  case 'user_fixedonly': need_admin(); ensure_user_cols();
+    q('UPDATE users SET fixed_only=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); resync_open('midi'); resync_open('soir'); jout(['ok' => true]);
   case 'user_tempaccess': need_admin(); ensure_user_cols();
     q('UPDATE users SET temp_access=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); jout(['ok' => true]);
   case 'user_stats_reset': { // remet à zéro les compteurs du Suivi d'une personne (l'historique et les rapports restent)

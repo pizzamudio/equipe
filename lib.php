@@ -246,6 +246,16 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
     }
   };
   $free = array_values(array_filter($tasks, fn($t) => empty($t['only_users'])));
+  // personnes « tâches fixes seulement » (ex. Kilian à LDB) : pas de tâches ordinaires, mais elles gardent les grandes corvées (🔁) quand c'est leur tour
+  try { $fx = array_map('intval', array_column(rows('SELECT id FROM users WHERE fixed_only=1'), 'id')); } catch (Throwable $e) { $fx = []; }
+  $fxHere = array_values(array_intersect($elig, $fx));
+  if ($fxHere && array_diff($elig, $fxHere)) {
+    $ord = array_values(array_filter($free, fn($t) => (int)$t['id'] < CHORE_BASE)); $chr = array_values(array_filter($free, fn($t) => (int)$t['id'] >= CHORE_BASE));
+    $others = array_values(array_diff($elig, $fxHere));
+    foreach ($ord as $t0) { $tid0 = (int)$t0['id']; if (isset($ex[$tid0]) && in_array($ex[$tid0], $fxHere, true) && !isset($checks[$tid0])) $drop($tid0); } // ce qui lui avait été donné repart vers les autres
+    $run($ord, $others, true); $run($chr, $elig, false);
+    return $ex;
+  }
   // groupe « températures » (Sanah, Chloé, Fabiola…) : seulement les tâches marquées « groupe », les autres n'ont pas ces tâches
   $in = implode(',', array_map('intval', $elig));
   $grp = array_map('intval', array_column(rows("SELECT id FROM users WHERE temp_access=1 AND id IN ($in)"), 'id'));
@@ -597,6 +607,7 @@ function ensure_user_cols(): void {
   if (!setting('users_creator_col')) { try { db()->exec('ALTER TABLE users ADD COLUMN created_by VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('users_creator_col', '1'); }
   if (!setting('users_phone_col')) { try { db()->exec('ALTER TABLE users ADD COLUMN phone VARCHAR(30) NULL'); } catch (Throwable $e) {} set_setting('users_phone_col', '1'); }
   if (!setting('users_tempacc_col')) { try { db()->exec('ALTER TABLE users ADD COLUMN temp_access TINYINT DEFAULT 0'); } catch (Throwable $e) {} try { q("UPDATE users SET temp_access=1 WHERE temp_notify=1 OR (role='manager' AND name LIKE '%rôme%')"); } catch (Throwable $e) {} set_setting('users_tempacc_col', '1'); }
+  if (!setting('users_fixedonly_col')) { try { db()->exec('ALTER TABLE users ADD COLUMN fixed_only TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('users_fixedonly_col', '1'); }
   if (!setting('users_tour_col')) { try { db()->exec('ALTER TABLE users ADD COLUMN tour_seen TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('users_tour_col', '1'); }
 }
 // notification aux comptes marqués « températures » (hors gérant, qui a déjà ses alertes)
