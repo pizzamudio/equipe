@@ -213,7 +213,9 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
     $ex[$tid] = $uid;
   };
   $drop = function (int $tid) use ($svid, &$ex) { if (isset($ex[$tid])) { unset($ex[$tid]); q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $tid]); } };
-  $isDish = fn($t) => (bool)preg_match('~plonge|serpilli~iu', (string)$t['title']);
+  $site0 = (string)(row('SELECT site FROM services WHERE id=?', [$svid])['site'] ?? '');
+  // 400 : une seule personne fait plonge + serpillière. LDB : la plonge est seule, la serpillère est distribuée comme les autres tâches
+  $isDish = fn($t) => (bool)preg_match($site0 === 'ldb' ? '~plonge~iu' : '~plonge|serpilli~iu', (string)$t['title']);
   // cœur de la répartition dans un groupe de personnes ; $dishRule : une seule personne fait plonge + serpillière et rien d'autre
   $run = function (array $ts, array $people, bool $dishRule) use (&$ex, $checks, $put, $drop, $isDish) {
     if (!$people || !$ts) return;
