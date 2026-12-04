@@ -143,7 +143,7 @@ function renderTabs() {
   const badge = (n) => n ? `<span class="badge">${n}</span>` : '';
   $('#tabs').style.display = 'block';
   $('#tabs').innerHTML = `<div class="tabs">${G.map(([l, ts]) => `<button data-g="${esc(l)}" class="${cur[0] === l ? 'on' : ''}">${l}${badge(ts.reduce((n, t) => n + (+t[2] || 0), 0))}</button>`).join('')}</div>` +
-    (cur[1].length > 1 ? `<div class="tabs" style="padding-top:0">${cur[1].map(([k, l, n]) => `<button data-t="${k}" class="${tk === k ? 'on' : ''}" style="min-height:36px;font-size:13px;padding:0 13px">${l}${badge(n)}</button>`).join('')}</div>` : '');
+    (cur[1].length > 1 ? `<div class="subtabs"><div class="sublbl">${esc(cur[0])} ›</div><div class="tabs">${cur[1].map(([k, l, n]) => `<button data-t="${k}" class="${tk === k ? 'on' : ''}">${l}${badge(n)}</button>`).join('')}</div></div>` : '');
   $('#tabs').querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { const g = G.find((x) => x[0] === b.dataset.g); tab = g[1][0][0]; history.replaceState(null, '', location.pathname); shell(); });
   $('#tabs').querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { if (lead[tab] !== b.dataset.t) tab = b.dataset.t; history.replaceState(null, '', location.pathname); shell(); });
 }
