@@ -106,7 +106,7 @@ switch ($a) {
   case 'demo_data': { // contenu réel des tâches pour le mode essai : mêmes tâches qu'au vrai service + tous les grands nettoyages du service
     need_user(); ensure_chores(); $svc = current_svc(); $out = [];
     foreach (array_keys($SITES) as $sk) {
-      $ts = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$sk, $svc]);
+      $ts = tasks_open_fix(rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$sk, $svc]), $sk, $svc);
       foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 ORDER BY id', [$sk]) as $c) $ts[] = chore_task($c);
       $eq = array_map(fn($e) => ['id' => (int)$e['id'], 'name' => $e['name'], 'tmin' => (float)$e['tmin'], 'tmax' => (float)$e['tmax'], 'last' => null], rows('SELECT * FROM equips WHERE site=? AND active=1 ORDER BY pos,id', [$sk]));
       $out[$sk] = ['tasks' => array_map(fn($t) => norm_task($t, [], $u), $ts), 'equips' => $eq];
@@ -308,7 +308,7 @@ switch ($a) {
     if ($tid >= CHORE_BASE) {
       $chore = row('SELECT * FROM chores WHERE id=? AND site=? AND active=1 AND service=?', [$tid - CHORE_BASE, $site, $svc]);
       $t = $chore ? chore_task($chore) : null;
-    } else $t = row("SELECT * FROM tasks WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [$tid, $site, $svc]);
+    } else { $t = row("SELECT * FROM tasks WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [$tid, $site, $svc]); if ($t) $t = tasks_open_fix([$t], $site, $svc)[0]; }
     if (!$t) fail('Tâche introuvable.', 404);
     [$oids, $onames] = task_only_names($t);
     if ($oids && $u['role'] === 'staff' && !in_array((int)$u['id'], $oids, true)) fail('Cette tâche est réservée à : ' . implode(', ', $onames) . '.', 403);
@@ -906,12 +906,14 @@ switch ($a) {
       if ($ou !== null) q('UPDATE tasks SET only_users=? WHERE id=?', [$ou === '' ? null : $ou, (int)$in['id']]);
       if (array_key_exists('group_only', $in)) q('UPDATE tasks SET group_only=? WHERE id=?', [(int)$in['group_only'], (int)$in['id']]);
       if (array_key_exists('none_ok', $in)) q('UPDATE tasks SET none_ok=? WHERE id=?', [(int)!!$in['none_ok'], (int)$in['id']]);
+      if (array_key_exists('open_absent', $in)) q('UPDATE tasks SET open_absent=? WHERE id=?', [(int)!!$in['open_absent'], (int)$in['id']]);
     } else {
       $pos = (int)row('SELECT COALESCE(MAX(pos),0)+1 p FROM tasks WHERE site=?', [$site])['p'];
       q('INSERT INTO tasks(site,service,title,info,photo_req,pos,only_users) VALUES(?,?,?,?,?,?,?)', [$site, $svc, $title, $info, $pr, $pos, ($ou ?? '') === '' ? null : $ou]);
       $newId = (int)db()->lastInsertId();
       if (isset($in['group_only'])) q('UPDATE tasks SET group_only=? WHERE id=?', [(int)$in['group_only'], $newId]);
       if (!empty($in['none_ok'])) q('UPDATE tasks SET none_ok=1 WHERE id=?', [$newId]);
+      if (!empty($in['open_absent'])) q('UPDATE tasks SET open_absent=1 WHERE id=?', [$newId]);
     }
     jout(['ok' => true]);
   }

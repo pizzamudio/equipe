@@ -326,12 +326,24 @@ function ensure_task_cols(): void {
   static $d = false; if ($d) return; $d = true;
   if (!setting('tasks_group_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN group_only TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_group_col', '1'); }
   if (!setting('tasks_none_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN none_ok TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_none_col', '1'); }
+  if (!setting('tasks_open_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN open_absent TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_open_col', '1'); }
   if (!setting('tasks_only_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN only_users VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('tasks_only_col', '1'); }
+}
+function tasks_open_fix(array $r, string $site, string $svc): array {
+  // tâche réservée à quelqu'un mais « ouverte si absent » : si aucune des personnes réservées n'est connectée à ce service, tout le monde peut la faire
+  $oa = array_values(array_filter($r, fn($t) => !empty($t['open_absent']) && !empty($t['only_users'])));
+  if ($oa) {
+    $sv0 = row('SELECT id FROM services WHERE site=? AND svc=? AND day=?', [$site, $svc, today()]); $pres0 = [];
+    if ($sv0) { try { $pres0 = array_map('intval', array_column(rows('SELECT user_id FROM svc_presence WHERE service_id=?', [$sv0['id']]), 'user_id')); } catch (Throwable $e) {} }
+    foreach ($r as $i => $t) { if (empty($t['open_absent']) || empty($t['only_users'])) continue; if (!array_intersect(array_map('intval', explode(',', $t['only_users'])), $pres0)) { $r[$i]['only_users'] = null; $r[$i]['open_now'] = 1; } }
+  }
+  return $r;
 }
 function tasks_for(string $site, string $svc): array {
   ensure_task_cols();
   $r = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
   ensure_chores();
+  $r = tasks_open_fix($r, $site, $svc);
   foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? AND (next_day=? OR last_done=? OR (grp IS NOT NULL AND next_day IS NOT NULL AND next_day<=?))', [$site, $svc, today(), today(), today()]) as $c) $r[] = chore_task($c);
   return $r;
 }
