@@ -34,14 +34,14 @@ function live_board(string $svc): array { // vue en direct : qui est connecté, 
     $pres = []; $info = [];
     foreach (array_keys($SITES) as $sc) {
       $svr = service_row($sc, $svc, false); if (!$svr) continue;
-      $titles = []; foreach (tasks_for($sc, $svc) as $t) $titles[(int)$t['id']] = $t['title'];
+      $titles = []; $resv = []; foreach (tasks_for($sc, $svc) as $t) { $titles[(int)$t['id']] = $t['title']; foreach (array_filter(array_map('intval', explode(',', (string)($t['only_users'] ?? '')))) as $ou) $resv[$ou][] = (int)$t['id']; } // $resv : tâches réservées à une personne
       $ck = []; foreach (rows('SELECT task_id,user_id FROM checks WHERE service_id=?', [$svr['id']]) as $c) $ck[(int)$c['task_id']] = (int)$c['user_id'];
       $mine = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svr['id']]) as $r) $mine[(int)$r['user_id']][] = (int)$r['task_id'];
       foreach (rows("SELECT p.user_id,p.at,u.name FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff'", [$svr['id']]) as $r) {
         $uid = (int)$r['user_id'];
         if (isset($pres[$uid]) && $pres[$uid]['at'] >= $r['at']) continue; // on garde la connexion la plus récente (là où la personne est vraiment)
         $left = []; $dnIds = []; // une tâche faite n'est comptée qu'une fois (qu'elle soit assignée à la personne ou faite par elle)
-        foreach ($mine[$uid] ?? [] as $tid) { if (isset($ck[$tid])) $dnIds[$tid] = 1; elseif (isset($titles[$tid])) $left[] = $titles[$tid]; }
+        foreach (array_unique(array_merge($mine[$uid] ?? [], $resv[$uid] ?? [])) as $tid) { if (isset($ck[$tid])) $dnIds[$tid] = 1; elseif (isset($titles[$tid])) $left[] = $titles[$tid]; }
         foreach ($ck as $tid => $cu) if ($cu === $uid) $dnIds[$tid] = 1;
         $dn = []; foreach (array_keys($dnIds) as $tid) if (isset($titles[$tid])) $dn[] = $titles[$tid];
         $pres[$uid] = ['name' => $r['name'], 'at' => $r['at'], 'site' => $sc, 'left' => $left, 'fin' => 0, 'did' => count($dnIds), 'dn' => $dn];
