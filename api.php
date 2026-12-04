@@ -773,7 +773,7 @@ switch ($a) {
     jout(['ok' => true, 'added' => $n]);
   }
   case 'allergen_del': need_admin(); ensure_allergens(); q('UPDATE dishes SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
-  case 'chores_list': need_admin(); ensure_chores(); jout(['ok' => true, 'items' => rows('SELECT * FROM chores WHERE active=1 ORDER BY site,id'), 'sites' => $SITES, 'today' => today()]);
+  case 'chores_list': need_admin(); ensure_chores(); jout(['ok' => true, 'items' => rows('SELECT * FROM chores WHERE active=1 ORDER BY site,id'), 'sites' => $SITES, 'today' => today(), 'users' => rows("SELECT id,name FROM users WHERE active=1 AND role='staff' ORDER BY name")]);
   case 'chore_save': {
     need_admin(); need_site($site); ensure_chores();
     $title = trim((string)($in['title'] ?? '')); if ($title === '') fail('Donne un nom à la tâche.');
@@ -781,9 +781,11 @@ switch ($a) {
     $pr = max(0, min(3, (int)($in['photo_req'] ?? 0))); $ev = max(7, min(90, (int)($in['every_days'] ?? 14))); $wd = max(0, min(6, (int)($in['weekday'] ?? 0))) ?: null; if ($wd) $ev = 7;
     $grp = preg_match('~^[a-z0-9_]{1,30}$~', (string)($in['grp'] ?? '')) ? (string)$in['grp'] : null; $doff = max(0, min(3, (int)($in['day_off'] ?? 0))); $gnd = null;
     if ($grp && empty($in['id'])) { $gs = chore_grp_state($grp); if (empty($gs['next']) && empty($gs['start'])) { $gs = ['next' => chore_grp_pick(1, 7), 'crew' => null]; chore_grp_save($grp, $gs); } if (!empty($gs['next'])) $gnd = date('Y-m-d', strtotime($gs['next'] . ' 12:00:00 +' . $doff . ' day')); }
-    if (!empty($in['id'])) q('UPDATE chores SET site=?,title=?,info=?,service=?,photo_req=?,every_days=?,weekday=? WHERE id=?', [$site, $title, $info, $svc, $pr, $ev, $wd, (int)$in['id']]);
+    $fixu = (int)($in['user_id'] ?? 0) ?: null; if ($fixu && !row('SELECT id FROM users WHERE id=? AND active=1', [$fixu])) $fixu = null;
+    if (!empty($in['id'])) q('UPDATE chores SET site=?,title=?,info=?,service=?,photo_req=?,every_days=?,weekday=?,user_id=? WHERE id=?', [$site, $title, $info, $svc, $pr, $ev, $wd, $fixu, (int)$in['id']]);
     elseif ($gnd) q('INSERT INTO chores(site,title,info,service,photo_req,every_days,weekday,next_day,grp,day_off,active) VALUES(?,?,?,?,?,?,?,?,?,?,1)', [$site, $title, $info, $svc, $pr, $ev, null, $gnd, $grp, $doff]);
     else q('INSERT INTO chores(site,title,info,service,photo_req,every_days,weekday,next_day,active) VALUES(?,?,?,?,?,?,?,?,1)', [$site, $title, $info, $svc, $pr, $ev, $wd, $wd ? chore_weekday_next($wd) : ($ev === 7 ? chore_period_pick('week', $site, 0, true) : ($ev === 30 ? chore_period_pick('month', $site, 0, true) : chore_pick(1, 7, $site)))]);
+    if (empty($in['id']) && $fixu) q('UPDATE chores SET user_id=? WHERE id=?', [$fixu, (int)db()->lastInsertId()]);
     jout(['ok' => true]);
   }
   case 'chore_reroll': need_admin(); ensure_chores(); $cid = (int)($in['id'] ?? 0); $cr = row('SELECT site,weekday,grp FROM chores WHERE id=?', [$cid]); if (!empty($cr['grp'])) { $ns = chore_grp_pick(1, 7); chore_grp_save($cr['grp'], ['next' => $ns, 'crew' => null]); foreach (rows('SELECT id,day_off FROM chores WHERE grp=? AND active=1', [$cr['grp']]) as $g1) q('UPDATE chores SET next_day=?, last_done=NULL, notified_day=NULL WHERE id=?', [date('Y-m-d', strtotime($ns . ' 12:00:00 +' . (int)$g1['day_off'] . ' day')), $g1['id']]); jout(['ok' => true]); } q('UPDATE chores SET next_day=?, notified_day=NULL WHERE id=?', [!empty($cr['weekday']) ? chore_weekday_next((int)$cr['weekday']) : chore_pick(1, 7, $cr['site'] ?? '', $cid), $cid]); jout(['ok' => true]);

@@ -338,6 +338,7 @@ function tasks_for(string $site, string $svc): array {
 const CHORE_BASE = 100000;
 function chore_task(array $c): array {
   $t = ['id' => CHORE_BASE + (int)$c['id'], 'site' => $c['site'], 'service' => $c['service'], 'title' => '🔁 ' . $c['title'], 'info' => $c['info'], 'photo_req' => (int)$c['photo_req'], 'pos' => 999, 'active' => 1, 'chore_id' => (int)$c['id']];
+  if (!empty($c['user_id'])) { $t['only_users'] = (string)(int)$c['user_id']; $t['none_ok'] = 1; } // toujours la même personne, quel que soit le jour tiré ; ne bloque pas la clôture si elle est absente
   if (!empty($c['grp']) && $c['next_day'] && $c['next_day'] <= today()) { $crew = chore_grp_crew((string)$c['grp'], (string)$c['site']); if ($crew) $t['only_users'] = implode(',', $crew); } // grand nettoyage à plusieurs jours : toujours les mêmes personnes
   return $t;
 }
@@ -384,6 +385,7 @@ function ensure_chores(): void {
   $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS chores(id $ai, site VARCHAR(10), title VARCHAR(200), info TEXT NULL, service VARCHAR(10) DEFAULT 'soir', photo_req TINYINT DEFAULT 0, every_days INT DEFAULT 14, next_day VARCHAR(10) NULL, last_done VARCHAR(10) NULL, notified_day VARCHAR(10) NULL, active TINYINT DEFAULT 1)$tail");
+  if (!setting('chores_user_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN user_id INT NULL'); } catch (Throwable $e) {} set_setting('chores_user_col', '1'); }
   if (!setting('chores_grp_col')) { foreach (['ALTER TABLE chores ADD COLUMN grp VARCHAR(30) NULL', 'ALTER TABLE chores ADD COLUMN day_off TINYINT DEFAULT 0'] as $q0) { try { db()->exec($q0); } catch (Throwable $e) {} } set_setting('chores_grp_col', '1'); }
   if (!setting('seed_ldb_hebdo_1')) { // corvées de la semaine à LDB (une fois par semaine, photo obligatoire, au service du soir)
     set_setting('seed_ldb_hebdo_1', '1');
