@@ -708,7 +708,12 @@ function gh_sha(): string { // numéro de la dernière version publiée sur GitH
   $ch = curl_init('https://api.github.com/repos/' . UPDATE_REPO . '/commits/main');
   curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_USERAGENT => 'equipe-updater', CURLOPT_HTTPHEADER => ['Accept: application/vnd.github.sha']]);
   $sha = trim((string)curl_exec($ch)); $hc = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-  return ($hc === 200 && preg_match('/^[0-9a-f]{40}$/', $sha)) ? $sha : '';
+  if ($hc === 200 && preg_match('/^[0-9a-f]{40}$/', $sha)) return $sha;
+  // l'API de GitHub limite les appels par adresse (hébergement partagé) : on lit alors la liste des branches du dépôt, sans limite
+  $ch = curl_init('https://github.com/' . UPDATE_REPO . '.git/info/refs?service=git-upload-pack');
+  curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_USERAGENT => 'git/2.40', CURLOPT_FOLLOWLOCATION => true]);
+  $b = (string)curl_exec($ch); $hc = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+  return ($hc === 200 && preg_match('/([0-9a-f]{40}) refs\/heads\/main\b/', $b, $m)) ? $m[1] : '';
 }
 function rollback_last(): array { // remet les fichiers tels qu'ils étaient avant la dernière mise à jour
   $dirs = glob(DATA_DIR . '/backup/*', GLOB_ONLYDIR) ?: []; sort($dirs);
