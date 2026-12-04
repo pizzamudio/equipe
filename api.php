@@ -484,6 +484,12 @@ switch ($a) {
     if (count($files) > 8) fail('8 photos maximum par livraison.');
     $names = [];
     foreach ($files as $f) { $n = save_photo($f, 'r'); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
+    if (ai_on()) { // le bon doit être lisible : sinon l'employé est obligé de le reprendre en photo (si l'IA est en panne, on laisse passer)
+      foreach (array_slice($names, 0, 3) as $n0) {
+        [$v0, $why0] = gemini_ask('Tu vérifies la photo d\'un bon de livraison ou d\'une facture de fournisseur. Réponds uniquement en JSON {"ok": true|false, "why": "raison en 8 mots maximum", "tip": ""}. ok=true si le texte est net et lisible : on peut lire le fournisseur, les articles, les quantités et les prix, rien d\'important n\'est coupé, flou, trop sombre ou masqué par un reflet. ok=false si la photo est floue, coupée, trop sombre, de travers ou illisible. Dans le doute, ok=true.', DATA_DIR . '/photos/' . $n0);
+        if ($v0 === false) { foreach ($names as $x) del_photo($x); fail('📷 Le bon n\'est pas lisible' . ($why0 ? ' (' . rtrim($why0, '. ') . ')' : '') . '. Reprends-le en photo : bien à plat, bien éclairé, net et en entier. Tu ne peux pas enregistrer la livraison tant que la photo n\'est pas lisible.', 422); }
+      }
+    }
     $photo = implode(',', $names);
     q('INSERT INTO receptions(site,day,supplier,kind,temp,ok,action,user_id,user_name,photo,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       [$site, today(), $sup, $kind, $temp, $ok, $ok ? null : $action, $u['id'], $u['name'], $photo, now()]);

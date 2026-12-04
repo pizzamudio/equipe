@@ -190,12 +190,6 @@ function price_files_from_names(string $csv): array { // photos du dossier photo
 
 // Passage automatique (cron) : lit tous les bons de livraison pas encore traités, du plus ancien au plus récent (2 par passage au plus).
 // Les anciens (plus de 3 jours) sont lus sans notification, pour ne pas inonder le gérant de vieilles hausses.
-function recep_unreadable(array $r, string $why): void { // facture illisible : on prévient celui qui a pris la photo, le gérant et le responsable (une seule fois)
-  global $SITES; $sn = $SITES[$r['site']]['name'] ?? (string)$r['site'];
-  $ids = array_map('intval', array_column(rows("SELECT id FROM users WHERE active=1 AND role IN ('admin','manager')"), 'id'));
-  $u = row('SELECT user_id FROM receptions WHERE id=?', [(int)$r['id']]); if ($u && (int)$u['user_id']) $ids[] = (int)$u['user_id'];
-  foreach (array_unique($ids) as $id) push_user($id, '📷 Facture illisible · reprends la photo', 'La facture ' . ($r['supplier'] ? '« ' . $r['supplier'] . ' » ' : '') . 'de ' . $sn . ' n\'a pas pu être lue (' . $why . '). Reprends-la en photo, bien nette, de face et bien éclairée, ou ajoute-la dans Gestion → Prix.', '/admin.html');
-}
 function prices_process_pending(int $max = 2): array {
   ensure_prices(); ensure_recep();
   if (!ai_on() || setting('prices_auto', '1') === '0') return [];
@@ -207,8 +201,8 @@ function prices_process_pending(int $max = 2): array {
     $d = row('SELECT id,tries,note FROM inv_docs WHERE recep_id=?', [$r['id']]);
     if (!$d) { q("INSERT INTO inv_docs(src,recep_id,supplier,photo,status,tries,created_at,site) VALUES('recep',?,?,?,'todo',0,?,?)", [$r['id'], $r['supplier'], $r['photo'], now(), $r['site']]); $d = ['id' => (int)db()->lastInsertId(), 'tries' => 0]; }
     [$t, $err] = gemini_invoice(price_files_from_names((string)$r['photo']));
-    if ($t === null) { q('UPDATE inv_docs SET tries=tries+1, note=? WHERE id=?', [mb_substr($err, 0, 190), $d['id']]); if ((int)$d['tries'] + 1 >= 3) { q("UPDATE inv_docs SET status='error' WHERE id=?", [$d['id']]); if ((string)$r['day'] >= $recent) recep_unreadable($r, 'l\'IA n\'a pas réussi à la lire'); } $log[] = 'recep ' . $r['id'] . ' : ' . $err; continue; }
-    if (($t['readable'] ?? true) === false) { q("UPDATE inv_docs SET status='error', note='photo illisible' WHERE id=?", [$d['id']]); if ((string)$r['day'] >= $recent) recep_unreadable($r, 'photo floue ou coupée'); $log[] = 'recep ' . $r['id'] . ' : illisible'; continue; }
+    if ($t === null) { q('UPDATE inv_docs SET tries=tries+1, note=? WHERE id=?', [mb_substr($err, 0, 190), $d['id']]); if ((int)$d['tries'] + 1 >= 3) { q("UPDATE inv_docs SET status='error' WHERE id=?", [$d['id']]); } $log[] = 'recep ' . $r['id'] . ' : ' . $err; continue; }
+    if (($t['readable'] ?? true) === false) { q("UPDATE inv_docs SET status='error', note='photo illisible' WHERE id=?", [$d['id']]); $log[] = 'recep ' . $r['id'] . ' : illisible'; continue; }
     $s = price_store((int)$d['id'], $t, (string)$r['supplier'], (string)$r['day'] < $recent || (($d['note'] ?? '') === 'reread')); $log[] = 'recep ' . $r['id'] . ' : ' . $s['items'] . ' prix';
   }
   // documents ajoutés à la main dont la lecture a été coupée (page quittée) : on les relit

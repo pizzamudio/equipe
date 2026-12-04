@@ -838,7 +838,7 @@ async function viewRecep() {
     const fd = new FormData(); fd.append('site', st.site); fd.append('supplier', $('#sup').value); fd.append('kind', 'sec'); photos.forEach((f) => fd.append('photos[]', f));
     const r = await api('recep_save', { body: fd }); $('#sv').disabled = false;
     if (guard(r)) return;
-    if (!r.ok) { er.textContent = r.error; return; }
+    if (!r.ok) { er.textContent = r.error; if (String(r.error).startsWith('📷')) { photos.length = 0; lab(); } return; } // bon illisible : la photo est effacée, il faut la reprendre
     viewRecep();
   };
 }
