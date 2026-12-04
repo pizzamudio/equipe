@@ -363,6 +363,19 @@ function chore_grp_crew(string $g, string $site): array {
   $s['crew'] = $crew; chore_grp_save($g, $s);
   return $crew;
 }
+// ---------- registre des allergènes (les 14 allergènes à déclaration obligatoire) ----------
+function allergen_list(): array {
+  return ['gluten' => ['Gluten', '🌾'], 'crustaces' => ['Crustacés', '🦐'], 'oeufs' => ['Œufs', '🥚'], 'poisson' => ['Poisson', '🐟'], 'arachides' => ['Arachides', '🥜'],
+    'soja' => ['Soja', '🫘'], 'lait' => ['Lait', '🥛'], 'coque' => ['Fruits à coque', '🌰'], 'celeri' => ['Céleri', '🥬'], 'moutarde' => ['Moutarde', '🟡'],
+    'sesame' => ['Sésame', '⚪'], 'sulfites' => ['Sulfites', '🍷'], 'lupin' => ['Lupin', '🌼'], 'mollusques' => ['Mollusques', '🐚']];
+}
+function ensure_allergens(): void {
+  static $d = false; if ($d) return; $d = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+  $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  db()->exec("CREATE TABLE IF NOT EXISTS dishes(id $ai, name VARCHAR(120), cat VARCHAR(60) NULL, allergens VARCHAR(200) NULL, note VARCHAR(200) NULL, active TINYINT DEFAULT 1, updated_at VARCHAR(19) NULL)$tail");
+}
 function ensure_chores(): void {
   static $d = false; if ($d) return; $d = true;
   $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';

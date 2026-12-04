@@ -758,6 +758,21 @@ switch ($a) {
     exit;
   }
   // ---------- corvées toutes les X semaines (gérant) ----------
+  case 'allergens': { need_mgr(); ensure_allergens(); // registre des allergènes (lecture : gérant et responsables)
+    $out = []; foreach (rows('SELECT * FROM dishes WHERE active=1 ORDER BY cat,name') as $d) { $out[] = ['id' => (int)$d['id'], 'name' => $d['name'], 'cat' => (string)$d['cat'], 'allergens' => array_values(array_filter(explode(',', (string)$d['allergens']))), 'note' => (string)$d['note']]; }
+    $al = []; foreach (allergen_list() as $k => $v) $al[] = ['k' => $k, 'name' => $v[0], 'icon' => $v[1]];
+    jout(['ok' => true, 'items' => $out, 'allergens' => $al, 'can_edit' => is_admin($u)]);
+  }
+  case 'allergen_save': { need_admin(); ensure_allergens();
+    $names = trim((string)($in['name'] ?? '')); if ($names === '') fail('Écris le nom du plat.');
+    $ok = array_keys(allergen_list()); $al = implode(',', array_values(array_intersect($ok, (array)($in['allergens'] ?? []))));
+    $cat = mb_substr(trim((string)($in['cat'] ?? '')), 0, 60); $note = mb_substr(trim((string)($in['note'] ?? '')), 0, 200); $id = (int)($in['id'] ?? 0);
+    if ($id) { q('UPDATE dishes SET name=?, cat=?, allergens=?, note=?, updated_at=? WHERE id=?', [mb_substr($names, 0, 120), $cat, $al, $note, now(), $id]); jout(['ok' => true]); }
+    // ajout : plusieurs plats d'un coup possible (un par ligne)
+    $n = 0; foreach (preg_split('~\R~u', $names) as $nm) { $nm = mb_substr(trim($nm), 0, 120); if ($nm === '') continue; q('INSERT INTO dishes(name,cat,allergens,note,active,updated_at) VALUES(?,?,?,?,1,?)', [$nm, $cat, $al, $note, now()]); $n++; }
+    jout(['ok' => true, 'added' => $n]);
+  }
+  case 'allergen_del': need_admin(); ensure_allergens(); q('UPDATE dishes SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'chores_list': need_admin(); ensure_chores(); jout(['ok' => true, 'items' => rows('SELECT * FROM chores WHERE active=1 ORDER BY site,id'), 'sites' => $SITES, 'today' => today()]);
   case 'chore_save': {
     need_admin(); need_site($site); ensure_chores();
