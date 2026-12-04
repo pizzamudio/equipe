@@ -92,7 +92,7 @@ try {
   }
 } catch (Throwable $e) {}
 // Purge des photos > PHOTO_DAYS jours
-$limit = time() - PHOTO_DAYS * 86400; $n = 0;
+$limit = time() - (int)setting('photo_days', (string)PHOTO_DAYS) * 86400; $n = 0; // durée réglable (réglage « photo_days »)
 foreach (glob(DATA_DIR . '/photos/*/*.jpg') ?: [] as $f) if (filemtime($f) < $limit) { @unlink($f); $n++; }
 if ($n) {
   $old = date('Y-m-d H:i:s', $limit);

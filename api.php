@@ -962,6 +962,18 @@ switch ($a) {
   }
   case 'user_tempnotify': need_admin(); ensure_user_cols();
     q('UPDATE users SET temp_notify=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); jout(['ok' => true]);
+  case 'user_history': { // historique d'une personne : tâches faites + photos (gérant seulement)
+    need_admin(); ensure_finish(); ensure_check_photos(); ensure_ai_cols();
+    $uid = (int)($_GET['uid'] ?? 0); $days = max(1, min(400, (int)($_GET['days'] ?? 30))); $off = max(0, (int)($_GET['off'] ?? 0));
+    $from = date('Y-m-d', strtotime(today() . ' 12:00:00 -' . $days . ' days'));
+    $pw = (int)setting('photo_days', (string)PHOTO_DAYS);
+    $rs = rows('SELECT c.task_title,c.done_at,c.photo,c.rv,c.ai_note,v.site,v.svc,v.day FROM checks c JOIN services v ON v.id=c.service_id WHERE c.user_id=? AND v.day>=? ORDER BY c.done_at DESC LIMIT 301 OFFSET ' . $off, [$uid, $from]);
+    $more = count($rs) > 300; $rs = array_slice($rs, 0, 300); $out = [];
+    foreach ($rs as $r) { $ph = []; foreach (array_filter(explode(',', (string)$r['photo'])) as $f) { if (preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $f)) $ph[] = ['f' => $f, 'ok' => is_file(DATA_DIR . '/photos/' . $f)]; }
+      $out[] = ['title' => $r['task_title'], 'at' => $r['done_at'], 'site' => $r['site'], 'svc' => $r['svc'], 'photos' => $ph, 'rv' => $r['rv'], 'note' => $r['ai_note']]; }
+    $nm = row('SELECT name FROM users WHERE id=?', [$uid]);
+    jout(['ok' => true, 'name' => $nm['name'] ?? '', 'items' => $out, 'more' => $more, 'photo_days' => $pw, 'sites' => $SITES]);
+  }
   case 'user_fixedonly': need_admin(); ensure_user_cols();
     q('UPDATE users SET fixed_only=? WHERE id=? AND role<>?', [empty($in['on']) || $in['on'] === '0' ? 0 : 1, (int)($in['id'] ?? 0), 'admin']); resync_open('midi'); resync_open('soir'); jout(['ok' => true]);
   case 'user_tempaccess': need_admin(); ensure_user_cols();
