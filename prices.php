@@ -29,6 +29,10 @@ function ensure_prices(): void {
     set_setting('prix_cat_fix3', '1');
     try { foreach (rows("SELECT DISTINCT supplier,nkey,name FROM inv_items") as $r0) if (str_contains(mb_strtolower((string)$r0['name']), 'desperados')) q("UPDATE inv_items SET cat='boissons' WHERE supplier=? AND nkey=?", [$r0['supplier'], $r0['nkey']]); } catch (Throwable $e) {}
   }
+  if (!setting('prix_cat_fix4')) { // demande d'Emmanuel : san pellegrino = boissons
+    set_setting('prix_cat_fix4', '1');
+    try { foreach (rows("SELECT DISTINCT supplier,nkey,name FROM inv_items") as $r0) if (str_contains(mb_strtolower((string)$r0['name']), 'pellegrino')) q("UPDATE inv_items SET cat='boissons' WHERE supplier=? AND nkey=?", [$r0['supplier'], $r0['nkey']]); } catch (Throwable $e) {}
+  }
   if (!setting('prix_site_fill')) { // les prix déjà lus sont rangés dans la pizzeria où la livraison a été photographiée
     set_setting('prix_site_fill', '1');
     try { db()->exec("UPDATE inv_docs SET site=(SELECT r.site FROM receptions r WHERE r.id=inv_docs.recep_id) WHERE site IS NULL AND recep_id IS NOT NULL"); db()->exec("UPDATE inv_items SET site=(SELECT d.site FROM inv_docs d WHERE d.id=inv_items.doc_id) WHERE site IS NULL"); } catch (Throwable $e) {}
@@ -121,7 +125,7 @@ function price_cat_guess(string $name): string { // rayon probable d'après le n
   $n = mb_strtolower($name);
   $has = fn(array $w) => (bool)array_filter($w, fn($x) => str_contains($n, $x));
   if ($has(['surgel', 'congel', 'glace', 'nuggets', 'pané'])) return 'surgele';
-  if ($has(['desperados', 'despe', 'coca', 'cola', 'fanta', 'sprite', 'oasis', 'monster', 'redbull', 'red bull', 'schweppes', 'perrier', 'evian', 'cristalline', 'eau ', 'jus', 'ice tea', 'icetea', 'lipton', 'orangina', 'limonade', 'soda', 'bière', 'biere', 'heineken', 'bourbon', 'dodo', 'vin ', 'rosé', 'rhum', 'boisson', 'energy', 'canette', 'sirop', 'cidre', 'badoit', 'vittel'])) return 'boissons';
+  if ($has(['pellegrino', 'desperados', 'despe', 'coca', 'cola', 'fanta', 'sprite', 'oasis', 'monster', 'redbull', 'red bull', 'schweppes', 'perrier', 'evian', 'cristalline', 'eau ', 'jus', 'ice tea', 'icetea', 'lipton', 'orangina', 'limonade', 'soda', 'bière', 'biere', 'heineken', 'bourbon', 'dodo', 'vin ', 'rosé', 'rhum', 'boisson', 'energy', 'canette', 'sirop', 'cidre', 'badoit', 'vittel'])) return 'boissons';
   if ($has(['raclette', 'camaron', 'crevette', 'magret', 'canard', 'frites', 'baguette', 'mozza', 'fromage', 'emmental', 'chèvre', 'chevre', 'gorgonzola', 'parmesan', 'jambon', 'lardon', 'chorizo', 'saucisse', 'merguez', 'poulet', 'volaille', 'boeuf', 'bœuf', 'viande', 'porc', 'thon frais', 'saumon', 'crème', 'creme', 'beurre', 'lait', 'oeuf', 'œuf', 'yaourt', 'salade', 'tomate fra', 'oignon', 'poivron', 'champignon', 'légume', 'legume', 'basilic', 'ananas', 'frais', 'pâte à pizza', 'pate a pizza', 'pâton', 'paton', 'charcut', 'bacon', 'pepperoni'])) return 'frais';
   if ($has(['chili', 'chilli', 'piment', 'farine', 'sel', 'sucre', 'huile', 'olive', 'conserve', 'concass', 'sauce', 'ketchup', 'mayo', 'moutarde', 'épice', 'epice', 'origan', 'poivre', 'pâtes', 'pates', 'riz', 'carton', 'boîte', 'boite', 'sachet', 'sac ', 'serviette', 'gobelet', 'barquette', 'film', 'aluminium', 'papier', 'nettoy', 'détergent', 'lessive', 'javel', 'savon', 'éponge', 'eponge', 'gant', 'levure', 'vinaigre', 'câpre', 'capre', 'maïs', 'mais'])) return 'sec';
   return 'autre';
