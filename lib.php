@@ -220,7 +220,7 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   $run = function (array $ts, array $people, bool $dishRule) use (&$ex, $checks, $put, $drop, $isDish) {
     if (!$people || !$ts) return;
     $pp = null;
-    if ($dishRule && count($people) >= 2) {
+    if ($dishRule && count($people) >= 2 && array_filter($ts, $isDish)) { // seulement s'il reste une tâche de plonge à répartir (sinon personne n'est mis de côté pour rien)
       foreach ($ts as $t) if ($isDish($t) && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $people, true)) { $pp = $ex[(int)$t['id']]; break; }
       if ($pp === null) $pp = $people[array_rand($people)];
     }
