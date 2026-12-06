@@ -91,7 +91,11 @@ function default_hours(): array {
 }
 function hours(): array {
   $h = json_decode(setting('hours', ''), true);
-  return is_array($h) ? $h : default_hours();
+  $h = is_array($h) ? $h : default_hours();
+  // pizzerias : jamais de service le dimanche ; le samedi, uniquement le service du soir (plages qui commencent à partir de 16h)
+  $h['0'] = [];
+  $h['6'] = array_values(array_filter((array)($h['6'] ?? []), fn($w) => is_array($w) && isset($w[0]) && (int)$w[0] >= 16));
+  return $h;
 }
 function grace(): int { return (int)setting('grace', 30); }
 function hm_ts(string $hm, ?int $base = null): int {
