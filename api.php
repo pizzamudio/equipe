@@ -1279,8 +1279,9 @@ switch ($a) {
         if (!$in && $sv) { $elsewhere = row('SELECT p.id FROM svc_presence p JOIN services v ON v.id=p.service_id WHERE v.day=? AND v.svc=? AND p.user_id=?', [today(), $svc, $sh['user_id']]); if ($elsewhere) continue; }
         if (!$in) $planned[] = explode(' ', $sh['name'])[0] . ' (prévu ' . $sh['t_from'] . ')';
       }
-      $al = rows('SELECT msg,created_at FROM alerts WHERE site=? AND acked_at IS NULL AND created_at>=? ORDER BY id DESC LIMIT 3', [$code, date('Y-m-d H:i:s', $now - 86400)]);
-      if ($al) { $lvl = 2; $why[] = count($al) . ' alerte' . (count($al) > 1 ? 's' : '') . ' non vue' . (count($al) > 1 ? 's' : ''); }
+      $al = rows('SELECT msg,created_at,kind FROM alerts WHERE site=? AND acked_at IS NULL AND created_at>=? ORDER BY id DESC LIMIT 3', [$code, date('Y-m-d H:i:s', $now - 86400)]);
+      // rouge « Urgent » seulement pour le grave (service non clôturé, température hors limite ou qui grimpe vite) ; absence au planning et tendance lente = orange
+      if ($al) { $lvl = (int)row("SELECT COUNT(*) c FROM alerts WHERE site=? AND acked_at IS NULL AND created_at>=? AND kind IN ('service','temp','rapide')", [$code, date('Y-m-d H:i:s', $now - 86400)])['c'] ? 2 : max($lvl, 1); $why[] = count($al) . ' alerte' . (count($al) > 1 ? 's' : '') . ' non vue' . (count($al) > 1 ? 's' : ''); }
       if ($open && !$closed && $now > $dl) { $lvl = 2; $why[] = 'service non clôturé après ' . date('H:i', $dl); }
       if ($open && $miss && $start && $now > $start + 1800) { $lvl = max($lvl, 1); $why[] = 'relevés de températures manquants'; }
       if ($open && $planned) { $lvl = max($lvl, 1); $why[] = 'pas connecté : ' . implode(', ', $planned); }
