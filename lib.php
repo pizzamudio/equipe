@@ -206,6 +206,26 @@ function resync_open(string $svc, ?string $exceptSite = null): void { // redistr
     } catch (Throwable $e) {}
   }
 }
+// Qui fait la plonge ? Celui qui l'a le moins faite ces 21 derniers jours ; à égalité, celui qui l'a faite il y a le plus longtemps ; jamais la même personne que la dernière fois si quelqu'un d'autre est là.
+function dish_pick(array $people, int $svid, string $site0): int {
+  try {
+    ensure_assign();
+    $like = $site0 === 'ldb' ? "LOWER(t.title) LIKE '%plonge%'" : "(LOWER(t.title) LIKE '%plonge%' OR LOWER(t.title) LIKE '%serpilli%')";
+    $from = date('Y-m-d', strtotime(today() . ' 12:00:00 -21 days'));
+    $rs = rows("SELECT a.user_id, v.day, v.svc FROM svc_assign a JOIN services v ON v.id=a.service_id JOIN tasks t ON t.id=a.task_id WHERE v.site=? AND v.id<>? AND v.day>=? AND $like ORDER BY v.day DESC, v.id DESC", [$site0, $svid, $from]);
+    $cnt = array_fill_keys($people, 0); $last = array_fill_keys($people, ''); $prev = 0; $prevKey = '';
+    foreach ($rs as $r) {
+      $u = (int)$r['user_id']; $k = $r['day'] . ($r['svc'] === 'soir' ? '2' : '1');
+      if ($prevKey === '') { $prevKey = $k; $prev = $u; } // la plonge de la dernière fois
+      if (!isset($cnt[$u])) continue;
+      $cnt[$u]++; if ($last[$u] === '' || $k > $last[$u]) $last[$u] = $k;
+    }
+    $cand = count($people) >= 2 ? array_values(array_diff($people, [$prev])) : $people; if (!$cand) $cand = $people;
+    $rnd = []; foreach ($cand as $c) $rnd[$c] = mt_rand();
+    usort($cand, fn($x, $y) => [$cnt[$x], $last[$x], $rnd[$x]] <=> [$cnt[$y], $last[$y], $rnd[$y]]);
+    return (int)$cand[0];
+  } catch (Throwable $e) { return (int)$people[array_rand($people)]; }
+}
 function assign_sync(int $svid, array $tasks, array $checks, array $extra = []): array {
   ensure_assign();
   $present = svc_present_ids($svid);
@@ -221,12 +241,12 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   // 400 : une seule personne fait plonge + serpillière. LDB : la plonge est seule, la serpillère est distribuée comme les autres tâches
   $isDish = fn($t) => (bool)preg_match($site0 === 'ldb' ? '~plonge~iu' : '~plonge|serpilli~iu', (string)$t['title']);
   // cœur de la répartition dans un groupe de personnes ; $dishRule : une seule personne fait plonge + serpillière et rien d'autre
-  $run = function (array $ts, array $people, bool $dishRule) use (&$ex, $checks, $put, $drop, $isDish) {
+  $run = function (array $ts, array $people, bool $dishRule) use (&$ex, $checks, $put, $drop, $isDish, $svid, $site0) {
     if (!$people || !$ts) return;
     $pp = null;
     if ($dishRule && count($people) >= 2 && array_filter($ts, $isDish)) { // seulement s'il reste une tâche de plonge à répartir (sinon personne n'est mis de côté pour rien)
       foreach ($ts as $t) if ($isDish($t) && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $people, true)) { $pp = $ex[(int)$t['id']]; break; }
-      if ($pp === null) $pp = $people[array_rand($people)];
+      if ($pp === null) $pp = dish_pick($people, $svid, $site0); // tour de rôle équitable (et plus jamais deux fois d'affilée)
     }
     $pool = $pp === null ? $people : array_values(array_diff($people, [$pp]));
     $normal = []; $dish = [];
