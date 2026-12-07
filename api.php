@@ -98,7 +98,7 @@ switch ($a) {
   case 'state': {
     $tour = false;
     if ($u && $u['role'] !== 'admin') { ensure_user_cols(); $tr = row('SELECT tour_seen FROM users WHERE id=?', [$u['id']]); $tour = empty($tr['tour_seen']); }
-    jout(['ok' => true, 'as' => $u && !empty($u['_as']) ? $u['name'] : null, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
+    jout(['ok' => true, 'as' => $u && !empty($u['_as']) ? $u['name'] : null, 'act' => $u && !empty($u['_act']) ? $u['name'] : null, 'user' => $u ? ['name' => $u['name'], 'role' => $u['role'], 'tacc' => $u['role'] === 'admin' ? 1 : (int)(row('SELECT temp_access t FROM users WHERE id=?', [$u['id']])['t'] ?? 0)] : null, 'tour' => $tour,
           'school' => $u ? (function () use ($u) { try { ensure_planning(); return (bool)row("SELECT id FROM shifts WHERE day=? AND user_id=? AND note='École' AND (t_to>? OR NOT EXISTS (SELECT 1 FROM shifts w WHERE w.day=shifts.day AND w.user_id=shifts.user_id AND COALESCE(w.note,'')<>'École'))", [(string)date('N'), $u['id'], date('H:i')]); } catch (Throwable $e) { return false; } })() : false,
           'planned' => $u ? (function () use ($u) { try { ensure_planning(); $sv = current_svc(); foreach (rows('SELECT site,t_from FROM shifts WHERE day=? AND user_id=? AND COALESCE(note,\'\')<>\'École\'', [(string)date('N'), $u['id']]) as $r) if (($sv === 'midi') === ($r['t_from'] < '16:00')) return $r['site']; } catch (Throwable $e) {} return null; })() : null,
           'access' => access_ok($u), 'hours' => closure_text() ?: hours_text(), 'sites' => $SITES, 'actions' => CORRECTIVE]);
@@ -151,12 +151,15 @@ switch ($a) {
   case 'view_as': case 'view_as_stop': case 'view_as_list': { // réservé au vrai gérant, même si un « voir comme » est déjà actif
     start_session(); $real = row('SELECT id,role,active FROM users WHERE id=?', [(int)($_SESSION['uid'] ?? 0)]);
     if (!$real || !$real['active'] || $real['role'] !== 'admin') fail('Réservé au gérant.', 403);
-    if ($a === 'view_as_stop') { unset($_SESSION['as']); jout(['ok' => true]); }
-    if ($a === 'view_as_list') jout(['ok' => true, 'users' => rows("SELECT id,name,role FROM users WHERE active=1 AND role<>'admin' ORDER BY name"), 'as' => (int)($_SESSION['as'] ?? 0)]);
+    if ($a === 'view_as_stop') { unset($_SESSION['as'], $_SESSION['act']); jout(['ok' => true]); }
+    if ($a === 'view_as_list') jout(['ok' => true, 'users' => rows("SELECT id,name,role FROM users WHERE active=1 AND role<>'admin' ORDER BY name"), 'as' => (int)($_SESSION['as'] ?? 0), 'act' => !empty($_SESSION['act']) ? 1 : 0]);
     $t = row("SELECT id FROM users WHERE id=? AND active=1 AND role<>'admin'", [(int)($in['id'] ?? 0)]); if (!$t) fail('Employé introuvable.');
-    $_SESSION['as'] = (int)$t['id']; jout(['ok' => true]);
+    $_SESSION['as'] = (int)$t['id'];
+    if (!empty($in['act'])) { $_SESSION['act'] = 1; try { $te = row('SELECT email FROM users WHERE id=?', [(int)$t['id']]); log_login((string)($te['email'] ?? ''), true, 'le gérant agit à sa place'); } catch (Throwable $e) {} } else unset($_SESSION['act']);
+    jout(['ok' => true]);
   }
-  case 'logout': if ($u && $u['role'] === 'staff' && empty($u['_as'])) { try { $sv0 = current_svc(); q('DELETE FROM svc_presence WHERE user_id=? AND service_id IN (SELECT id FROM services WHERE day=? AND svc=? AND closed_at IS NULL)', [$u['id'], today(), $sv0]); resync_open($sv0); } catch (Throwable $e) {} } // déconnexion : ses tâches sont redistribuées tout de suite
+  case 'logout': if ($u && !empty($u['_act'])) { unset($_SESSION['as'], $_SESSION['act']); jout(['ok' => true]); } // en « agir comme », se déconnecter = revenir au gérant
+    if ($u && $u['role'] === 'staff' && empty($u['_as'])) { try { $sv0 = current_svc(); q('DELETE FROM svc_presence WHERE user_id=? AND service_id IN (SELECT id FROM services WHERE day=? AND svc=? AND closed_at IS NULL)', [$u['id'], today(), $sv0]); resync_open($sv0); } catch (Throwable $e) {} } // déconnexion : ses tâches sont redistribuées tout de suite
     start_session(); $_SESSION = []; session_destroy(); jout(['ok' => true]);
 
   case 'invite_info': {

@@ -69,7 +69,7 @@ function me(): ?array {
   if (!$u || !$u['active']) { $_SESSION = []; return null; }
   if (!empty($_SESSION['as']) && $u['role'] === 'admin') { // « voir comme » : le gérant voit l'appli exactement comme un employé (lecture seule)
     $t = row("SELECT id,email,name,role,active FROM users WHERE id=? AND active=1 AND role<>'admin'", [(int)$_SESSION['as']]);
-    if ($t) { $t['_as'] = 1; $t['_real'] = $u['name']; return $t; }
+    if ($t) { $t['_real'] = $u['name']; if (!empty($_SESSION['act'])) $t['_act'] = 1; else $t['_as'] = 1; return $t; } // « agir comme » : pas de _as, donc l'appli réagit exactement comme pour la personne
     unset($_SESSION['as']);
   }
   return $u;

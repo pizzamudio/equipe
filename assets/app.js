@@ -274,7 +274,7 @@ function guard(j) {
 }
 function stopPoll() { clearInterval(st.timer); st.timer = null; }
 function head(chip) {
-  return `${st.as ? `<div class="banner" style="border-color:var(--gold);margin-bottom:10px;display:flex;align-items:center;gap:10px"><span class="grow">👁️ Tu vois l'appli comme <b>${esc(st.as)}</b> (lecture seule)<br><small class="mut" id="asw">connexion à son écran…</small></span><button class="btn ghost small" onclick="asPicker()">Changer</button><button class="btn small" data-vas="1">Quitter</button></div>` : ''}<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
+  return `${st.act ? `<div class="banner" style="border-color:var(--or);margin-bottom:10px;display:flex;align-items:center;gap:10px"><span class="grow">✋ Tu agis à la place de <b>${esc(st.act)}</b><br><small class="mut">tout ce que tu fais est enregistré à son nom</small></span><button class="btn ghost small" onclick="asPicker()">Changer</button><button class="btn small" data-vas="1">Quitter</button></div>` : ''}${st.as ? `<div class="banner" style="border-color:var(--gold);margin-bottom:10px;display:flex;align-items:center;gap:10px"><span class="grow">👁️ Tu vois l'appli comme <b>${esc(st.as)}</b> (lecture seule)<br><small class="mut" id="asw">connexion à son écran…</small></span><button class="btn ghost small" onclick="asPicker()">Changer</button><button class="btn small" data-vas="1">Quitter</button></div>` : ''}<div class="top"><img class="logo" src="assets/logo.svg" alt="Pizza Mudio">${chip ? (Object.values(st.sites || {}).some((x) => x.name === chip) && st.user && !st.demo ? `<button class="chip" data-sw="1" style="border:0;cursor:pointer" aria-label="Changer de pizzeria">${esc(chip)} ▾</button>` : `<span class="chip">${esc(chip)}</span>`) : ''}</div>`;
 }
 // un clic sur le nom de la pizzeria en haut propose de changer de pizzeria
 document.addEventListener('click', async (e) => { // « voir comme » (gérant uniquement)
@@ -335,10 +335,10 @@ async function init() {
   const s = await api('state');
   if (!s.ok) { app.innerHTML = `<p class="err">${esc(s.error)}</p>`; return; }
   if (window.splashEnd) await splashEnd(); // l'écran de démarrage atteint 100 % avant de laisser la place
-  Object.assign(st, { as: s.as || '', school: !!s.school, planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
+  Object.assign(st, { as: s.as || '', act: s.act || '', school: !!s.school, planned: s.planned, user: s.user, sites: s.sites, actions: s.actions, hours: s.hours, access: s.access, tour: !!s.tour });
   if (!st.user) return viewLogin();
   if (!s.access) return viewClosed(s.hours);
-  if (!st.as && !(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate(); // en « voir comme », aucune obligation (notifications, etc.)
+  if (!st.as && !st.act && !(st.user.role === 'admin' && skipPush) && !(await pushReady())) return pushGate(); // en « voir comme », aucune obligation (notifications, etc.)
   route();
 }
 
@@ -346,10 +346,11 @@ async function init() {
 async function asPicker() {
   const r = await api('view_as_list'); if (!r.ok) return;
   const el = document.createElement('div'); el.style.cssText = 'position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:20px';
-  el.innerHTML = `<div class="card stack" style="max-width:380px;width:100%;max-height:85vh;overflow:auto;padding:20px"><h2 style="margin:0;text-align:center">👁️ Voir comme…</h2><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${r.users.map((u) => `<button class="btn small ${u.id === r.as ? '' : 'ghost'}" data-pick="${u.id}">${esc(u.name.split(' ')[0])}${r.users.filter((x) => x.name.split(' ')[0] === u.name.split(' ')[0]).length > 1 ? ' ' + esc((u.name.split(' ')[1] || '').slice(0, 1)) + '.' : ''}</button>`).join('')}</div><button class="btn ghost" id="asx">Annuler</button></div>`;
+  el.innerHTML = `<div class="card stack" style="max-width:380px;width:100%;max-height:85vh;overflow:auto;padding:20px"><h2 style="margin:0;text-align:center">👁️ Voir comme…</h2><div style="display:flex;gap:8px;justify-content:center"><button class="btn small" id="md0">👁️ Voir (lecture seule)</button><button class="btn ghost small" id="md1">✋ Agir à sa place</button></div><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${r.users.map((u) => `<button class="btn small ${u.id === r.as ? '' : 'ghost'}" data-pick="${u.id}">${esc(u.name.split(' ')[0])}${r.users.filter((x) => x.name.split(' ')[0] === u.name.split(' ')[0]).length > 1 ? ' ' + esc((u.name.split(' ')[1] || '').slice(0, 1)) + '.' : ''}</button>`).join('')}</div><button class="btn ghost" id="asx">Annuler</button></div>`;
   document.body.appendChild(el);
   el.onclick = (e) => { if (e.target === el || e.target.id === 'asx') el.remove(); };
-  el.querySelectorAll('[data-pick]').forEach((b) => b.onclick = async () => { const x = await api('view_as', { body: { id: +b.dataset.pick } }); if (x.ok) location.href = '/'; else alert(x.error); });
+  let act = 0; const md = (v) => { act = v; el.querySelector('#md0').className = 'btn small' + (v ? ' ghost' : ''); el.querySelector('#md1').className = 'btn small' + (v ? '' : ' ghost'); el.querySelector('h2').textContent = v ? '✋ Agir comme…' : '👁️ Voir comme…'; }; el.querySelector('#md0').onclick = () => md(0); el.querySelector('#md1').onclick = () => md(1);
+  el.querySelectorAll('[data-pick]').forEach((b) => b.onclick = async () => { const x = await api('view_as', { body: { id: +b.dataset.pick, act } }); if (x.ok) location.href = '/'; else alert(x.error); });
 }
 function asFab(show) {
   let f = document.getElementById('asfab');
@@ -366,7 +367,7 @@ function route() {
   if (st.user && st.user.role === 'staff' && st.school && !st.demo && !st.as && sch !== '1') return viewSchool(sch === '0');
   let ok = true; try { ok = !!sessionStorage.getItem('pc'); } catch (e) {}
   if (!st.sites[st.site] || (st.user && st.user.role === 'staff' && !ok && !st.demo && !st.as)) viewSites(); else viewService(); // l'employé confirme sa pizzeria à chaque ouverture
-  if (st.tour && !st.as) showTour();
+  if (st.tour && !st.as && !st.act) showTour();
 }
 
 // ---------- connexion ----------
