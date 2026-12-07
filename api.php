@@ -148,6 +148,16 @@ switch ($a) {
     }
     jout(['ok' => true, 'user' => ['name' => $usr['name'], 'role' => $usr['role']]]);
   }
+  case 'reassign': { // le gérant refait la répartition du service en cours : seules les tâches pas encore faites sont redistribuées
+    need_admin(); ensure_assign(); global $SITES; $svc = current_svc(); $n = 0;
+    foreach (array_keys($SITES) as $sc) {
+      $svr = service_row($sc, $svc, false); if (!$svr || !empty($svr['closed_at'])) continue;
+      $done = array_map('intval', array_column(rows('SELECT task_id FROM checks WHERE service_id=?', [$svr['id']]), 'task_id'));
+      foreach (rows('SELECT task_id FROM svc_assign WHERE service_id=?', [$svr['id']]) as $r) if (!in_array((int)$r['task_id'], $done, true)) { q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svr['id'], $r['task_id']]); $n++; }
+    }
+    resync_open($svc);
+    jout(['ok' => true, 'svc' => $svc, 'cleared' => $n]);
+  }
   case 'view_as': case 'view_as_stop': case 'view_as_list': { // réservé au vrai gérant, même si un « voir comme » est déjà actif
     start_session(); $real = row('SELECT id,role,active FROM users WHERE id=?', [(int)($_SESSION['uid'] ?? 0)]);
     if (!$real || !$real['active'] || $real['role'] !== 'admin') fail('Réservé au gérant.', 403);
