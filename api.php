@@ -208,7 +208,8 @@ switch ($a) {
     if ($u['role'] === 'staff' && !$sv['closed_at'] && empty($u['_as'])) {
       ensure_assign();
       $kicked = setting('kick_' . $sv['id'] . '_' . $u['id'], '') !== '';
-      if (!$kicked && !row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]);
+      $actElse = !empty($u['_act']) && row('SELECT p.id FROM svc_presence p JOIN services v ON v.id=p.service_id WHERE p.user_id=? AND v.day=? AND v.svc=? AND v.site<>?', [$u['id'], $sv['day'], $svc, $site]); // « agir comme » : si la vraie personne est déjà connectée dans l'autre pizzeria, on ne la déplace pas (sinon elle saute d'une pizzeria à l'autre en boucle)
+      if (!$kicked && !$actElse && !row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$sv['id'], $u['id']])) { try { q('INSERT INTO svc_presence(service_id,user_id,at) VALUES(?,?,?)', [$sv['id'], $u['id'], now()]);
         // la personne est maintenant dans cette pizzeria : elle n'est plus comptée dans l'autre pour ce même service (ses tâches là-bas sont redistribuées)
         q('DELETE FROM svc_presence WHERE user_id=? AND service_id IN (SELECT id FROM services WHERE day=? AND svc=? AND site<>?)', [$u['id'], $sv['day'], $svc, $site]);
         resync_open($svc, $site); } catch (Throwable $e) {} }
