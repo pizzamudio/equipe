@@ -62,8 +62,34 @@ function start_session(): void {
   ]);
   session_start();
 }
+// « Rester connecté » : jeton signé valable 24 h, en plus de la session PHP (qui peut être purgée par l'hébergeur). Il est invalidé si le mot de passe change.
+function remember_key(): string {
+  $k = (string)setting('remember_key', '');
+  if ($k === '') { $k = bin2hex(random_bytes(32)); set_setting('remember_key', $k); }
+  return $k;
+}
+function remember_sig(int $uid, int $ts): string {
+  $ph = (string)(row('SELECT pass_hash FROM users WHERE id=?', [$uid])['pass_hash'] ?? '');
+  return hash_hmac('sha256', $uid . '.' . $ts . '.' . md5($ph), remember_key());
+}
+function remember_issue(int $uid): void {
+  $ts = time();
+  setcookie('eqr', $uid . '.' . $ts . '.' . remember_sig($uid, $ts), ['expires' => $ts + 86400, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
+}
+function remember_clear(): void {
+  setcookie('eqr', '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
+}
+function remember_restore(): void { // session perdue mais jeton encore valable : on reconnecte la personne
+  $c = (string)($_COOKIE['eqr'] ?? ''); if ($c === '' || !preg_match('~^(\d+)\.(\d+)\.([a-f0-9]{64})$~', $c, $m)) return;
+  $uid = (int)$m[1]; $ts = (int)$m[2];
+  if ($ts > time() + 60 || time() - $ts > 86400) return;
+  try { if (!hash_equals(remember_sig($uid, $ts), $m[3])) return; } catch (Throwable $e) { return; }
+  $u = row('SELECT id,active,pass_hash FROM users WHERE id=?', [$uid]); if (!$u || !$u['active'] || !$u['pass_hash']) return;
+  $_SESSION['uid'] = $uid; $_SESSION['login_ts'] = $ts;
+}
 function me(): ?array {
   start_session();
+  if (empty($_SESSION['uid'])) remember_restore();
   if (empty($_SESSION['uid'])) return null;
   $u = row('SELECT id,email,name,role,active FROM users WHERE id=?', [$_SESSION['uid']]);
   if (!$u || !$u['active']) { $_SESSION = []; return null; }

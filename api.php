@@ -143,7 +143,8 @@ switch ($a) {
     log_login($em, true);
     start_session(); session_regenerate_id(true);
     $_SESSION['uid'] = (int)$usr['id']; $_SESSION['login_ts'] = time();
-    if (!empty($in['remember']) && $in['remember'] !== '0' && $in['remember'] !== 'false') { // « rester connecté » : cookie valable 30 jours
+    if (!empty($in['remember']) && $in['remember'] !== '0' && $in['remember'] !== 'false') { // « rester connecté » : cookie valable 30 jours + jeton signé de 24 h (au cas où la session serait purgée)
+      remember_issue((int)$usr['id']);
       setcookie(session_name(), session_id(), ['expires' => time() + 2592000, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
     }
     jout(['ok' => true, 'user' => ['name' => $usr['name'], 'role' => $usr['role']]]);
@@ -170,7 +171,7 @@ switch ($a) {
   }
   case 'logout': if ($u && !empty($u['_act'])) { unset($_SESSION['as'], $_SESSION['act']); jout(['ok' => true]); } // en « agir comme », se déconnecter = revenir au gérant
     if ($u && $u['role'] === 'staff' && empty($u['_as'])) { try { $sv0 = current_svc(); q('DELETE FROM svc_presence WHERE user_id=? AND service_id IN (SELECT id FROM services WHERE day=? AND svc=? AND closed_at IS NULL)', [$u['id'], today(), $sv0]); resync_open($sv0); } catch (Throwable $e) {} } // déconnexion : ses tâches sont redistribuées tout de suite
-    start_session(); $_SESSION = []; session_destroy(); jout(['ok' => true]);
+    start_session(); $_SESSION = []; session_destroy(); remember_clear(); jout(['ok' => true]);
 
   case 'invite_info': {
     $r = row('SELECT name,email FROM users WHERE invite_token=? AND invite_token<>?', [$_GET['token'] ?? 'x', '']);
@@ -188,6 +189,7 @@ switch ($a) {
     ensure_security(); log_login($nu['email'], true, 'création du compte');
     start_session(); session_regenerate_id(true); $_SESSION['uid'] = (int)$nu['id']; $_SESSION['login_ts'] = time();
     setcookie(session_name(), session_id(), ['expires' => time() + 2592000, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
+    remember_issue((int)$nu['id']);
     jout(['ok' => true, 'email' => $nu['email'], 'user' => ['name' => $nu['name'], 'role' => $nu['role']]]);
   }
   case 'latest': { // lu par le service worker après un push
