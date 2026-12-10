@@ -177,7 +177,7 @@ try {
 } catch (Throwable $e) {}
 // Alertes intelligentes : (1) dérive d'une température vers sa limite, (2) tâches validées beaucoup trop vite
 try {
-  foreach (rows('SELECT * FROM equips WHERE active=1') as $e) {
+  if (setting('derive_on', '0') === '1') foreach (rows('SELECT * FROM equips WHERE active=1') as $e) { // alertes « la température monte/descend » désactivées à la demande du propriétaire (réactivables : réglage derive_on = 1)
     $rs = rows('SELECT val,day FROM temps WHERE equip_id=? AND day>=? ORDER BY id DESC LIMIT 3', [$e['id'], date('Y-m-d', time() - 10 * 86400)]);
     if (count($rs) < 3) continue;
     [$v1, $v2, $v3] = [(float)$rs[0]['val'], (float)$rs[1]['val'], (float)$rs[2]['val']];
