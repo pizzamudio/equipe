@@ -696,11 +696,60 @@ function tg_call(string $method, array $data = []): ?array {
   $j = is_string($r) ? json_decode($r, true) : null;
   return is_array($j) ? $j : null;
 }
-function tg_send_user(int $uid, string $title, string $body): void {
+function tg_hook(): bool { // branche Telegram sur tg.php (pour recevoir les clics sur Valider / Refuser)
+  if (setting('tg_secret', '') === '') set_setting('tg_secret', bin2hex(random_bytes(16)));
+  $r = tg_call('setWebhook', ['url' => 'https://' . ($_SERVER['HTTP_HOST'] ?? 'equipe.pizzamudio.re') . '/tg.php', 'secret_token' => setting('tg_secret', ''), 'allowed_updates' => json_encode(['callback_query', 'message', 'my_chat_member'])]);
+  return !empty($r['ok']);
+}
+// où écrire à cette personne : le groupe commun (gérant + responsable) s'il est choisi, sinon sa conversation privée
+function tg_dest(int $uid): string {
+  $c = setting('tg_chat_' . $uid, ''); if ($c === '') return '';
+  $g = setting('tg_group', '');
+  if ($g !== '') { $r = row('SELECT role FROM users WHERE id=?', [$uid]); if ($r && in_array($r['role'], ['admin', 'manager'], true)) return $g; }
+  return $c;
+}
+function tg_send_user(int $uid, string $title, string $body): bool {
+  static $sent = [];
   try {
-    $chat = setting('tg_chat_' . $uid, ''); if ($chat === '' || setting('tg_token', '') === '') return;
-    tg_call('sendMessage', ['chat_id' => $chat, 'text' => $title . "\n" . $body]);
-  } catch (Throwable $e) {}
+    $chat = tg_dest($uid); if ($chat === '' || setting('tg_token', '') === '') return false;
+    $k = md5($chat . '|' . $title . '|' . $body); if (isset($sent[$k])) return true; // groupe : un seul message même si deux personnes sont concernées
+    $r = tg_call('sendMessage', ['chat_id' => $chat, 'text' => $title . "\n" . $body]);
+    return $sent[$k] = !empty($r['ok']);
+  } catch (Throwable $e) { return false; }
+}
+// l'appli coupe ses propres notifications pour cette personne seulement si Telegram est relié ET que le gérant l'a demandé (réversible)
+function push_off(int $uid): bool { return setting('push_off_' . $uid, '') === '1' && setting('tg_chat_' . $uid, '') !== '' && setting('tg_token', '') !== ''; }
+// photo à vérifier : la photo arrive dans Telegram avec les boutons Valider / Refuser
+function tg_verif_send(int $uid, int $rid, string $caption): bool {
+  try {
+    static $vs = []; $chat = tg_dest($uid); $t = setting('tg_token', ''); if ($chat === '' || $t === '' || !function_exists('curl_init')) return false;
+    if (isset($vs[$chat . '|' . $rid])) return true; $vs[$chat . '|' . $rid] = true;
+    $r = row('SELECT photo FROM photo_rv WHERE id=?', [$rid]); $f = $r ? trim(explode(',', (string)$r['photo'])[0]) : '';
+    $kb = json_encode(['inline_keyboard' => [[['text' => '✅ Valider', 'callback_data' => "v:ok:$rid"]], [['text' => '❌ Floue', 'callback_data' => "v:b:$rid"], ['text' => '❌ Mal cadrée', 'callback_data' => "v:c:$rid"], ['text' => '❌ Pas fait', 'callback_data' => "v:d:$rid"]]]], JSON_UNESCAPED_UNICODE);
+    if ($f !== '' && preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $f) && is_file(DATA_DIR . '/photos/' . $f)) {
+      $ch = curl_init('https://api.telegram.org/bot' . $t . '/sendPhoto');
+      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => ['chat_id' => $chat, 'caption' => mb_substr($caption, 0, 900), 'reply_markup' => $kb, 'photo' => new CURLFile(DATA_DIR . '/photos/' . $f, 'image/jpeg', 'photo.jpg')], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20]);
+      $out = curl_exec($ch); curl_close($ch); $j = is_string($out) ? json_decode($out, true) : null;
+      if (!empty($j['ok'])) return true;
+    }
+    $j = tg_call('sendMessage', ['chat_id' => $chat, 'text' => $caption, 'reply_markup' => $kb]);
+    return !empty($j['ok']);
+  } catch (Throwable $e) { return false; }
+}
+// décision sur une photo (appli ou Telegram) : même effet des deux côtés
+function verif_apply(array $r, string $byName, bool $ok, string $why = ''): void {
+  $sv = row('SELECT closed_at FROM services WHERE id=?', [$r['service_id']]);
+  if ($ok) {
+    q("UPDATE photo_rv SET status='ok', by_name=?, decided_at=? WHERE id=?", [$byName, now(), $r['id']]);
+    q("UPDATE checks SET rv='ok', rv_by=?, rv_at=? WHERE service_id=? AND task_id=?", [$byName, now(), $r['service_id'], $r['task_id']]);
+    push_user((int)$r['user_id'], '✅ Photo validée', 'Ta photo « ' . $r['task_title'] . ' » a été acceptée par ' . explode(' ', $byName)[0] . '.', '/');
+    return;
+  }
+  $why = mb_substr(trim($why), 0, 190); if ($why === '') $why = 'Photo pas assez claire, reprends-la.';
+  q("UPDATE photo_rv SET status='no', why=?, by_name=?, decided_at=? WHERE id=?", [$why, $byName, now(), $r['id']]);
+  if (!empty($sv['closed_at'])) q("UPDATE checks SET rv='no', rv_by=?, rv_at=? WHERE service_id=? AND task_id=?", [$byName, now(), $r['service_id'], $r['task_id']]);
+  else q('DELETE FROM checks WHERE service_id=? AND task_id=?', [$r['service_id'], $r['task_id']]);
+  push_user((int)$r['user_id'], '📸 Photo refusée', 'Refais la tâche « ' . $r['task_title'] . ' » : ' . $why . ' (refusé par ' . explode(' ', $byName)[0] . ')', '/');
 }
 function tg_send_role(string $role, string $title, string $body): void {
   try {
@@ -742,22 +791,26 @@ function push_one(string $endpoint): int {
 function push_roles(array $roles, string $title, string $body, string $url, string $key): void {
   set_setting($key, json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
   $in = implode(',', array_fill(0, count($roles), '?'));
-  $subs = rows("SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.role IN ($in) AND u.active=1", $roles);
+  $subs = rows("SELECT s.id,s.endpoint,u.id uid FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.role IN ($in) AND u.active=1", $roles);
+  $tgok = [];
+  if (setting('tg_token', '') !== '') foreach (rows("SELECT id FROM users WHERE role IN ($in) AND role IN ('manager','admin') AND active=1", $roles) as $m) $tgok[(int)$m['id']] = tg_send_user((int)$m['id'], $title, $body);
   foreach ($subs as $s) {
+    if (push_off((int)$s['uid']) && !empty($tgok[(int)$s['uid']])) continue; // Telegram l'a bien reçu : pas de doublon dans l'appli
     $code = push_one($s['endpoint']);
     if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
   }
-  if (in_array('manager', $roles, true)) tg_send_role('manager', $title, $body);
 }
 // notification à une seule personne (le contenu est lu par le service worker via api.php?a=latest)
 function push_user(int $uid, string $title, string $body, string $url): void {
   set_setting('latest_push_u' . $uid, json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
   $codes = [];
-  foreach (rows('SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.id=? AND u.active=1', [$uid]) as $s) {
-    $code = push_one($s['endpoint']); $codes[] = $code;
-    if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
+  $tg = empty($GLOBALS['tg_skip']) ? tg_send_user($uid, $title, $body) : !empty($GLOBALS['tg_skip_ok'][$uid]);
+  if (!(push_off($uid) && $tg)) { // Telegram a bien reçu et l'appli est coupée pour lui : on n'envoie pas deux fois
+    foreach (rows('SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.id=? AND u.active=1', [$uid]) as $s) {
+      $code = push_one($s['endpoint']); $codes[] = $code;
+      if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
+    }
   }
-  tg_send_user($uid, $title, $body);
   set_setting('push_res_u' . $uid, json_encode(['at' => now(), 'title' => mb_substr($title, 0, 40), 'subs' => count($codes), 'codes' => $codes])); // trace : permet de voir si l'envoi a marché (aucun appareil inscrit = personne ne reçoit rien)
 }
 function notify_planning(int $uid): void {

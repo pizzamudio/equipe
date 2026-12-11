@@ -372,8 +372,13 @@ switch ($a) {
       q('INSERT INTO photo_rv(service_id,task_id,task_title,site,svc,day,user_id,user_name,photo,ai_note,asked_to,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [$sv['id'], $t['id'], $t['title'], $site, $svc, today(), $u['id'], $u['name'], $photo, $ainote, $askrv, 'pending', now()]);
       $rid = (int)db()->lastInsertId();
-      push_user($askrv, '📸 Photo à vérifier', explode(' ', $u['name'])[0] . ' te demande de vérifier : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ').', '/admin.html#verif-' . $rid);
-      foreach (rows("SELECT id FROM users WHERE active=1 AND role IN ('admin','manager') AND id<>? AND id<>?", [$askrv, (int)$u['id']]) as $o) push_user((int)$o['id'], '📸 Photo à vérifier', explode(' ', $u['name'])[0] . ' : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ') à valider.', '/admin.html#verif-' . $rid); // le gérant et le responsable sont tous les deux prévenus
+      $cap = '📸 Photo à vérifier' . "\n" . explode(' ', $u['name'])[0] . ' : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ')';
+      $dest = [$askrv]; foreach (rows("SELECT id FROM users WHERE active=1 AND role IN ('admin','manager') AND id<>? AND id<>?", [$askrv, (int)$u['id']]) as $o) $dest[] = (int)$o['id']; // le gérant et le responsable sont tous les deux prévenus
+      foreach ($dest as $i => $d) {
+        $GLOBALS['tg_skip'] = true; $GLOBALS['tg_skip_ok'] = [$d => tg_verif_send($d, $rid, $cap)];
+        push_user($d, '📸 Photo à vérifier', $i === 0 ? explode(' ', $u['name'])[0] . ' te demande de vérifier : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ').' : explode(' ', $u['name'])[0] . ' : « ' . $t['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ') à valider.', '/admin.html#verif-' . $rid);
+        $GLOBALS['tg_skip'] = false;
+      }
     }
     jout(['ok' => true, 'closed' => try_close($site, $svc, $sv), 'rec' => $GLOBALS['svc_rec'] ?? null]);
   }
@@ -395,18 +400,8 @@ switch ($a) {
     $r = row("SELECT * FROM photo_rv WHERE id=? AND status='pending'", [(int)($in['id'] ?? 0)]);
     if (!$r) fail('Déjà traité.', 404);
     if ($u['role'] !== 'admin' && (int)$r['asked_to'] !== (int)$u['id']) fail('Cette demande est adressée à quelqu\'un d\'autre.', 403);
-    $sv = row('SELECT closed_at FROM services WHERE id=?', [$r['service_id']]);
-    if (!empty($in['ok']) && $in['ok'] !== 'false') {
-      q("UPDATE photo_rv SET status='ok', by_name=?, decided_at=? WHERE id=?", [$u['name'], now(), $r['id']]);
-      q("UPDATE checks SET rv='ok', rv_by=?, rv_at=? WHERE service_id=? AND task_id=?", [$u['name'], now(), $r['service_id'], $r['task_id']]);
-      push_user((int)$r['user_id'], '✅ Photo validée', 'Ta photo « ' . $r['task_title'] . ' » a été acceptée par ' . explode(' ', $u['name'])[0] . '.', '/');
-      jout(['ok' => true]);
-    }
-    $why = mb_substr(trim((string)($in['why'] ?? '')), 0, 190); if ($why === '') $why = 'Photo pas assez claire, reprends-la.';
-    q("UPDATE photo_rv SET status='no', why=?, by_name=?, decided_at=? WHERE id=?", [$why, $u['name'], now(), $r['id']]); // la photo refusée est conservée dans l'historique
-    if (!empty($sv['closed_at'])) q("UPDATE checks SET rv='no', rv_by=?, rv_at=? WHERE service_id=? AND task_id=?", [$u['name'], now(), $r['service_id'], $r['task_id']]);
-    else q('DELETE FROM checks WHERE service_id=? AND task_id=?', [$r['service_id'], $r['task_id']]); // la tâche redevient à faire (les fichiers photo restent pour l'historique)
-    push_user((int)$r['user_id'], '📸 Photo refusée', 'Refais la tâche « ' . $r['task_title'] . ' » : ' . $why . ' (refusé par ' . explode(' ', $u['name'])[0] . ')', '/');
+    $okd = !empty($in['ok']) && $in['ok'] !== 'false';
+    verif_apply($r, $u['name'], $okd, (string)($in['why'] ?? ''));
     jout(['ok' => true]);
   }
   case 'finish': { // « J'ai fini mes tâches » : chacun valide sa part sans attendre les autres
@@ -1068,16 +1063,15 @@ switch ($a) {
     if (!preg_match('~^\d{5,}:[A-Za-z0-9_-]{20,}$~', $k)) fail('Ce code ne ressemble pas à celui de BotFather (il ressemble à 123456789:ABC…). Copie-le entièrement.');
     set_setting('tg_token', $k); $r = tg_call('getMe');
     if (!$r || empty($r['ok'])) { set_setting('tg_token', ''); fail('Le code ne marche pas : ' . ($r['description'] ?? 'pas de réponse de Telegram') . '.'); }
-    set_setting('tg_bot', (string)($r['result']['username'] ?? ''));
+    set_setting('tg_bot', (string)($r['result']['username'] ?? '')); tg_hook();
     jout(['ok' => true, 'on' => true, 'bot' => setting('tg_bot', '')]);
   }
   case 'tg_link': { // relie le responsable : il doit avoir ouvert le robot et appuyé sur Démarrer
     need_admin(); if (setting('tg_token', '') === '') fail('Entre d\'abord le code du robot.');
     $uid = (int)($in['uid'] ?? 0); $m = $uid ? row("SELECT id,name FROM users WHERE id=? AND active=1", [$uid]) : row("SELECT id,name FROM users WHERE role='manager' AND active=1 ORDER BY id LIMIT 1");
     if (!$m) fail('Responsable introuvable.');
-    $r = tg_call('getUpdates', ['limit' => 100, 'timeout' => 0]);
-    if (!$r || empty($r['ok'])) fail('Telegram ne répond pas : ' . ($r['description'] ?? 'réessaie dans un instant') . '.');
-    $seen = [];
+    $r = tg_call('getUpdates', ['limit' => 100, 'timeout' => 0]); // inutilisable quand le webhook est actif : on lit alors la liste des « Démarrer » reçus
+    $seen = (array)json_decode(setting('tg_seen', '{}'), true);
     foreach (array_reverse($r['result'] ?? []) as $up) { $c = $up['message']['chat'] ?? null; if ($c && ($c['type'] ?? '') === 'private' && !isset($seen[$c['id']])) $seen[$c['id']] = trim(($c['first_name'] ?? '') . ' ' . ($c['last_name'] ?? '')); }
     if (!$seen) fail('Personne n\'a encore appuyé sur « Démarrer » dans le robot. Demande à ' . explode(' ', $m['name'])[0] . ' de l\'ouvrir et d\'appuyer sur Démarrer, puis réessaie.');
     $chat = (string)($in['chat'] ?? ''); if ($chat === '' || !isset($seen[$chat])) {
@@ -1088,6 +1082,13 @@ switch ($a) {
     tg_call('sendMessage', ['chat_id' => $chat, 'text' => "✅ Pizza Mudio : Telegram est relié.\nTu recevras ici les photos à vérifier et les alertes, en plus des notifications de l'appli."]);
     jout(['ok' => true, 'linked' => $m['name'], 'tg_name' => $seen[$chat] ?? '']);
   }
+  case 'tg_apponly': { need_admin(); $x = (int)($in['uid'] ?? 0); if (!row('SELECT id FROM users WHERE id=?', [$x])) fail('Personne introuvable.'); set_setting('push_off_' . $x, !empty($in['on']) ? '1' : '0'); jout(['ok' => true]); }
+  case 'tg_group': { need_admin(); $g = (string)($in['chat'] ?? ''); $gs = (array)json_decode(setting('tg_groups', '{}'), true);
+    if ($g === '') { set_setting('tg_group', ''); jout(['ok' => true, 'on' => false]); }
+    if (!isset($gs[$g])) fail('Groupe introuvable : ajoute le robot au groupe et écris un message dedans, puis réessaie.');
+    set_setting('tg_group', $g); tg_call('sendMessage', ['chat_id' => $g, 'text' => '✅ Pizza Mudio : ce groupe reçoit maintenant les messages du gérant et du responsable (photos à vérifier avec boutons, alertes).']);
+    jout(['ok' => true, 'on' => true]); }
+  case 'tg_webhook': { need_admin(); jout(['ok' => tg_hook()]); }
   case 'tg_test': { need_admin(); $n = 0;
     foreach (rows("SELECT id FROM users WHERE role='manager' AND active=1") as $r) if (setting('tg_chat_' . $r['id'], '') !== '') { tg_send_user((int)$r['id'], '🧪 Test Pizza Mudio', 'Si tu lis ceci, Telegram fonctionne ✓'); $n++; }
     if (!$n) fail('Aucun responsable relié pour l\'instant.');
@@ -1097,7 +1098,7 @@ switch ($a) {
     need_admin();
     $h = hours(); $lines = [];
     foreach ([1,2,3,4,5,6,0] as $d) $lines[] = ['day' => $d, 'name' => ucfirst(DAYS_FR[$d]), 'text' => implode(', ', array_map(fn($w) => $w[0] . '-' . $w[1], $h[(string)$d] ?? []))];
-    jout(['ok' => true, 'cron_last' => setting('cron_last', ''), 'cron_gap' => (int)setting('cron_gap', '0'), 'srv_now' => time(), 'gemini_on' => setting('gemini_key', '') !== '', 'claude_on' => claude_on(), 'upd_check' => setting('upd_check', ''), 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '', 'tg_on' => setting('tg_token', '') !== '', 'tg_bot' => setting('tg_bot', ''), 'tg_linked' => array_values(array_map(fn($r) => $r['name'], array_filter(rows("SELECT id,name FROM users WHERE role='manager' AND active=1"), fn($r) => setting('tg_chat_' . $r['id'], '') !== '')))]);
+    jout(['ok' => true, 'cron_last' => setting('cron_last', ''), 'cron_gap' => (int)setting('cron_gap', '0'), 'srv_now' => time(), 'gemini_on' => setting('gemini_key', '') !== '', 'claude_on' => claude_on(), 'upd_check' => setting('upd_check', ''), 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '', 'tg_on' => setting('tg_token', '') !== '', 'tg_bot' => setting('tg_bot', ''), 'tg_off' => array_values(array_filter(array_map(fn($r) => push_off((int)$r['id']) ? (int)$r['id'] : null, rows("SELECT id FROM users WHERE role='manager' AND active=1")))), 'tg_mgr' => array_map(fn($r) => ['id' => (int)$r['id'], 'name' => $r['name']], rows("SELECT id,name FROM users WHERE role='manager' AND active=1")), 'tg_groups' => (object)(array)json_decode(setting('tg_groups', '{}'), true), 'tg_group' => setting('tg_group', ''), 'tg_linked' => array_values(array_map(fn($r) => $r['name'], array_filter(rows("SELECT id,name FROM users WHERE role='manager' AND active=1"), fn($r) => setting('tg_chat_' . $r['id'], '') !== '')))]);
   }
   case 'settings_set': {
     need_admin();
