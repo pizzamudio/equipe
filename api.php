@@ -1062,11 +1062,42 @@ switch ($a) {
     jout(['ok' => true]);
   }
   case 'cron_url': need_admin(); jout(['ok' => true, 'url' => 'https://' . $_SERVER['HTTP_HOST'] . '/cron.php?key=' . CRON_KEY, 'last' => setting('cron_last', '')]);
+  case 'tg_set': { // le gérant saisit lui-même le code du robot Telegram (je ne le vois jamais)
+    need_admin(); $k = preg_replace('~[\s"\'«»]+~u', '', (string)($in['token'] ?? ''));
+    if ($k === '') { set_setting('tg_token', ''); jout(['ok' => true, 'on' => false]); }
+    if (!preg_match('~^\d{5,}:[A-Za-z0-9_-]{20,}$~', $k)) fail('Ce code ne ressemble pas à celui de BotFather (il ressemble à 123456789:ABC…). Copie-le entièrement.');
+    set_setting('tg_token', $k); $r = tg_call('getMe');
+    if (!$r || empty($r['ok'])) { set_setting('tg_token', ''); fail('Le code ne marche pas : ' . ($r['description'] ?? 'pas de réponse de Telegram') . '.'); }
+    set_setting('tg_bot', (string)($r['result']['username'] ?? ''));
+    jout(['ok' => true, 'on' => true, 'bot' => setting('tg_bot', '')]);
+  }
+  case 'tg_link': { // relie le responsable : il doit avoir ouvert le robot et appuyé sur Démarrer
+    need_admin(); if (setting('tg_token', '') === '') fail('Entre d\'abord le code du robot.');
+    $uid = (int)($in['uid'] ?? 0); $m = $uid ? row("SELECT id,name FROM users WHERE id=? AND active=1", [$uid]) : row("SELECT id,name FROM users WHERE role='manager' AND active=1 ORDER BY id LIMIT 1");
+    if (!$m) fail('Responsable introuvable.');
+    $r = tg_call('getUpdates', ['limit' => 100, 'timeout' => 0]);
+    if (!$r || empty($r['ok'])) fail('Telegram ne répond pas : ' . ($r['description'] ?? 'réessaie dans un instant') . '.');
+    $seen = [];
+    foreach (array_reverse($r['result'] ?? []) as $up) { $c = $up['message']['chat'] ?? null; if ($c && ($c['type'] ?? '') === 'private' && !isset($seen[$c['id']])) $seen[$c['id']] = trim(($c['first_name'] ?? '') . ' ' . ($c['last_name'] ?? '')); }
+    if (!$seen) fail('Personne n\'a encore appuyé sur « Démarrer » dans le robot. Demande à ' . explode(' ', $m['name'])[0] . ' de l\'ouvrir et d\'appuyer sur Démarrer, puis réessaie.');
+    $chat = (string)($in['chat'] ?? ''); if ($chat === '' || !isset($seen[$chat])) {
+      if (count($seen) > 1) jout(['ok' => true, 'choose' => array_map(fn($id, $n) => ['chat' => (string)$id, 'name' => $n], array_keys($seen), array_values($seen)), 'uid' => (int)$m['id']]);
+      $chat = (string)array_key_first($seen);
+    }
+    set_setting('tg_chat_' . $m['id'], $chat);
+    tg_call('sendMessage', ['chat_id' => $chat, 'text' => "✅ Pizza Mudio : Telegram est relié.\nTu recevras ici les photos à vérifier et les alertes, en plus des notifications de l'appli."]);
+    jout(['ok' => true, 'linked' => $m['name'], 'tg_name' => $seen[$chat] ?? '']);
+  }
+  case 'tg_test': { need_admin(); $n = 0;
+    foreach (rows("SELECT id FROM users WHERE role='manager' AND active=1") as $r) if (setting('tg_chat_' . $r['id'], '') !== '') { tg_send_user((int)$r['id'], '🧪 Test Pizza Mudio', 'Si tu lis ceci, Telegram fonctionne ✓'); $n++; }
+    if (!$n) fail('Aucun responsable relié pour l\'instant.');
+    jout(['ok' => true, 'sent' => $n]);
+  }
   case 'settings_get': {
     need_admin();
     $h = hours(); $lines = [];
     foreach ([1,2,3,4,5,6,0] as $d) $lines[] = ['day' => $d, 'name' => ucfirst(DAYS_FR[$d]), 'text' => implode(', ', array_map(fn($w) => $w[0] . '-' . $w[1], $h[(string)$d] ?? []))];
-    jout(['ok' => true, 'cron_last' => setting('cron_last', ''), 'cron_gap' => (int)setting('cron_gap', '0'), 'srv_now' => time(), 'gemini_on' => setting('gemini_key', '') !== '', 'claude_on' => claude_on(), 'upd_check' => setting('upd_check', ''), 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '']);
+    jout(['ok' => true, 'cron_last' => setting('cron_last', ''), 'cron_gap' => (int)setting('cron_gap', '0'), 'srv_now' => time(), 'gemini_on' => setting('gemini_key', '') !== '', 'claude_on' => claude_on(), 'upd_check' => setting('upd_check', ''), 'gemini_err' => setting('gemini_err', ''), 'hours' => $lines, 'grace' => grace(), 'deadline_midi' => setting('deadline_midi', '14:45'), 'deadline_soir' => setting('deadline_soir', '23:15'), 'last_update' => setting('last_update', ''), 'can_update' => true, 'smtp_user' => setting('smtp_user', ''), 'smtp_on' => setting('smtp_pass', '') !== '', 'tg_on' => setting('tg_token', '') !== '', 'tg_bot' => setting('tg_bot', ''), 'tg_linked' => array_values(array_map(fn($r) => $r['name'], array_filter(rows("SELECT id,name FROM users WHERE role='manager' AND active=1"), fn($r) => setting('tg_chat_' . $r['id'], '') !== '')))]);
   }
   case 'settings_set': {
     need_admin();

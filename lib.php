@@ -687,6 +687,27 @@ function push_flagged(string $title, string $body, string $url): void {
     if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
   }
 }
+// ---------- Telegram (en plus des notifications ; ne remplace rien) ----------
+function tg_call(string $method, array $data = []): ?array {
+  $t = setting('tg_token', ''); if ($t === '' || !function_exists('curl_init')) return null;
+  $ch = curl_init('https://api.telegram.org/bot' . $t . '/' . $method);
+  curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($data), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8]);
+  $r = curl_exec($ch); curl_close($ch);
+  $j = is_string($r) ? json_decode($r, true) : null;
+  return is_array($j) ? $j : null;
+}
+function tg_send_user(int $uid, string $title, string $body): void {
+  try {
+    $chat = setting('tg_chat_' . $uid, ''); if ($chat === '' || setting('tg_token', '') === '') return;
+    tg_call('sendMessage', ['chat_id' => $chat, 'text' => $title . "\n" . $body]);
+  } catch (Throwable $e) {}
+}
+function tg_send_role(string $role, string $title, string $body): void {
+  try {
+    if (setting('tg_token', '') === '') return;
+    foreach (rows('SELECT id FROM users WHERE role=? AND active=1', [$role]) as $r) tg_send_user((int)$r['id'], $title, $body);
+  } catch (Throwable $e) {}
+}
 function b64u(string $s): string { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
 function b64ud(string $s): string { return base64_decode(strtr($s, '-_', '+/')); }
 function vapid_pem(): string {
@@ -726,6 +747,7 @@ function push_roles(array $roles, string $title, string $body, string $url, stri
     $code = push_one($s['endpoint']);
     if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
   }
+  if (in_array('manager', $roles, true)) tg_send_role('manager', $title, $body);
 }
 // notification à une seule personne (le contenu est lu par le service worker via api.php?a=latest)
 function push_user(int $uid, string $title, string $body, string $url): void {
@@ -735,6 +757,7 @@ function push_user(int $uid, string $title, string $body, string $url): void {
     $code = push_one($s['endpoint']); $codes[] = $code;
     if ($code === 404 || $code === 410) q('DELETE FROM push_subs WHERE id=?', [$s['id']]);
   }
+  tg_send_user($uid, $title, $body);
   set_setting('push_res_u' . $uid, json_encode(['at' => now(), 'title' => mb_substr($title, 0, 40), 'subs' => count($codes), 'codes' => $codes])); // trace : permet de voir si l'envoi a marché (aucun appareil inscrit = personne ne reçoit rien)
 }
 function notify_planning(int $uid): void {
