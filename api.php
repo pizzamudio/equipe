@@ -1088,6 +1088,10 @@ switch ($a) {
     if (!isset($gs[$g])) fail('Groupe introuvable : ajoute le robot au groupe et écris un message dedans, puis réessaie.');
     set_setting('tg_group', $g); tg_call('sendMessage', ['chat_id' => $g, 'text' => '✅ Pizza Mudio : ce groupe reçoit maintenant les messages du gérant et du responsable (photos à vérifier avec boutons, alertes).']);
     jout(['ok' => true, 'on' => true]); }
+  case 'tg_say': { need_admin(); $g = setting('tg_group', ''); $t = mb_substr(trim((string)($in['text'] ?? '')), 0, 3500); // le robot écrit dans le groupe commun, à la demande du gérant
+    if ($g === '' || $t === '') fail('Groupe ou texte manquant.');
+    $r = tg_call('sendMessage', ['chat_id' => $g, 'text' => $t]); if (empty($r['ok'])) fail('Telegram a refusé : ' . ($r['description'] ?? 'pas de réponse') . '.');
+    jout(['ok' => true]); }
   case 'tg_webhook': { need_admin(); jout(['ok' => tg_hook()]); }
   case 'tg_test': { need_admin(); $n = 0;
     foreach (rows("SELECT id FROM users WHERE role='manager' AND active=1") as $r) if (setting('tg_chat_' . $r['id'], '') !== '') { tg_send_user((int)$r['id'], '🧪 Test Pizza Mudio', 'Si tu lis ceci, Telegram fonctionne ✓'); $n++; }
