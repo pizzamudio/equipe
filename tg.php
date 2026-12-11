@@ -15,13 +15,15 @@ try {
     set_setting('tg_seen', json_encode($seen, JSON_UNESCAPED_UNICODE));
   }
   // commandes du gérant et du responsable : /direct et /photos
-  if ($m && !empty($m['text']) && preg_match('~^/(direct|photos|reste)(@\w+)?\s*$~i', trim($m['text']), $c)) {
+  if ($m && !empty($m['text']) && preg_match('~^/(direct|photos|reste|aide)(@\w+)?\s*$~i', trim($m['text']), $c)) {
     $from = (string)($m['from']['id'] ?? ''); $who = null;
     foreach (rows("SELECT id,name,role FROM users WHERE active=1 AND role IN ('admin','manager')") as $us) if ($from !== '' && setting('tg_chat_' . $us['id'], '') === $from) $who = $us;
     $to = $m['chat']['id'];
     if (!$who) { tg_call('sendMessage', ['chat_id' => $to, 'text' => 'Ton Telegram n\'est pas relié à un compte.']); exit('{}'); }
     global $SITES;
-    if (strtolower($c[1]) === 'reste') {
+    if (strtolower($c[1]) === 'aide') {
+      tg_call('sendMessage', ['chat_id' => $to, 'text' => "🤖 Ce que fait le robot Pizza Mudio\n\n• Il envoie ici les alertes et les messages à l'équipe.\n• Photo à vérifier : il envoie la photo avec les boutons ✅ Valider / ❌ Refuser (floue, mal cadrée, pas faite). Un clic suffit, l'employé est prévenu.\n\nCommandes (écris-les ici) :\n/direct : l'état des 2 pizzerias (qui est là, tâches faites et restantes, relevés manquants)\n/reste : les tâches pas encore faites, avec le nom de la personne\n/photos : les photos en attente de vérification\n/aide : ce message\n\nSeuls Emmanuel et Jérôme peuvent valider ou refuser."]);
+    } elseif (strtolower($c[1]) === 'reste') {
       $svc = current_svc(); $out = '⏳ Ce qui reste à faire · service du ' . $svc;
       foreach ($SITES as $sc => $si) {
         $out .= "\n\n🍕 " . $si['name'];
