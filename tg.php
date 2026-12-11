@@ -1,7 +1,7 @@
 <?php
 // Reçoit les clics Telegram (Valider / Refuser une photo) et les « Démarrer ». Appelé uniquement par Telegram.
 require __DIR__ . '/lib.php';
-header('Content-Type: application/json');
+header('Content-Type: application/json'); try { ensure_assign(); } catch (Throwable $e) {}
 $sec = setting('tg_secret', '');
 if ($sec === '' || !hash_equals($sec, $_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? '')) { http_response_code(403); exit('{}'); }
 $up = json_decode((string)file_get_contents('php://input'), true);
@@ -13,6 +13,50 @@ try {
     $seen = (array)json_decode(setting('tg_seen', '{}'), true);
     $seen[(string)$m['chat']['id']] = trim(($m['chat']['first_name'] ?? '') . ' ' . ($m['chat']['last_name'] ?? ''));
     set_setting('tg_seen', json_encode($seen, JSON_UNESCAPED_UNICODE));
+  }
+  // commandes du gérant et du responsable : /direct et /photos
+  if ($m && !empty($m['text']) && preg_match('~^/(direct|photos|reste)(@\w+)?\s*$~i', trim($m['text']), $c)) {
+    $from = (string)($m['from']['id'] ?? ''); $who = null;
+    foreach (rows("SELECT id,name,role FROM users WHERE active=1 AND role IN ('admin','manager')") as $us) if ($from !== '' && setting('tg_chat_' . $us['id'], '') === $from) $who = $us;
+    $to = $m['chat']['id'];
+    if (!$who) { tg_call('sendMessage', ['chat_id' => $to, 'text' => 'Ton Telegram n\'est pas relié à un compte.']); exit('{}'); }
+    global $SITES;
+    if (strtolower($c[1]) === 'reste') {
+      $svc = current_svc(); $out = '⏳ Ce qui reste à faire · service du ' . $svc;
+      foreach ($SITES as $sc => $si) {
+        $out .= "\n\n🍕 " . $si['name'];
+        $sv = service_row($sc, $svc, false);
+        if (!$sv) { $out .= "\nService pas encore commencé."; continue; }
+        $done = []; foreach (rows('SELECT task_id FROM checks WHERE service_id=?', [$sv['id']]) as $r) $done[(int)$r['task_id']] = 1;
+        $who2 = []; foreach (rows('SELECT a.task_id,u.name FROM svc_assign a JOIN users u ON u.id=a.user_id WHERE a.service_id=?', [$sv['id']]) as $r) $who2[(int)$r['task_id']][] = explode(' ', $r['name'])[0];
+        $n = 0; foreach (tasks_for($sc, $svc) as $t) if (!isset($done[(int)$t['id']])) { $n++; $out .= "\n• " . $t['title'] . (isset($who2[(int)$t['id']]) ? ' (' . implode(', ', $who2[(int)$t['id']]) . ')' : ''); }
+        if (!$n) $out .= "\n✅ Tout est fait !";
+      }
+      tg_call('sendMessage', ['chat_id' => $to, 'text' => $out]);
+    } elseif (strtolower($c[1]) === 'direct') {
+      global $SITES; $svc = current_svc(); $out = '📡 En direct · service du ' . $svc . ' · ' . date('H:i');
+      foreach ($SITES as $sc => $si) {
+        $out .= "\n\n🍕 " . $si['name'];
+        $sv = service_row($sc, $svc, false);
+        if (!$sv) { $out .= "\nPersonne n'est encore connecté."; continue; }
+        $ppl = rows("SELECT u.name,p.at FROM svc_presence p JOIN users u ON u.id=p.user_id WHERE p.service_id=? AND u.active=1 AND u.role='staff' ORDER BY p.at", [$sv['id']]);
+        $out .= "\n👥 " . ($ppl ? implode(', ', array_map(fn($r) => explode(' ', $r['name'])[0] . ' (' . substr($r['at'], 11, 5) . ')', $ppl)) : 'personne de connecté');
+        $done = []; foreach (rows('SELECT task_id FROM checks WHERE service_id=?', [$sv['id']]) as $r) $done[(int)$r['task_id']] = 1;
+        $left = []; foreach (tasks_for($sc, $svc) as $t) if (!isset($done[(int)$t['id']])) $left[] = $t['title'];
+        $out .= "\n✅ " . count($done) . ' faites · ⏳ ' . count($left) . ' à faire' . ($left ? ' : ' . implode(', ', array_slice($left, 0, 8)) . (count($left) > 8 ? '…' : '') : '');
+        $mt = missing_temps($sc, $svc); if ($mt) $out .= "\n🌡️ Relevés manquants : " . implode(', ', $mt);
+        if (!empty($sv['closed_at'])) $out .= "\n🔒 Service clôturé.";
+      }
+      $np = (int)row("SELECT COUNT(*) c FROM photo_rv WHERE status='pending'" . ($who['role'] === 'admin' ? '' : ' AND asked_to=' . (int)$who['id']))['c'];
+      if ($np) $out .= "\n\n📸 $np photo(s) à vérifier : écris /photos";
+      tg_call('sendMessage', ['chat_id' => $to, 'text' => $out]);
+    } else {
+      ensure_ai_cols();
+      $it = $who['role'] === 'admin' ? rows("SELECT id,task_title,user_name,site FROM photo_rv WHERE status='pending' ORDER BY id LIMIT 10") : rows("SELECT id,task_title,user_name,site FROM photo_rv WHERE status='pending' AND asked_to=? ORDER BY id LIMIT 10", [(int)$who['id']]);
+      if (!$it) tg_call('sendMessage', ['chat_id' => $to, 'text' => '📸 Aucune photo à vérifier ✓']);
+      foreach ($it as $r) tg_verif_send((int)$who['id'], (int)$r['id'], '📸 Photo à vérifier' . "\n" . explode(' ', $r['user_name'])[0] . ' : « ' . $r['task_title'] . ' » (' . ($SITES[$r['site']]['name'] ?? $r['site']) . ')');
+    }
+    exit('{}');
   }
   $gc = $up['message']['chat'] ?? ($up['my_chat_member']['chat'] ?? null); // un groupe où le robot a été ajouté ou où quelqu'un écrit
   if ($gc && in_array($gc['type'] ?? '', ['group', 'supergroup'], true)) {
