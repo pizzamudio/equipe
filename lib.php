@@ -262,6 +262,16 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   $ex = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svid]) as $r) $ex[(int)$r['task_id']] = (int)$r['user_id'];
   $elig = array_values(array_unique(array_merge($present, array_map('intval', $extra))));
   if (!$elig) return $ex;
+  // tâche réservée à quelqu'un (ex. la plonge de Kilian) : si elle avait été donnée à un autre pendant que le réservé n'était pas encore là, on la retire à cet autre dès que le réservé est présent
+  try {
+    foreach (rows("SELECT id,only_users,open_absent FROM tasks WHERE only_users IS NOT NULL AND only_users<>''") as $rt) {
+      $rid = (int)$rt['id']; if (!isset($ex[$rid])) continue;
+      $allowed = array_map('intval', array_filter(explode(',', (string)$rt['only_users']), 'strlen'));
+      if (!$allowed || in_array($ex[$rid], $allowed, true)) continue;
+      if (!empty($rt['open_absent']) && !array_intersect($allowed, $present)) continue; // personne de réservé : la tâche est ouverte à tous, on garde
+      q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $rid]); unset($ex[$rid]);
+    }
+  } catch (Throwable $e) {}
   $put = function (int $tid, int $uid) use ($svid, &$ex) {
     try { q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$svid, $tid]); q('INSERT INTO svc_assign(service_id,task_id,user_id) VALUES(?,?,?)', [$svid, $tid, $uid]); } catch (Throwable $e) {}
     $ex[$tid] = $uid;
