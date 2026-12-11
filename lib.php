@@ -401,6 +401,7 @@ function ensure_task_cols(): void {
   if (!setting('tasks_group_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN group_only TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_group_col', '1'); }
   if (!setting('tasks_none_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN none_ok TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_none_col', '1'); }
   if (!setting('tasks_open_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN open_absent TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_open_col', '1'); }
+  if (!setting('tasks_days_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN days_off VARCHAR(20) NULL'); } catch (Throwable $e) {} set_setting('tasks_days_col', '1'); } // jours de la semaine (1=lundi … 7=dimanche) où la tâche n'apparaît PAS
   if (!setting('tasks_only_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN only_users VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('tasks_only_col', '1'); }
 }
 function tasks_open_fix(array $r, string $site, string $svc): array {
@@ -416,6 +417,7 @@ function tasks_open_fix(array $r, string $site, string $svc): array {
 function tasks_for(string $site, string $svc): array {
   ensure_task_cols();
   $r = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
+  $dn = (string)date('N'); $r = array_values(array_filter($r, fn($t) => empty($t['days_off']) || !in_array($dn, explode(',', (string)$t['days_off']), true)));
   ensure_chores();
   $r = tasks_open_fix($r, $site, $svc);
   foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? AND (next_day=? OR last_done=? OR (grp IS NOT NULL AND next_day IS NOT NULL AND next_day<=?))', [$site, $svc, today(), today(), today()]) as $c) $r[] = chore_task($c);
