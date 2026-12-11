@@ -93,6 +93,10 @@ function me(): ?array {
   if (empty($_SESSION['uid'])) return null;
   $u = row('SELECT id,email,name,role,active FROM users WHERE id=?', [$_SESSION['uid']]);
   if (!$u || !$u['active']) { $_SESSION = []; return null; }
+  if ($u['role'] === 'staff' && time() >= strtotime('2026-12-12 01:00:00')) { // (dès cette nuit, pour ne déconnecter personne en plein service) les employés sont déconnectés chaque nuit à 1 h : plus de connexion restée ouverte (et de tâches réparties) pour quelqu'un qui n'est pas là
+    $cut = strtotime(date('Y-m-d') . ' 01:00:00'); if (time() < $cut) $cut -= 86400;
+    if ((int)($_SESSION['login_ts'] ?? 0) < $cut) { $_SESSION = []; if (!headers_sent()) remember_clear(); return null; }
+  }
   if (!empty($_SESSION['as']) && $u['role'] === 'admin') { // « voir comme » : le gérant voit l'appli exactement comme un employé (lecture seule)
     $t = row("SELECT id,email,name,role,active FROM users WHERE id=? AND active=1 AND role<>'admin'", [(int)$_SESSION['as']]);
     if ($t) { $t['_real'] = $u['name']; if (!empty($_SESSION['act'])) $t['_act'] = 1; else $t['_as'] = 1; return $t; } // « agir comme » : pas de _as, donc l'appli réagit exactement comme pour la personne
