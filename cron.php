@@ -198,9 +198,9 @@ try {
     $by = [];
     foreach (rows('SELECT user_id,user_name,done_at,photo FROM checks WHERE service_id=? ORDER BY done_at', [$sv['id']]) as $c) $by[$c['user_id']][] = $c;
     foreach ($by as $cs) {
-      if (count($cs) < 5) continue;
+      if (count($cs) < 6) continue; // moins sensible : les employés font souvent toutes les tâches puis prennent les photos à la suite, ce qui est normal
       $span = strtotime(end($cs)['done_at']) - strtotime($cs[0]['done_at']);
-      if ($span > 120) continue;
+      if ($span > 120 || $span / (count($cs) - 1) >= 8) continue; // alerte seulement si les tâches sont validées à moins de 8 secondes d'intervalle en moyenne (trop court pour une vraie photo)
       new_alert('rapide', (string)$sv['site'], explode(' ', $cs[0]['user_name'])[0] . ' a validé ' . count($cs) . ' tâches en ' . ($span < 60 ? $span . ' secondes' : '2 minutes') . ' (service du ' . $sv['svc'] . ' du ' . $sv['day'] . ') : le nettoyage a-t-il vraiment été fait ? Regarde les photos dans Rapports.', false);
       $out[] = 'trop rapide ' . $cs[0]['user_name'];
     }
