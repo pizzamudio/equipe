@@ -417,7 +417,7 @@ function tasks_open_fix(array $r, string $site, string $svc): array {
 function tasks_for(string $site, string $svc): array {
   ensure_task_cols();
   $r = rows("SELECT * FROM tasks WHERE site=? AND active=1 AND (service=? OR service='both') ORDER BY pos,id", [$site, $svc]);
-  $dn = (string)date('N'); $r = array_values(array_filter($r, fn($t) => empty($t['days_off']) || !in_array($dn, explode(',', (string)$t['days_off']), true)));
+  $dn = (string)date('N'); $r = array_values(array_filter($r, fn($t) => empty($t['days_off']) || !array_intersect([$dn, $dn . ':' . $svc], explode(',', (string)$t['days_off'])))); // « 5 » = le vendredi entier, « 5:soir » = le vendredi soir seulement
   ensure_chores();
   $r = tasks_open_fix($r, $site, $svc);
   foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? AND (next_day=? OR last_done=? OR (grp IS NOT NULL AND next_day IS NOT NULL AND next_day<=?))', [$site, $svc, today(), today(), today()]) as $c) $r[] = chore_task($c);

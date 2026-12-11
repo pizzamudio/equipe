@@ -940,7 +940,7 @@ switch ($a) {
     if (!empty($in['id'])) {
       q('UPDATE tasks SET site=?,service=?,title=?,info=?,photo_req=? WHERE id=?', [$site, $svc, $title, $info, $pr, (int)$in['id']]);
       if ($ou !== null) q('UPDATE tasks SET only_users=? WHERE id=?', [$ou === '' ? null : $ou, (int)$in['id']]);
-      if (array_key_exists('days_off', $in)) { $do = implode(',', array_filter(array_map('intval', (array)$in['days_off']), fn($d) => $d >= 1 && $d <= 7)); q('UPDATE tasks SET days_off=? WHERE id=?', [$do === '' ? null : $do, (int)$in['id']]); }
+      if (array_key_exists('days_off', $in)) { $do = implode(',', array_filter(array_map('strval', (array)$in['days_off']), fn($d) => preg_match('~^[1-7](:(midi|soir))?$~', $d))); q('UPDATE tasks SET days_off=? WHERE id=?', [$do === '' ? null : $do, (int)$in['id']]); }
       if (array_key_exists('group_only', $in)) q('UPDATE tasks SET group_only=? WHERE id=?', [(int)$in['group_only'], (int)$in['id']]);
       if (array_key_exists('none_ok', $in)) q('UPDATE tasks SET none_ok=? WHERE id=?', [(int)!!$in['none_ok'], (int)$in['id']]);
       if (array_key_exists('open_absent', $in)) q('UPDATE tasks SET open_absent=? WHERE id=?', [(int)!!$in['open_absent'], (int)$in['id']]);
@@ -951,7 +951,7 @@ switch ($a) {
       if (isset($in['group_only'])) q('UPDATE tasks SET group_only=? WHERE id=?', [(int)$in['group_only'], $newId]);
       if (!empty($in['none_ok'])) q('UPDATE tasks SET none_ok=1 WHERE id=?', [$newId]);
       if (!empty($in['open_absent'])) q('UPDATE tasks SET open_absent=1 WHERE id=?', [$newId]);
-      if (!empty($in['days_off'])) { $do = implode(',', array_filter(array_map('intval', (array)$in['days_off']), fn($d) => $d >= 1 && $d <= 7)); if ($do !== '') q('UPDATE tasks SET days_off=? WHERE id=?', [$do, $newId]); }
+      if (!empty($in['days_off'])) { $do = implode(',', array_filter(array_map('strval', (array)$in['days_off']), fn($d) => preg_match('~^[1-7](:(midi|soir))?$~', $d))); if ($do !== '') q('UPDATE tasks SET days_off=? WHERE id=?', [$do, $newId]); }
     }
     jout(['ok' => true]);
   }
