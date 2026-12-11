@@ -83,7 +83,7 @@ function task_only_names(array $t): array {
 function norm_task(array $t, array $checks, ?array $me = null, array $asg = [], array $names = []): array {
   $c = $checks[$t['id']] ?? null;
   [$ids, $names] = task_only_names($t); $nmap = $GLOBALS['NAMES_MAP'] ?? [];
-  $locked = $me && (($ids && $me['role'] === 'staff' && !in_array((int)$me['id'], $ids, true)) || ($me['role'] === 'manager' && !in_array((int)$me['id'], $ids, true))); // le responsable (mode « Je fais du nettoyage ») ne peut cocher que les tâches qui lui sont réservées
+  $locked = $me && (($ids && $me['role'] === 'staff' && !in_array((int)$me['id'], $ids, true)) || ($me['role'] === 'manager' && $ids && !in_array((int)$me['id'], $ids, true))); // le responsable (mode « Je fais du nettoyage ») peut prendre n'importe quelle tâche des collègues, sauf celles réservées à quelqu'un d'autre
   return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(3, (int)$t['photo_req']),
           'only' => $ids ? implode(', ', $names) : '', 'locked' => (bool)$locked, 'none_ok' => (int)($t['none_ok'] ?? 0) === 1,
           'assignee' => isset($asg[(int)$t['id']]) ? ($nmap[$asg[(int)$t['id']]] ?? '') : '', 'mine_task' => $me && isset($asg[(int)$t['id']]) && $asg[(int)$t['id']] === (int)$me['id'],
@@ -328,7 +328,7 @@ switch ($a) {
     if (!$t) fail('Tâche introuvable.', 404);
     [$oids, $onames] = task_only_names($t);
     if ($oids && $u['role'] === 'staff' && !in_array((int)$u['id'], $oids, true)) fail('Cette tâche est réservée à : ' . implode(', ', $onames) . '.', 403);
-    if ($u['role'] === 'manager' && !in_array((int)$u['id'], $oids, true)) fail('En mode nettoyage, tu peux seulement cocher les tâches qui te sont réservées.', 403);
+    if ($u['role'] === 'manager' && $oids && !in_array((int)$u['id'], $oids, true)) fail('Cette tâche est réservée à : ' . implode(', ', $onames) . '.', 403);
     $old = row('SELECT * FROM checks WHERE service_id=? AND task_id=?', [$sv['id'], $t['id']]);
     $done = !in_array($in['done'] ?? '1', ['0', 0, false, 'false'], true);
     if (!$done) {
