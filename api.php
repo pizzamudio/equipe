@@ -494,7 +494,7 @@ switch ($a) {
     if (!$files) fail('Photographie le bon de livraison.');
     if (count($files) > 8) fail('8 photos maximum par livraison.');
     $names = [];
-    foreach ($files as $f) { $n = save_photo($f, 'r'); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
+    foreach ($files as $f) { $n = save_photo($f, 'r', true); if (!$n) { foreach ($names as $x) del_photo($x); fail('Photo illisible, réessaie.'); } $names[] = $n; }
     if (ai_on()) { // le bon doit être lisible : sinon l'employé est obligé de le reprendre en photo (si l'IA est en panne, on laisse passer)
       foreach (array_slice($names, 0, 3) as $n0) {
         [$v0, $why0] = gemini_ask('Tu vérifies la photo d\'un bon de livraison ou d\'une facture de fournisseur. Réponds uniquement en JSON {"ok": true|false, "why": "raison en 8 mots maximum", "tip": ""}. ok=true si le texte est net et lisible : on peut lire le fournisseur, les articles, les quantités et les prix, rien d\'important n\'est coupé, flou, trop sombre ou masqué par un reflet. ok=false si la photo est floue, coupée, trop sombre, de travers ou illisible. Dans le doute, ok=true.', DATA_DIR . '/photos/' . $n0);
@@ -1214,7 +1214,7 @@ switch ($a) {
       if ($up['error'][$i] !== UPLOAD_ERR_OK || $up['size'][$i] > 15 * 1024 * 1024) continue;
       $head = (string)@file_get_contents($tmp, false, null, 0, 5);
       if ($head === '%PDF-') { @mkdir(DATA_DIR . '/invoices', 0775, true); $dst = DATA_DIR . '/invoices/' . date('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.pdf'; if (move_uploaded_file($tmp, $dst)) { $fl[] = ['path' => $dst, 'mime' => 'application/pdf']; $names[] = 'invoices/' . basename($dst); } continue; }
-      $n = save_photo(['tmp_name' => $tmp, 'error' => $up['error'][$i], 'size' => $up['size'][$i]], 'i'); if ($n) { $names[] = $n; $fl[] = ['path' => DATA_DIR . '/photos/' . $n, 'mime' => 'image/jpeg']; }
+      $n = save_photo(['tmp_name' => $tmp, 'error' => $up['error'][$i], 'size' => $up['size'][$i]], 'i', true); if ($n) { $names[] = $n; $fl[] = ['path' => DATA_DIR . '/photos/' . $n, 'mime' => 'image/jpeg']; }
     }
     if (!$fl) fail('Ajoute une photo ou un PDF de facture.');
     q("INSERT INTO inv_docs(src,supplier,photo,status,tries,created_at,site) VALUES('manual',?,?,'todo',1,?,?)", [trim((string)($_POST['supplier'] ?? '')) ?: null, $names ? implode(',', $names) : null, now(), $psite]); $did = (int)db()->lastInsertId();

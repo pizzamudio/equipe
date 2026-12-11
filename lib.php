@@ -538,7 +538,7 @@ function chore_next_after_done(array $c): string {
 }
 
 // ---------- photos ----------
-function save_photo(array $file, string $prefix): ?string {
+function save_photo(array $file, string $prefix, bool $hires = false): ?string { // $hires : factures et bons de livraison, petits caractères à garder lisibles pour l'IA
   if (empty($file['tmp_name']) || $file['error'] !== UPLOAD_ERR_OK || $file['size'] > 15 * 1024 * 1024) return null;
   $info = @getimagesize($file['tmp_name']);
   if (!$info) return null;
@@ -551,7 +551,7 @@ function save_photo(array $file, string $prefix): ?string {
     elseif ($o == 6) $src = imagerotate($src, -90, 0);
     elseif ($o == 8) $src = imagerotate($src, 90, 0);
   }
-  $w = imagesx($src); $h = imagesy($src); $max = 1280;
+  $w = imagesx($src); $h = imagesy($src); $max = $hires ? 2400 : 1280;
   if (max($w, $h) > $max) {
     $r = $max / max($w, $h);
     $dst = imagecreatetruecolor((int)($w * $r), (int)($h * $r));
@@ -561,7 +561,7 @@ function save_photo(array $file, string $prefix): ?string {
   $dir = DATA_DIR . '/photos/' . date('Y-m');
   if (!is_dir($dir)) mkdir($dir, 0755, true);
   $name = date('Y-m') . '/' . $prefix . '_' . bin2hex(random_bytes(6)) . '.jpg';
-  imagejpeg($src, DATA_DIR . '/photos/' . $name, 78);
+  imagejpeg($src, DATA_DIR . '/photos/' . $name, $hires ? 88 : 78);
   return $name;
 }
 function del_photos(?string $names): void { foreach (explode(',', (string)$names) as $n) del_photo($n); }
@@ -578,7 +578,7 @@ function ensure_ai_cols(): void {
   if (!setting('checks_rv_col')) { foreach (['rv VARCHAR(8) NULL', 'rv_by VARCHAR(100) NULL', 'rv_at VARCHAR(19) NULL'] as $c) { try { db()->exec('ALTER TABLE checks ADD COLUMN ' . $c); } catch (Throwable $e) {} } set_setting('checks_rv_col', '1'); }
 }
 // choisit un modèle Gemini rapide encore disponible (la liste des modèles change souvent chez Google)
-function gemini_models(string $key): array {
+function gemini_models(string $key, bool $quality = false): array { // $quality : les modèles complets d'abord (meilleure lecture des factures), les « lite » en secours
   $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200');
   curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . $key]]);
   $res = curl_exec($ch); curl_close($ch); $j = json_decode((string)$res, true); $c = [];
@@ -588,7 +588,8 @@ function gemini_models(string $key): array {
     if (!in_array('generateContent', $m['supportedGenerationMethods'] ?? [], true)) continue;
     $c[] = [$n, $x[1], !empty($x[2])];
   }
-  usort($c, fn($a, $b) => ($b[2] <=> $a[2]) ?: version_compare($b[1], $a[1])); // « lite » d'abord (le moins cher), version la plus récente
+  if ($quality) usort($c, fn($a, $b) => ($a[2] <=> $b[2]) ?: version_compare($b[1], $a[1]));
+  else usort($c, fn($a, $b) => ($b[2] <=> $a[2]) ?: version_compare($b[1], $a[1])); // « lite » d'abord (le moins cher), version la plus récente
   return array_column($c, 0);
 }
 // appel à Gemini (formule gratuite de Google). Retourne [ok(bool|null), pourquoi, erreur]. null = pas de verdict (panne, quota, clé absente) : on laisse passer.

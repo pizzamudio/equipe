@@ -94,8 +94,10 @@ function gemini_invoice_g(array $files, string $focus = ''): array {
   $parts = [['text' => $prompt]];
   foreach (array_slice($files, 0, 5) as $f) { $b = @file_get_contents($f['path']); if ($b === false) continue; $parts[] = ['inline_data' => ['mime_type' => $f['mime'], 'data' => base64_encode($b)]]; }
   if (count($parts) < 2) return [null, 'document illisible'];
-  $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['temperature' => 0, 'maxOutputTokens' => 16000, 'responseMimeType' => 'application/json']]);
-  $models = array_filter([setting('gemini_model', '')]) ?: array_slice(gemini_models($key), 0, 2);
+  $gc = ['temperature' => 0, 'maxOutputTokens' => 16000, 'responseMimeType' => 'application/json'];
+  $bodyPlain = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => $gc]);
+  $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => $gc + ['thinkingConfig' => ['thinkingBudget' => 512]]]); // peu de « réflexion » : beaucoup plus rapide, assez pour relire les colonnes
+  $models = array_filter([setting('gemini_model', '')]) ?: array_slice(gemini_models($key, true), 0, 2); // modèle complet d'abord (qualité), « lite » en secours
   if (!$models) return [null, 'aucun modèle Gemini disponible'];
   $err = '';
   foreach ($models as $model) {
@@ -104,8 +106,9 @@ function gemini_invoice_g(array $files, string $focus = ''): array {
     foreach ($urls as $url) {
       for ($try = 0; $try < 2; $try++) {
       $ch = curl_init($url);
-      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
+      curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 75, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $key]]);
       $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+      if ($code === 400 && $body !== $bodyPlain) { $body = $bodyPlain; $try--; continue; } // ce modèle n'accepte pas le réglage de réflexion : on réessaie sans
       if ($try === 0 && in_array($code, [0, 429, 500, 502, 503, 504], true)) { sleep(4); continue; } // surcharge passagère : on réessaie une fois
       break; }
       $j = json_decode((string)$res, true);
