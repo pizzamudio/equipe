@@ -311,7 +311,7 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   };
   $free = array_values(array_filter($tasks, fn($t) => empty($t['only_users'])));
   // personnes « tâches fixes seulement » (ex. Kilian à LDB) : pas de tâches ordinaires, mais elles gardent les grandes corvées (🔁) quand c'est leur tour
-  try { $fx = array_map('intval', array_column(rows('SELECT id FROM users WHERE fixed_only=1'), 'id')); } catch (Throwable $e) { $fx = []; }
+  try { $fx = in_array(date('N'), ['5', '6'], true) ? [] : array_map('intval', array_column(rows('SELECT id FROM users WHERE fixed_only=1'), 'id')); } catch (Throwable $e) { $fx = []; } // le vendredi et le samedi, ceux « tâches fixes seulement » (Kilian) reçoivent le reste au hasard comme tout le monde ; leur tâche réservée (la plonge) reste pour eux
   $fxHere = array_values(array_intersect($elig, $fx));
   if ($fxHere && array_diff($elig, $fxHere)) {
     $ord = array_values(array_filter($free, fn($t) => (int)$t['id'] < CHORE_BASE)); $chr = array_values(array_filter($free, fn($t) => (int)$t['id'] >= CHORE_BASE));
