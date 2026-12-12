@@ -301,7 +301,14 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
     }
     $minu = function () use (&$load) { $m = min($load); $c = array_keys(array_filter($load, fn($v) => $v === $m)); return $c[array_rand($c)]; };
     shuffle($un);
-    foreach ($un as $tid) { $u = $minu(); $put($tid, $u); $load[$u]++; $pending[$u][] = $tid; }
+    // 400 : à nombre égal, la tâche va à celui qui ne l'a pas eue depuis le plus longtemps (jamais eue = en premier) ; au hasard s'il y a égalité
+    $rot = function (int $tid) use (&$load, $svid) {
+      $m = min($load); $c = array_keys(array_filter($load, fn($v) => $v === $m)); if (count($c) < 2) return $c[0];
+      $last = []; try { foreach (rows('SELECT a.user_id, MAX(s.day) d FROM svc_assign a JOIN services s ON s.id=a.service_id WHERE a.task_id=? AND a.service_id<>? AND s.day>=? GROUP BY a.user_id', [$tid, $svid, date('Y-m-d', strtotime('-90 days'))]) as $r) $last[(int)$r['user_id']] = (string)$r['d']; } catch (Throwable $e) {}
+      shuffle($c); usort($c, fn($a, $b) => strcmp($last[$a] ?? '0000-00-00', $last[$b] ?? '0000-00-00')); // le plus ancien d'abord (le tri garde l'ordre aléatoire des égalités)
+      return $c[0];
+    };
+    foreach ($un as $tid) { $u = $site0 === '400' ? $rot((int)$tid) : $minu(); $put($tid, $u); $load[$u]++; $pending[$u][] = $tid; }
     for ($i = 0; $i < 60; $i++) {
       $mx = array_keys($load, max($load))[0]; $mn = $minu();
       if ($load[$mx] - $load[$mn] < 2 || empty($pending[$mx])) break;
