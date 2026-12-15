@@ -410,6 +410,15 @@ function ensure_task_cols(): void {
   if (!setting('tasks_open_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN open_absent TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_open_col', '1'); }
   if (!setting('tasks_days_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN days_off VARCHAR(20) NULL'); } catch (Throwable $e) {} set_setting('tasks_days_col', '1'); } // jours de la semaine (1=lundi … 7=dimanche) où la tâche n'apparaît PAS
   if (!setting('tasks_only_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN only_users VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('tasks_only_col', '1'); }
+  if (!setting('seed_ldb_toilettes_1')) { // LDB, chaque soir : l'espace des toilettes, donné au hasard à n'importe qui présent ; photo obligatoire
+    try {
+      if (!row("SELECT id FROM tasks WHERE site='ldb' AND service='soir' AND title='Nettoyer l''espace des toilettes' AND active=1")) {
+        $pos = (int)(row("SELECT MAX(pos) m FROM tasks WHERE site='ldb' AND service='soir'")['m'] ?? 0) + 1;
+        q("INSERT INTO tasks(site,service,title,info,photo_req,pos,active) VALUES('ldb','soir',?,?,1,?,1)", ["Nettoyer l'espace des toilettes", "Photo de l'espace des toilettes une fois nettoyé.", $pos]);
+      }
+      set_setting('seed_ldb_toilettes_1', '1');
+    } catch (Throwable $e) {}
+  }
   if (!setting('seed_ldb_escalier_1')) { // LDB, chaque soir : l'escalier et la rambarde, pour le groupe des filles (Fabiola, Chloé, Sanah) ; photo obligatoire
     try {
       if (!row("SELECT id FROM tasks WHERE site='ldb' AND service='soir' AND title='Escalier et rambarde' AND active=1")) {
