@@ -236,7 +236,7 @@ function resync_open(string $svc, ?string $exceptSite = null): void { // redistr
     } catch (Throwable $e) {}
   }
 }
-// Qui fait la plonge ? Celui qui l'a le moins faite ces 21 derniers jours ; à égalité, celui qui l'a faite il y a le plus longtemps ; jamais la même personne que la dernière fois si quelqu'un d'autre est là.
+// Qui fait la plonge ? Celui qui ne l'a pas faite depuis le plus longtemps (jamais fait = en premier) ; à égalité, celui qui l'a le moins faite ces 21 derniers jours ; jamais la même personne que la dernière fois si quelqu'un d'autre est là.
 // historique de plonge : pour chaque service des 21 derniers jours, qui l'a VRAIMENT faite (celui qui a coché ; à défaut celui à qui elle était donnée)
 function dish_hist(int $svid, string $site0): array {
   ensure_assign();
@@ -258,7 +258,7 @@ function dish_pick(array $people, int $svid, string $site0): int {
     }
     $cand = count($people) >= 2 ? array_values(array_diff($people, [$prev])) : $people; if (!$cand) $cand = $people;
     $rnd = []; foreach ($cand as $c) $rnd[$c] = mt_rand();
-    usort($cand, fn($x, $y) => [$cnt[$x], $last[$x], $rnd[$x]] <=> [$cnt[$y], $last[$y], $rnd[$y]]);
+    usort($cand, fn($x, $y) => [$last[$x], $cnt[$x], $rnd[$x]] <=> [$last[$y], $cnt[$y], $rnd[$y]]); // le plus ancien d'abord (jamais fait = en premier), puis le moins chargé, puis au hasard
     return (int)$cand[0];
   } catch (Throwable $e) { return (int)$people[array_rand($people)]; }
 }
