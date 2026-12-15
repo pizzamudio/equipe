@@ -535,6 +535,29 @@ function ensure_chores(): void {
     }
   }
   if (!setting('chores_weekday_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN weekday TINYINT NULL'); } catch (Throwable $e) {} set_setting('chores_weekday_col', '1'); }
+  if (!setting('chores_rebal_1')) { set_setting('chores_rebal_1', '1'); try { $mv = chores_rebalance(); if ($mv) { set_setting('chore_rebal_log', now() . ' : ' . implode(' ; ', $mv)); push_admins('🔁 Corvées mieux réparties', count($mv) . ' corvée(s) déplacée(s) pour ne pas tout avoir le même jour : ' . implode(' ; ', array_slice($mv, 0, 12)), '/admin.html'); } } catch (Throwable $e) {} } // une fois : étale les corvées hebdomadaires déjà empilées sur le même jour
+}
+// étale les corvées hebdomadaires empilées : par pizzeria, pas plus que la part équitable par jour (lundi à jeudi, dans les 7 jours qui viennent) ; rien n'est supprimé, seules des dates changent, et jamais celles d'aujourd'hui
+function chores_rebalance(): array {
+  $moves = []; $tom = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day'));
+  $days = []; for ($i = 1; $i <= 7; $i++) { $t = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $t) <= 4) $days[] = date('Y-m-d', $t); }
+  if (count($days) < 2) return [];
+  foreach (['400', 'ldb'] as $site) {
+    $cs = rows("SELECT * FROM chores WHERE site=? AND active=1 AND every_days=7 AND grp IS NULL AND (weekday IS NULL OR weekday=0) AND next_day IS NOT NULL AND next_day>=? ORDER BY id", [$site, $tom]);
+    if (count($cs) < 3) continue;
+    $cap = (int)ceil(count($cs) / count($days)); $cnt = array_fill_keys($days, 0); $by = array_fill_keys($days, []);
+    foreach ($cs as $c) if (isset($cnt[$c['next_day']])) { $cnt[$c['next_day']]++; $by[$c['next_day']][] = $c; }
+    foreach ($days as $d) {
+      while ($cnt[$d] > $cap) {
+        $k = array_rand($by[$d]); $c = $by[$d][$k]; array_splice($by[$d], $k, 1); $cnt[$d]--;
+        $min = min($cnt); $best = null; foreach ($days as $d2) if ($cnt[$d2] === $min && $d2 !== $d) { $best = $d2; break; } // à égalité : le plus proche
+        if ($best === null || $cnt[$best] >= $cnt[$d] + 1) { $cnt[$d]++; $by[$d][] = $c; break; }
+        q('UPDATE chores SET next_day=?, notified_day=NULL, orig_day=NULL WHERE id=?', [$best, $c['id']]); $cnt[$best]++; $by[$best][] = $c;
+        $moves[] = $c['title'] . ' (' . ($site === 'ldb' ? 'LDB' : '400') . ') ' . date('d/m', strtotime($d . ' 12:00:00')) . ' → ' . date('d/m', strtotime($best . ' 12:00:00'));
+      }
+    }
+  }
+  return $moves;
 }
 // prochain jour de la semaine donné (1=lundi … 6=samedi), strictement après aujourd'hui
 function chore_weekday_next(int $wd): string {
