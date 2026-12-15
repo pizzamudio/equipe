@@ -451,9 +451,28 @@ function tasks_for(string $site, string $svc): array {
 const CHORE_BASE = 100000;
 function chore_task(array $c): array {
   $t = ['id' => CHORE_BASE + (int)$c['id'], 'site' => $c['site'], 'service' => $c['service'], 'title' => '🔁 ' . $c['title'], 'info' => $c['info'], 'photo_req' => (int)$c['photo_req'], 'pos' => 999, 'active' => 1, 'chore_id' => (int)$c['id']];
+  try { $t['postp'] = chore_postpone_info($c); } catch (Throwable $e) { $t['postp'] = null; }
   if (!empty($c['user_id'])) { $t['only_users'] = (string)(int)$c['user_id']; $t['none_ok'] = 1; } // toujours la même personne, quel que soit le jour tiré ; ne bloque pas la clôture si elle est absente
   if (!empty($c['grp']) && $c['next_day'] && $c['next_day'] <= today()) { $crew = chore_grp_crew((string)$c['grp'], (string)$c['site']); if ($crew) $t['only_users'] = implode(',', $crew); } // grand nettoyage à plusieurs jours : toujours les mêmes personnes
   return $t;
+}
+// ----- report d'une corvée (bouton « Reporter » côté employé) : au prochain jour d'ouverture, 4 jours maximum après le jour d'origine -----
+function chore_open_day(string $svc, string $from): ?string { // prochain jour où ce service (midi / soir) existe, après $from
+  $h = hours();
+  for ($i = 1; $i <= 7; $i++) {
+    $ts = strtotime($from . ' 12:00:00 +' . $i . ' day'); $w = (string)date('w', $ts);
+    foreach ((array)($h[$w] ?? []) as $win) { if (!is_array($win) || !isset($win[0])) continue; if (($svc === 'soir') === ((int)$win[0] >= 16)) return date('Y-m-d', $ts); }
+  }
+  return null;
+}
+function chore_postpone_info(array $c): ?array { // null = pas de bouton (déjà faite, grand nettoyage à plusieurs jours, ou limite de 4 jours atteinte)
+  if (!empty($c['grp']) || empty($c['next_day']) || $c['next_day'] !== today() || ($c['last_done'] ?? null) === today()) return null;
+  $to = chore_open_day((string)$c['service'], $c['next_day']); if (!$to) return null;
+  $base = !empty($c['orig_day']) ? (string)$c['orig_day'] : (string)$c['next_day'];
+  $diff = (int)round((strtotime($to . ' 12:00:00') - strtotime($base . ' 12:00:00')) / 86400);
+  if ($diff > 4) return null;
+  $tom = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day'));
+  return ['to' => $to, 'label' => $to === $tom ? 'demain' : DAYS_FR[(int)date('w', strtotime($to . ' 12:00:00'))] . ' ' . date('d/m', strtotime($to . ' 12:00:00')), 'left' => 4 - $diff];
 }
 // ----- grand nettoyage sur plusieurs jours (ex. étage labo : 2 jours de suite, tous les 15 jours, 2 personnes) -----
 function chore_grp_state(string $g): array {
@@ -499,6 +518,7 @@ function ensure_chores(): void {
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS chores(id $ai, site VARCHAR(10), title VARCHAR(200), info TEXT NULL, service VARCHAR(10) DEFAULT 'soir', photo_req TINYINT DEFAULT 0, every_days INT DEFAULT 14, next_day VARCHAR(10) NULL, last_done VARCHAR(10) NULL, notified_day VARCHAR(10) NULL, active TINYINT DEFAULT 1)$tail");
   if (!setting('chores_user_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN user_id INT NULL'); } catch (Throwable $e) {} set_setting('chores_user_col', '1'); }
+  if (!setting('chores_orig_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN orig_day VARCHAR(10) NULL'); } catch (Throwable $e) {} set_setting('chores_orig_col', '1'); } // jour d'origine d'une corvée reportée (pour limiter le report à 4 jours)
   if (!setting('chores_grp_col')) { foreach (['ALTER TABLE chores ADD COLUMN grp VARCHAR(30) NULL', 'ALTER TABLE chores ADD COLUMN day_off TINYINT DEFAULT 0'] as $q0) { try { db()->exec($q0); } catch (Throwable $e) {} } set_setting('chores_grp_col', '1'); }
   if (!setting('seed_ldb_aspi_1')) { // LDB : « Nettoyer l'aspirateur » une fois par semaine, un jour au hasard, à tour de rôle ; photo obligatoire
     set_setting('seed_ldb_aspi_1', '1');

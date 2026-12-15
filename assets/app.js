@@ -498,6 +498,7 @@ function renderService() {
           <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.none_ok && t.done && !t.has_photo && !D.closed && !RO() ? ' · touche pour ajouter une photo' : '') + (t.rv === 'pending' ? ' · ⏳ Demande à ton responsable si c\'est bon' : '') : t.locked ? (t.only ? '🔒 Réservé à ' + esc(t.only) : '🔒 Pas dans ta mission') : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
         ${t.photo_req && !t.done && !D.closed && !t.locked && (!RO() || OWN(t)) ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
+        ${t.postp && !t.done && !D.closed && !t.locked && !RO() ? `<button class="icon bare" data-r="${i}" aria-label="Reporter cette tâche" title="Reporter" style="font-size:20px">⏭️</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
       </div>`;
   const calm = !D.closed && !D.readonly && !RO() && total > 0 && pct >= 35; // écran de plus en plus épuré
@@ -550,6 +551,7 @@ function renderService() {
   const bi = $('.bar i'); if (bi) requestAnimationFrame(() => requestAnimationFrame(() => { bi.style.width = bi.dataset.w + '%'; st.prevPct = pct; }));
   app.querySelectorAll('.main').forEach((b) => b.onclick = () => tap(+b.dataset.i));
   app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => tap(+b.dataset.p));
+  app.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => postponeTask(+b.dataset.r));
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
   const c = $('#fin'); if (c) c.onclick = finishMine;
   const od = $('#oth'); if (od) od.addEventListener('toggle', () => { st.othOpen = od.open; });
@@ -588,6 +590,22 @@ function sheet(title, bodyHtml) {
   el.innerHTML = `<div><div class="eyebrow">${IC.flame}<span>${esc(title)}</span></div><p style="margin:0;white-space:pre-wrap">${bodyHtml}</p><button class="btn ghost">Fermer</button></div>`;
   el.onclick = (e) => { if (e.target === el || e.target.tagName === 'BUTTON') el.remove(); };
   document.body.appendChild(el);
+}
+// reporter une tâche qui revient de temps en temps (hebdo, 15 jours, mensuelle) : au prochain jour d'ouverture, 4 jours maximum
+async function postponeTask(i) {
+  if (busy || D.closed) return; const t = D.tasks[i]; if (!t || !t.postp) return;
+  const ok = await new Promise((res) => {
+    const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px';
+    const l = t.postp.left;
+    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">⏭️</div><h2 style="margin:0">Reporter cette tâche ?</h2><p class="mut" style="margin:0"><b>${esc(t.title)}</b><br>Elle te sera proposée <b>${esc(t.postp.label)}</b> à la place.<br>${l > 0 ? 'Encore possible de la reporter ' + l + ' jour' + (l > 1 ? 's' : '') + ' après ça.' : 'Ce sera le dernier report : après, il faudra la faire.'}</p><div class="row" style="justify-content:center"><button class="btn ok" id="ry">Oui, reporter</button><button class="btn ghost" id="rn">Non</button></div></div>`;
+    document.body.appendChild(o);
+    $('#ry').onclick = () => { o.remove(); res(true); }; $('#rn').onclick = () => { o.remove(); res(false); };
+  });
+  if (!ok) return;
+  busy = true; const j = await api('chore_postpone', { q: { site: st.site }, body: { task_id: t.id } }); busy = false;
+  if (j && guard(j)) return;
+  if (!j || !j.ok) alert((j && j.error) || 'Impossible de reporter pour le moment.');
+  await viewService(true);
 }
 function askHelp(name) {
   return new Promise((res) => {
@@ -1137,6 +1155,7 @@ async function demoApi(a, o = {}) {
       } else { t.done = false; t.by = null; t.has_photo = false; }
       return { ok: true, closed: demoClose() };
     }
+    case 'chore_postpone': { const k = DM.tasks.findIndex((x) => x.id === +g('task_id')); if (k < 0) return err('Tâche introuvable.'); DM.tasks.splice(k, 1); return { ok: true, to: 'demain' }; }
     case 'finish': {
       if (!DM.tasks.some((t) => t.by === st.user.name)) return err('Coche d\'abord tes tâches.', 'no_tasks');
       if (DM.tasks.some((t) => t.mine_task && !t.done)) return err('Il te reste des tâches à toi à cocher avant de valider.', 'my_tasks_left');
