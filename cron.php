@@ -3,6 +3,7 @@
 require __DIR__ . '/lib.php';
 if (PHP_SAPI !== 'cli' && !hash_equals(CRON_KEY, $_GET['key'] ?? '')) { http_response_code(403); exit('Accès refusé.'); }
 global $SITES;
+try { ensure_planning(); } catch (Throwable $e) {} // applique les changements de planning programmés dont la date est arrivée
 $out = [];
 $closedToday = (bool)closure_on(today()); $dN = $closedToday ? '0' : (string)date('N'); // jour de fermeture exceptionnelle : aucune alerte
 $dow = (string)date('w'); $h = $closedToday ? [] : (hours()[$dow] ?? []);

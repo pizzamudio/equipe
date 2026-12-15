@@ -514,7 +514,7 @@ switch ($a) {
     $sh = rows('SELECT s.id,s.site,s.day,s.t_from,s.t_to,s.user_id,s.name,s.note,s.changed_at,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id' . ($edit ? '' : ' WHERE s.user_id=?') . ' ORDER BY s.day,s.t_from,s.id', $edit ? [] : [(int)$u['id']]);
     foreach ($sh as &$x) { if (!empty($x['uname'])) $x['name'] = $x['uname']; unset($x['uname']); $x['day'] = (string)$x['day']; } unset($x);
     $out = ['ok' => true, 'me' => (int)$u['id'], 'shifts' => $sh, 'sites' => $SITES, 'can_edit' => $edit, 'today' => (int)date('N')];
-    if ($out['can_edit']) $out['people'] = rows('SELECT id,name FROM users WHERE active=1 ORDER BY name');
+    if ($out['can_edit']) { $out['people'] = rows('SELECT id,name FROM users WHERE active=1 ORDER BY name'); $out['pending'] = rows('SELECT id,from_date,summary,by_name FROM shift_pending WHERE applied_at IS NULL AND cancelled_at IS NULL ORDER BY from_date,id'); }
     jout($out);
   }
   case 'shift_save': {
@@ -528,6 +528,11 @@ switch ($a) {
     if ($name === '' || mb_strlen($name) > 100) fail('Choisis une personne.');
     $note = trim((string)($in['note'] ?? '')); if (mb_strlen($note) > 200) fail('Note trop longue.'); if ($note === '') $note = null;
     $id = (int)($in['id'] ?? 0); $oldUid = 0;
+    $fd = (string)($in['from_date'] ?? '');
+    if ($fd !== '' && preg_match('~^\d{4}-\d{2}-\d{2}$~', $fd) && $fd > today()) { // « à partir du » : le changement est mis en attente, le planning actuel ne bouge pas
+      q('INSERT INTO shift_pending(from_date,action,shift_id,payload,summary,quiet,by_name,created_at) VALUES(?,?,?,?,?,?,?,?)', [$fd, 'save', $id ?: null, json_encode(['site' => $site, 'day' => $day, 'from' => $f, 'to' => $t, 'user_id' => $uid, 'name' => $name, 'note' => $note], JSON_UNESCAPED_UNICODE), mb_substr(($id ? 'Modifier : ' : 'Ajouter : ') . explode(' ', $name)[0] . ' · ' . (DAYS_FR[(int)$day % 7] ?? $day) . ' ' . $f . '–' . $t, 0, 240), empty($in['quiet']) ? 0 : 1, $u['name'], now()]);
+      jout(['ok' => true, 'scheduled' => $fd]);
+    }
     if ($id) { $o = row('SELECT user_id FROM shifts WHERE id=?', [$id]); $oldUid = (int)($o['user_id'] ?? 0); }
     if ($id) q('UPDATE shifts SET site=?,day=?,t_from=?,t_to=?,user_id=?,name=?,note=?,changed_at=? WHERE id=?', [$site, $day, $f, $t, $uid, $name, $note, now(), $id]);
     else q('INSERT INTO shifts(site,day,t_from,t_to,user_id,name,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [$site, $day, $f, $t, $uid, $name, $note, $u['name'], now()]);
@@ -537,10 +542,17 @@ switch ($a) {
   case 'shift_del': {
     need_mgr(); ensure_planning();
     $id = (int)($in['id'] ?? 0); $o = row('SELECT user_id FROM shifts WHERE id=?', [$id]);
+    $fd = (string)($in['from_date'] ?? '');
+    if ($o && $fd !== '' && preg_match('~^\d{4}-\d{2}-\d{2}$~', $fd) && $fd > today()) { // suppression programmée
+      $sh0 = row('SELECT s.day,s.t_from,s.t_to,s.name,u.name uname FROM shifts s LEFT JOIN users u ON u.id=s.user_id WHERE s.id=?', [$id]);
+      q('INSERT INTO shift_pending(from_date,action,shift_id,payload,summary,quiet,by_name,created_at) VALUES(?,?,?,?,?,?,?,?)', [$fd, 'del', $id, '{}', mb_substr('Supprimer : ' . explode(' ', (string)($sh0['uname'] ?: $sh0['name']))[0] . ' · ' . (DAYS_FR[(int)$sh0['day'] % 7] ?? $sh0['day']) . ' ' . $sh0['t_from'] . '–' . $sh0['t_to'], 0, 240), empty($in['quiet']) ? 0 : 1, $u['name'], now()]);
+      jout(['ok' => true, 'scheduled' => $fd]);
+    }
     q('DELETE FROM shifts WHERE id=?', [$id]);
     if ($o && $o['user_id'] && empty($in['quiet'])) notify_planning((int)$o['user_id']);
     jout(['ok' => true]);
   }
+  case 'shift_pending_cancel': { need_mgr(); ensure_planning(); q('UPDATE shift_pending SET cancelled_at=? WHERE id=? AND applied_at IS NULL AND cancelled_at IS NULL', [now(), (int)($in['id'] ?? 0)]); jout(['ok' => true]); } // le changement annulé reste en base (rien n'est effacé)
   case 'shift_notify': { // une seule notification après une saisie groupée
     need_mgr(); ensure_planning();
     foreach (array_unique(array_map('intval', (array)($in['user_ids'] ?? []))) as $x) notify_planning($x);

@@ -986,6 +986,27 @@ function ensure_planning(): void {
   db()->exec("CREATE TABLE IF NOT EXISTS shifts(id $ai, site VARCHAR(10), day VARCHAR(10), t_from VARCHAR(5), t_to VARCHAR(5), user_id INT NULL, name VARCHAR(100), note VARCHAR(200) NULL, created_by VARCHAR(100), created_at VARCHAR(19), changed_at VARCHAR(19) NULL)$tail");
   if (!setting('shifts_weekday')) { try { db()->exec("DELETE FROM shifts WHERE LENGTH(day)>1"); } catch (Throwable $e) {} set_setting('shifts_weekday', '1'); }
   if (!setting('shifts_changed_col')) { try { db()->exec('ALTER TABLE shifts ADD COLUMN changed_at VARCHAR(19) NULL'); } catch (Throwable $e) {} set_setting('shifts_changed_col', '1'); }
+  // changements de planning programmés : « à partir du … » (l'ancien planning reste en place jusque-là ; rien n'est effacé, un changement annulé est seulement marqué)
+  db()->exec("CREATE TABLE IF NOT EXISTS shift_pending(id $ai, from_date VARCHAR(10), action VARCHAR(10), shift_id INT NULL, payload TEXT, summary VARCHAR(250), quiet TINYINT DEFAULT 0, by_name VARCHAR(100), created_at VARCHAR(19), applied_at VARCHAR(19) NULL, cancelled_at VARCHAR(19) NULL)$tail");
+  shifts_apply_due();
+}
+function shifts_apply_due(): void { // applique les changements dont la date est arrivée (appelé à chaque accès au planning et par le cron)
+  try {
+    foreach (rows('SELECT * FROM shift_pending WHERE from_date<=? AND applied_at IS NULL AND cancelled_at IS NULL ORDER BY id', [today()]) as $c) {
+      $p = json_decode((string)$c['payload'], true); if (!is_array($p)) { q('UPDATE shift_pending SET applied_at=? WHERE id=?', [now(), $c['id']]); continue; }
+      $uid = (int)($p['user_id'] ?? 0) ?: null; $old = 0;
+      if ($c['action'] === 'del') {
+        $o = row('SELECT user_id FROM shifts WHERE id=?', [(int)$c['shift_id']]); $old = (int)($o['user_id'] ?? 0);
+        q('DELETE FROM shifts WHERE id=?', [(int)$c['shift_id']]);
+      } else {
+        $sid = (int)$c['shift_id']; $o = $sid ? row('SELECT user_id FROM shifts WHERE id=?', [$sid]) : null; $old = (int)($o['user_id'] ?? 0);
+        if ($o) q('UPDATE shifts SET site=?,day=?,t_from=?,t_to=?,user_id=?,name=?,note=?,changed_at=? WHERE id=?', [$p['site'], $p['day'], $p['from'], $p['to'], $uid, $p['name'], $p['note'] ?? null, now(), $sid]);
+        else q('INSERT INTO shifts(site,day,t_from,t_to,user_id,name,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [$p['site'], $p['day'], $p['from'], $p['to'], $uid, $p['name'], $p['note'] ?? null, $c['by_name'], now()]);
+      }
+      q('UPDATE shift_pending SET applied_at=? WHERE id=?', [now(), $c['id']]);
+      if (empty($c['quiet'])) { if ($uid) notify_planning((int)$uid); if ($old && $old !== (int)$uid) notify_planning($old); }
+    }
+  } catch (Throwable $e) {}
 }
 function week_monday(?string $d): string {
   $t = ($d && preg_match('~^\d{4}-\d{2}-\d{2}$~', $d)) ? strtotime($d . ' 12:00:00') : false;

@@ -374,6 +374,7 @@ async function planning(edit) {
       <div><label>Personne</label><select id="su">${peopleOpts(edit.user_id, edit.name)}</select></div>
       <div id="snw" style="${!edit.user_id && edit.name ? '' : 'display:none'}"><label>Nom</label><input id="sn" value="${esc(!edit.user_id ? edit.name : '')}"></div>
       <div class="row"><div class="grow"><label>Arrivée</label><input id="sa" type="time" value="${esc(edit.t_from)}" required></div><div class="grow"><label>Fin de service</label><input id="sb" type="time" value="${esc(edit.t_to)}" required></div></div>
+      <div><label>À partir du (facultatif)</label><input id="sfrom" type="date" min="${new Date(Date.now() + 864e5).toISOString().slice(0, 10)}"><small class="mut">Vide = tout de suite. Sinon le changement est mis en attente et s'applique ce jour-là ; le planning actuel reste en place d'ici là.</small></div>
       <div><label>Note (facultatif)</label><input id="sno" value="${esc(edit.note || '')}"></div>
       <div class="err" id="er"></div><div class="row"><button class="btn grow">Enregistrer</button><button type="button" class="btn ghost" id="cx">Annuler</button></div>
       <button type="button" class="btn ghost" id="dl" style="color:var(--or)">Supprimer cet horaire</button></form>`
@@ -385,6 +386,7 @@ async function planning(edit) {
       <div class="row"><div class="grow"><label>Arrivée</label><input id="ma" type="time" value="10:30"></div><div class="grow"><label>Fin de service</label><input id="mb" type="time" value="13:30"></div></div>
       <label class="row" style="text-transform:none;letter-spacing:0;font-size:15px;color:#fff"><input id="ec" type="checkbox" checked style="width:24px;min-height:24px"> Soir</label>
       <div class="row"><div class="grow"><label>Arrivée</label><input id="ea" type="time" value="17:30"></div><div class="grow"><label>Fin de service</label><input id="eb" type="time" value="21:45"></div></div>
+      <div><label>À partir du (facultatif)</label><input id="sfrom" type="date" min="${new Date(Date.now() + 864e5).toISOString().slice(0, 10)}"><small class="mut">Vide = tout de suite. Sinon le changement est mis en attente et s'applique ce jour-là ; le planning actuel reste en place d'ici là.</small></div>
       <div><label>Note (facultatif)</label><input id="sno" placeholder="Ex. ouverture, livraison…"></div>
       <div class="err" id="er"></div><button class="btn">Ajouter au planning</button></form>`;
   const names = new Map(j.people.map((p) => ['u' + p.id, p.name]));
@@ -395,17 +397,18 @@ async function planning(edit) {
   const lbl = (n) => dupf.has(fn(n)) ? fn(n) + ' ' + (n.split(' ')[1] || '').slice(0, 1).toUpperCase() + '.' : fn(n);
   V().innerHTML = `<p class="mut" style="font-size:13px;margin:0 0 8px">Planning fixe, du lundi au samedi : il s'applique toutes les semaines. Touche un horaire pour le modifier ou le supprimer. La personne concernée reçoit une notification à chaque changement.</p>
     <div><label>Choisis un employé</label><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${list.map(([k, n]) => `<button type="button" class="btn small ${PW === k ? '' : 'ghost'}" data-pw="${esc(k)}">${esc(lbl(n))}</button>`).join('')}</div></div>
-    <div class="stack" style="margin-top:12px">${PW ? planCards(j, { edit: true, who: PW }) : '<div class="banner">Touche le prénom d\'un employé pour voir et modifier son planning.</div>'}</div>${form}`;
+    <div class="stack" style="margin-top:12px">${PW ? planCards(j, { edit: true, who: PW }) : '<div class="banner">Touche le prénom d\'un employé pour voir et modifier son planning.</div>'}</div>${(j.pending || []).length ? `<h2>Changements programmés</h2><div class="stack">${j.pending.map((c) => `<div class="card row" style="gap:8px"><span class="grow"><b>${esc(fdate(c.from_date))}</b> · ${esc(c.summary)}<br><small class="mut">demandé par ${esc(c.by_name || '')}</small></span><button type="button" class="btn ghost small" data-pc="${c.id}">Annuler</button></div>`).join('')}</div>` : ''}${form}`;
+  V().querySelectorAll('[data-pc]').forEach((b) => b.onclick = async () => { if (confirm('Annuler ce changement programmé ?')) { await api('shift_pending_cancel', { body: { id: +b.dataset.pc } }); planning(); } });
   V().querySelectorAll('[data-pw]').forEach((b) => b.onclick = () => { PW = PW === b.dataset.pw ? '' : b.dataset.pw; planning(); });
   V().querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => { planning(j.shifts.find((x) => +x.id === +b.dataset.ed)); setTimeout(() => $('#sf2').scrollIntoView({ behavior: 'smooth' }), 50); });
   $('#su').onchange = () => { $('#snw').style.display = $('#su').value === 'x' ? '' : 'none'; };
   const who = () => { const u = $('#su').value; return { user_id: u && u !== 'x' ? +u : 0, name: u === 'x' ? $('#sn').value : '' }; };
   if (edit) {
     $('#cx').onclick = () => planning();
-    $('#dl').onclick = async () => { if (confirm('Supprimer cet horaire du planning ?')) { await api('shift_del', { body: { id: +edit.id } }); planning(); } };
+    $('#dl').onclick = async () => { if (confirm('Supprimer cet horaire du planning ?')) { await api('shift_del', { body: { id: +edit.id, from_date: $('#sfrom').value } }); planning(); } };
     $('#sf2').onsubmit = async (ev) => {
       ev.preventDefault();
-      const r = await api('shift_save', { body: { id: edit.id, site: Object.keys(j.sites)[0], day: $('#sd').value, from: $('#sa').value, to: $('#sb').value, note: $('#sno').value, ...who() } });
+      const r = await api('shift_save', { body: { id: edit.id, site: Object.keys(j.sites)[0], day: $('#sd').value, from: $('#sa').value, to: $('#sb').value, note: $('#sno').value, from_date: $('#sfrom').value, ...who() } });
       if (!r.ok) { $('#er').textContent = r.error; return; } planning();
     };
   } else {
@@ -417,10 +420,10 @@ async function planning(edit) {
       const sl = []; if ($('#mc').checked) sl.push([$('#ma').value, $('#mb').value]); if ($('#ec').checked) sl.push([$('#ea').value, $('#eb').value]);
       if (!sl.length) { $('#er').textContent = 'Coche Midi et/ou Soir.'; return; }
       for (const d of ds) for (const [f, t] of sl) {
-        const r = await api('shift_save', { body: { id: '', site: Object.keys(j.sites)[0], day: d, from: f, to: t, note: $('#sno').value, quiet: 1, ...who() } });
+        const r = await api('shift_save', { body: { id: '', site: Object.keys(j.sites)[0], day: d, from: f, to: t, note: $('#sno').value, from_date: $('#sfrom').value, quiet: 1, ...who() } });
         if (!r.ok) { $('#er').textContent = r.error; return; }
       }
-      if (who().user_id) await api('shift_notify', { body: { user_ids: [who().user_id] } });
+      if (who().user_id && !$('#sfrom').value) await api('shift_notify', { body: { user_ids: [who().user_id] } });
       planning();
     };
   }
