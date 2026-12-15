@@ -548,13 +548,15 @@ function chore_days(int $from, int $to): array {
   for ($i = $from; $i <= $to; $i++) { $t = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $t) <= 4) $c[] = date('Y-m-d', $t); }
   return $c;
 }
+function chore_least(array $c, string $site, int $skipId): string { // parmi les jours possibles, celui qui a le moins de corvées (au hasard à égalité) : évite que tout tombe le même jour
+  $cnt = array_fill_keys($c, 0);
+  foreach (rows('SELECT next_day FROM chores WHERE site=? AND active=1 AND id<>? AND next_day IS NOT NULL', [$site, $skipId]) as $r) if (isset($cnt[$r['next_day']])) $cnt[$r['next_day']]++;
+  $min = min($cnt); $best = array_keys(array_filter($cnt, fn($n) => $n === $min));
+  return $best[array_rand($best)];
+}
 function chore_pick(int $from, int $to, string $site = '', int $skipId = 0): string {
   $c = chore_days($from, $to);
-  if ($site !== '') {
-    $taken = array_column(rows('SELECT next_day FROM chores WHERE site=? AND active=1 AND id<>? AND next_day IS NOT NULL', [$site, $skipId]), 'next_day');
-    $free = array_values(array_diff($c, $taken)); if ($free) $c = $free;
-  }
-  return $c[array_rand($c)];
+  return $site !== '' ? chore_least($c, $site, $skipId) : $c[array_rand($c)];
 }
 // jours (lundi à jeudi) de la semaine ou du mois prochain ; $now = vrai : le reste de la période en cours (dès demain)
 function chore_period_days(string $kind, bool $now = false): array {
@@ -572,9 +574,7 @@ function chore_period_days(string $kind, bool $now = false): array {
 function chore_period_pick(string $kind, string $site, int $skipId, bool $now = false): string {
   $c = chore_period_days($kind, $now);
   if (!$c) $c = chore_period_days($kind, false);
-  $taken = array_column(rows('SELECT next_day FROM chores WHERE site=? AND active=1 AND id<>? AND next_day IS NOT NULL', [$site, $skipId]), 'next_day');
-  $free = array_values(array_diff($c, $taken)); if ($free) $c = $free;
-  return $c[array_rand($c)];
+  return chore_least($c, $site, $skipId);
 }
 function chore_next_after_done(array $c): string {
   if (!empty($c['grp'])) {
@@ -879,7 +879,7 @@ function push_roles(array $roles, string $title, string $body, string $url, stri
   $in = implode(',', array_fill(0, count($roles), '?'));
   $subs = rows("SELECT s.id,s.endpoint,u.id uid FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.role IN ($in) AND u.active=1", $roles);
   $tgok = [];
-  if (setting('tg_token', '') !== '') foreach (rows("SELECT id FROM users WHERE role IN ($in) AND role IN ('manager','admin') AND active=1", $roles) as $m) $tgok[(int)$m['id']] = tg_send_user((int)$m['id'], $title, $body);
+  if (setting('tg_token', '') !== '' && empty($GLOBALS['tg_none'])) foreach (rows("SELECT id FROM users WHERE role IN ($in) AND role IN ('manager','admin') AND active=1", $roles) as $m) $tgok[(int)$m['id']] = tg_send_user((int)$m['id'], $title, $body);
   foreach ($subs as $s) {
     if (push_off((int)$s['uid']) && !empty($tgok[(int)$s['uid']])) continue; // Telegram l'a bien reçu : pas de doublon dans l'appli
     $code = push_one($s['endpoint']);
@@ -890,7 +890,7 @@ function push_roles(array $roles, string $title, string $body, string $url, stri
 function push_user(int $uid, string $title, string $body, string $url): void {
   set_setting('latest_push_u' . $uid, json_encode(['title' => $title, 'body' => $body, 'url' => $url, 'at' => now()], JSON_UNESCAPED_UNICODE));
   $codes = [];
-  $tg = empty($GLOBALS['tg_skip']) ? tg_send_user($uid, $title, $body) : !empty($GLOBALS['tg_skip_ok'][$uid]);
+  $tg = !empty($GLOBALS['tg_none']) ? false : (empty($GLOBALS['tg_skip']) ? tg_send_user($uid, $title, $body) : !empty($GLOBALS['tg_skip_ok'][$uid])); // tg_none : rappel de routine, pas dans le groupe Telegram (la notif de l'appli part normalement)
   if (!(push_off($uid) && $tg)) { // Telegram a bien reçu et l'appli est coupée pour lui : on n'envoie pas deux fois
     foreach (rows('SELECT s.id,s.endpoint FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.id=? AND u.active=1', [$uid]) as $s) {
       $code = push_one($s['endpoint']); $codes[] = $code;

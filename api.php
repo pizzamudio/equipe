@@ -117,7 +117,7 @@ switch ($a) {
     need_user();
     if ($u['role'] !== 'admin') {
       $k = 'demo_n_' . (int)$u['id'];
-      if (time() - (int)setting($k, '0') > 600) { set_setting($k, (string)time()); push_admins('🧪 Mode essai', $u['name'] . ' fait le mode test', '/admin.html'); }
+      if (time() - (int)setting($k, '0') > 600) { set_setting($k, (string)time()); $GLOBALS['tg_none'] = true; push_admins('🧪 Mode essai', $u['name'] . ' fait le mode test', '/admin.html'); $GLOBALS['tg_none'] = false; }
     }
     jout(['ok' => true]);
   }

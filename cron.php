@@ -67,7 +67,7 @@ try {
     $svr = service_row((string)$sh['site'], $svc, false);
     if ($svr && row('SELECT id FROM svc_presence WHERE service_id=? AND user_id=?', [$svr['id'], $sh['user_id']])) { set_setting($k, '1'); continue; }
     set_setting($k, '1');
-    push_user((int)$sh['user_id'], '🍕 Ton service commence !', 'Ouvre l\'appli et choisis ta pizzeria (prévu : ' . ($SITES[$sh['site']]['name'] ?? $sh['site']) . ').', '/?pick=1');
+    $GLOBALS['tg_none'] = true; push_user((int)$sh['user_id'], '🍕 Ton service commence !', 'Ouvre l\'appli et choisis ta pizzeria (prévu : ' . ($SITES[$sh['site']]['name'] ?? $sh['site']) . ').', '/?pick=1'); $GLOBALS['tg_none'] = false;
     $out[] = 'début planning ' . $sh['name'];
   }
 } catch (Throwable $e) {}
@@ -127,16 +127,22 @@ try {
 } catch (Throwable $e) {}
 // Corvées périodiques : report si ratée, prévenance la veille à partir de 17h
 try {
-  ensure_chores();
+  ensure_chores(); $dueC = [];
   foreach (rows('SELECT * FROM chores WHERE active=1') as $c) {
     if (empty($c['grp']) && $c['next_day'] && $c['next_day'] < today() && $c['last_done'] !== $c['next_day']) { $c['next_day'] = !empty($c['weekday']) ? chore_weekday_next((int)$c['weekday']) : chore_pick(1, 7, $c['site'], (int)$c['id']); q('UPDATE chores SET next_day=?, notified_day=NULL, orig_day=NULL WHERE id=?', [$c['next_day'], $c['id']]); }
     $tom = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day'));
     if ($c['next_day'] === $tom && $c['notified_day'] !== $tom && (int)date('G') >= 17) {
       q('UPDATE chores SET notified_day=? WHERE id=?', [$tom, $c['id']]);
-      $msg = 'Demain, ' . ($c['service'] === 'midi' ? 'à faire AVANT le service du midi' : 'au service du soir') . ' à ' . ($SITES[$c['site']]['name'] ?? $c['site']) . ' : ' . $c['title'];
-      push_roles(['staff'], '🔁 À prévoir demain', $msg, '/', 'latest_push_staff'); push_roles(['manager'], '🔁 À prévoir demain', $msg, '/', 'latest_push_mgr');
+      $dueC[$c['site'] . '|' . $c['service']][] = $c['title'];
       $out[] = 'chore ' . $c['id'];
     }
+  }
+  foreach ($dueC as $k => $titles) { // UN seul message par pizzeria et par service (et pas dans le groupe Telegram)
+    [$sk, $sv0] = explode('|', $k); $n = count($titles);
+    $msg = 'Demain, ' . ($sv0 === 'midi' ? 'à faire AVANT le service du midi' : 'au service du soir') . ' à ' . ($SITES[$sk]['name'] ?? $sk) . ' : ' . ($n > 1 ? $n . ' tâches en plus — ' : '') . implode(', ', $titles);
+    $GLOBALS['tg_none'] = true;
+    push_roles(['staff'], '🔁 À prévoir demain', $msg, '/', 'latest_push_staff'); push_roles(['manager'], '🔁 À prévoir demain', $msg, '/', 'latest_push_mgr');
+    $GLOBALS['tg_none'] = false;
   }
 } catch (Throwable $e) {}
 // L'IA des photos apprend des décisions des responsables : règles résumées toutes les 3 h s'il y a du nouveau
@@ -253,10 +259,10 @@ try { // rappel urgent chaque mardi dès 10h30 pour le responsable : caisses à 
   if ($rm) {
     if (date('N') === '2' && $hm >= '10:30' && $hm <= '13:30' && ($cs['day'] ?? '') !== today()) {
       $cs = ['day' => today(), 'pending' => 1, 'last' => time()]; set_setting('caisses', json_encode($cs));
-      push_user((int)$rm['id'], '🚨 URGENT : les caisses', 'Récupère et finalise les caisses, puis donne-les à Manu (Emmanuel) ce midi même. Ouvre l\'appli pour confirmer quand c\'est fait.', '/');
+      $GLOBALS['tg_none'] = true; push_user((int)$rm['id'], '🚨 URGENT : les caisses', 'Récupère et finalise les caisses, puis donne-les à Manu (Emmanuel) ce midi même. Ouvre l\'appli pour confirmer quand c\'est fait.', '/'); $GLOBALS['tg_none'] = false;
     } elseif (!empty($cs['pending']) && ($cs['day'] ?? '') === today() && $hm <= '22:30' && time() - (int)($cs['last'] ?? 0) >= 3600) {
       $cs['last'] = time(); set_setting('caisses', json_encode($cs));
-      push_user((int)$rm['id'], '🚨 RAPPEL : les caisses', 'Les caisses ne sont pas encore confirmées remises à Manu. Touche pour confirmer.', '/');
+      $GLOBALS['tg_none'] = true; push_user((int)$rm['id'], '🚨 RAPPEL : les caisses', 'Les caisses ne sont pas encore confirmées remises à Manu. Touche pour confirmer.', '/'); $GLOBALS['tg_none'] = false;
     }
   }
 } catch (Throwable $e) {}
