@@ -789,6 +789,39 @@ function tg_verif_send(int $uid, int $rid, string $caption): bool {
     return !empty($j['ok']);
   } catch (Throwable $e) { return false; }
 }
+// ----- l'IA des photos apprend des décisions des responsables (Jérôme, Emmanuel) -----
+// 1) pour la tâche regardée : les dernières décisions sont relues À CHAQUE photo (toujours à jour)
+// 2) règles générales : résumées par l'IA toutes les 3 h s'il y a de nouvelles décisions (cron) ; 3) règles écrites à la main par le patron
+function ai_lessons(string $title): string {
+  try {
+    ensure_ai_cols(); $o = '';
+    $house = trim((string)setting('ai_house', '')); if ($house !== '') $o .= "\nRÈGLES DU PATRON (prioritaires, à respecter strictement) :\n" . mb_substr($house, 0, 900) . "\n";
+    $gen = trim((string)setting('ai_rules', '')); if ($gen !== '') $o .= "\nRÈGLES APPRISES DES DÉCISIONS RÉCENTES DES RESPONSABLES :\n" . mb_substr($gen, 0, 1300) . "\n";
+    $rs = rows("SELECT status,why,ai_note,by_name,decided_at FROM photo_rv WHERE task_title=? AND status IN ('ok','no') AND decided_at>=? ORDER BY decided_at DESC LIMIT 6", [$title, date('Y-m-d H:i:s', strtotime('-90 days'))]);
+    if ($rs) {
+      $o .= "\nDÉCISIONS RÉCENTES DES RESPONSABLES POUR CETTE TÂCHE (la plus récente d'abord) :\n";
+      foreach ($rs as $r) { $d = date('d/m', strtotime((string)$r['decided_at'])); $by = explode(' ', (string)$r['by_name'])[0];
+        $o .= $r['status'] === 'ok' ? '- ' . $d . ' : ' . $by . ' a ACCEPTÉ une photo que tu avais jugée douteuse (« ' . mb_substr((string)$r['ai_note'], 0, 120) . ' ») : tu étais trop sévère sur ce point.' . "\n"
+                                    : '- ' . $d . ' : ' . $by . ' a REFUSÉ une photo : « ' . mb_substr((string)$r['why'], 0, 140) . ' ».' . "\n"; }
+    }
+    return $o === '' ? '' : $o . "Les responsables ont le dernier mot : aligne ton verdict sur leurs décisions et règles ci-dessus quand le cas est semblable.";
+  } catch (Throwable $e) { return ''; }
+}
+function ai_rules_refresh(bool $force = false): string { // résumé des décisions des 30 derniers jours en règles courtes ; retourne un message d'état
+  ensure_ai_cols();
+  $mx = (int)(row("SELECT MAX(id) m FROM photo_rv WHERE status IN ('ok','no')")['m'] ?? 0);
+  if (!$force && ($mx <= (int)setting('ai_rules_mx', '0') || time() - (int)setting('ai_rules_ts', '0') < 10800)) return 'rien de nouveau';
+  $rs = rows("SELECT task_title,status,why,ai_note,site FROM photo_rv WHERE status IN ('ok','no') AND decided_at>=? ORDER BY decided_at DESC LIMIT 120", [date('Y-m-d H:i:s', strtotime('-30 days'))]);
+  if (count($rs) < 2) return 'pas assez de décisions';
+  $l = ''; foreach ($rs as $r) $l .= '- ' . $r['task_title'] . ' (' . $r['site'] . ') | ' . ($r['status'] === 'ok' ? 'ACCEPTÉE par le responsable (l\'IA doutait : ' . mb_substr((string)$r['ai_note'], 0, 100) . ')' : 'REFUSÉE par le responsable : ' . mb_substr((string)$r['why'], 0, 120)) . "\n";
+  $prompt = "Tu aides une pizzeria. Une IA contrôle les photos de preuve des tâches de nettoyage. Quand elle doute, un responsable décide. Voici ses décisions récentes :\n" . $l . "\nÉcris au maximum 10 règles COURTES (une par ligne, commençant par « - ») qui disent à l'IA ce que les responsables ACCEPTENT et ce qu'ils REFUSENT, par type de tâche. Regroupe les cas semblables, ne recopie pas chaque décision, n'invente rien : une règle doit s'appuyer sur au moins une décision ci-dessus. Pas d'introduction ni de conclusion.";
+  [$t, $e] = gemini_text($prompt, 900, 0.2);
+  if ($t === null || trim($t) === '') return 'IA indisponible : ' . $e;
+  $t = mb_substr(trim($t), 0, 1500);
+  $prev = trim((string)setting('ai_rules', '')); if ($prev !== '') set_setting('ai_rules_hist', mb_substr(setting('ai_rules_at', '') . " :\n" . $prev . "\n------\n" . setting('ai_rules_hist', ''), 0, 20000)); // anciennes versions gardées
+  set_setting('ai_rules', $t); set_setting('ai_rules_ts', (string)time()); set_setting('ai_rules_mx', (string)$mx); set_setting('ai_rules_at', now());
+  return 'mis à jour';
+}
 // décision sur une photo (appli ou Telegram) : même effet des deux côtés
 function verif_apply(array $r, string $byName, bool $ok, string $why = ''): void {
   $sv = row('SELECT closed_at FROM services WHERE id=?', [$r['service_id']]);

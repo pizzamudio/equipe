@@ -139,6 +139,8 @@ try {
     }
   }
 } catch (Throwable $e) {}
+// L'IA des photos apprend des décisions des responsables : règles résumées toutes les 3 h s'il y a du nouveau
+try { if (ai_on()) { $m = ai_rules_refresh(false); if ($m === 'mis à jour') $out[] = 'règles IA photos'; } } catch (Throwable $e) {}
 // Récap du dimanche soir (gérant uniquement, notification)
 try {
   if (date('N') === '7' && (int)date('G') >= 18 && !setting('recap_' . today())) {

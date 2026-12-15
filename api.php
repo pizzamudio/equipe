@@ -294,6 +294,7 @@ switch ($a) {
     $prompt = 'Tu contrôles la photo de preuve prise par un employé de pizzeria pour valider la tâche : « ' . $title . ' »' . ($info !== '' ? ' (' . $info . ')' : '') . '. Réponds uniquement en JSON {"ok": true ou false, "why": "une courte phrase en français"}. Mets ok=false SEULEMENT si tu es certain que la photo ne peut pas servir de preuve : elle ne montre pas la zone ou l\'objet de la tâche (mur, plafond, doigt, personne, écran, image noire ou illisible, sans rapport avec la cuisine). Un sol ou une surface unie, propre ou brillante est normal. Ne juge pas la propreté fine : en cas de doute, ok=true. Dans why, dis ce que tu vois et ce qui manque, pour que l\'employé sache quoi reprendre.';
     if (preg_match('~poubelle|ordure|d[ée]chet~iu', $title)) $prompt .= ' RÈGLE SPÉCIALE POUBELLES : mets ok=false si tu vois clairement des sacs poubelle posés À CÔTÉ du bac, PAR TERRE ou SUR le bac au lieu d\'être DANS le bac, ou si le couvercle est ouvert ou soulevé par des sacs qui débordent, ou si aucun bac n\'est visible sur la photo. Mets ok=true si les sacs sont bien dans le bac et que le couvercle est fermé. Dans "why", dis en une phrase ce que tu vois (ex. « Un sac est posé à côté du bac. »).';
     $prompt .= ' AJOUTE AUSSI au JSON la clé "tip" : si ok=true mais que tu vois CLAIREMENT de la saleté sur la zone à nettoyer (traces, taches, graisse, miettes, eau qui stagne, débris, zone oubliée), écris UNE phrase très courte et simple (10 mots maximum, tutoiement) qui dit à l\'employé quoi mieux nettoyer et où, par exemple « Nettoie mieux : il reste des traces à gauche. ». Si c\'est propre, ou si tu n\'es pas sûr, mets "tip": "" (chaîne vide). Ne critique jamais sans voir clairement le défaut. ATTENTION À L\'USURE : ne prends JAMAIS pour de la saleté l\'usure normale du matériel (rayures, métal terni ou brossé, patine, décoloration, joints ou peinture abîmés, rouille ancienne, reflets, ombres, grain de la matière, étiquettes ou autocollants). Seuls comptent des résidus clairement posés SUR la surface (graisse, farine, miettes, taches fraîches, eau, débris). Dans le doute entre saleté et usure : "tip": "".';
+    $les = ai_lessons($title); if ($les !== '') $prompt .= "\n" . $les;
     $GLOBALS['gemini_tip'] = '';
     [$v, $why, $err] = gemini_ask($prompt, $f['tmp_name']);
     if ($v === null && $err !== '') { set_setting('gemini_err', now() . ' ' . $err); }
@@ -306,6 +307,11 @@ switch ($a) {
     set_setting('claude_key', $k); [$t, $e] = claude_call([['type' => 'text', 'text' => 'Réponds juste : OK']], 20, 0.0, 20);
     if ($t === null) { set_setting('claude_key', ''); fail('La clé ne marche pas : ' . ($e ?: 'pas de réponse') . '.'); }
     jout(['ok' => true, 'on' => true]); }
+  case 'ai_rules_get': need_admin(); jout(['ok' => true, 'house' => (string)setting('ai_house', ''), 'rules' => (string)setting('ai_rules', ''), 'at' => (string)setting('ai_rules_at', '')]);
+  case 'ai_rules_set': { need_admin(); $new = mb_substr(trim((string)($in['house'] ?? '')), 0, 900); $old = trim((string)setting('ai_house', '')); // règles écrites par le patron ; l'ancien texte est gardé dans un historique, rien n'est perdu
+    if ($old !== '' && $old !== $new) set_setting('ai_house_hist', mb_substr(now() . " :\n" . $old . "\n------\n" . setting('ai_house_hist', ''), 0, 20000));
+    set_setting('ai_house', $new); jout(['ok' => true]); }
+  case 'ai_rules_now': need_admin(); $m = ai_rules_refresh(true); jout(['ok' => $m === 'mis à jour', 'msg' => $m, 'rules' => (string)setting('ai_rules', ''), 'at' => (string)setting('ai_rules_at', '')]);
   case 'gemini_set': {
     need_admin(); $k = preg_replace('~[\s"\'«»]+~u', '', (string)($in['key'] ?? ''));
     if ($k === '') { set_setting('gemini_key', ''); jout(['ok' => true, 'on' => false]); }
