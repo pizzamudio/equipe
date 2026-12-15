@@ -237,16 +237,22 @@ function resync_open(string $svc, ?string $exceptSite = null): void { // redistr
   }
 }
 // Qui fait la plonge ? Celui qui l'a le moins faite ces 21 derniers jours ; à égalité, celui qui l'a faite il y a le plus longtemps ; jamais la même personne que la dernière fois si quelqu'un d'autre est là.
+// historique de plonge : pour chaque service des 21 derniers jours, qui l'a VRAIMENT faite (celui qui a coché ; à défaut celui à qui elle était donnée)
+function dish_hist(int $svid, string $site0): array {
+  ensure_assign();
+  $like = $site0 === 'ldb' ? "LOWER(t.title) LIKE '%plonge%'" : "(LOWER(t.title) LIKE '%plonge%' OR LOWER(t.title) LIKE '%serpilli%')";
+  $from = date('Y-m-d', strtotime(today() . ' 12:00:00 -21 days'));
+  return rows("SELECT COALESCE(c.user_id, a.user_id) uid, v.id vid, v.day, v.svc, t.title FROM svc_assign a JOIN services v ON v.id=a.service_id JOIN tasks t ON t.id=a.task_id LEFT JOIN checks c ON c.service_id=a.service_id AND c.task_id=a.task_id WHERE v.site=? AND v.id<>? AND v.day>=? AND $like ORDER BY v.day DESC, (CASE v.svc WHEN 'soir' THEN 2 ELSE 1 END) DESC, v.id DESC", [$site0, $svid, $from]);
+}
+function dish_last(int $svid, string $site0): int { // qui a fait la plonge au service précédent (la vraie plonge, pas la serpillière) ; 0 si inconnu
+  try { foreach (dish_hist($svid, $site0) as $r) if (stripos((string)$r['title'], 'plonge') !== false) return (int)$r['uid']; } catch (Throwable $e) {}
+  return 0;
+}
 function dish_pick(array $people, int $svid, string $site0): int {
   try {
-    ensure_assign();
-    $like = $site0 === 'ldb' ? "LOWER(t.title) LIKE '%plonge%'" : "(LOWER(t.title) LIKE '%plonge%' OR LOWER(t.title) LIKE '%serpilli%')";
-    $from = date('Y-m-d', strtotime(today() . ' 12:00:00 -21 days'));
-    $rs = rows("SELECT a.user_id, v.day, v.svc FROM svc_assign a JOIN services v ON v.id=a.service_id JOIN tasks t ON t.id=a.task_id WHERE v.site=? AND v.id<>? AND v.day>=? AND $like ORDER BY v.day DESC, v.id DESC", [$site0, $svid, $from]);
-    $cnt = array_fill_keys($people, 0); $last = array_fill_keys($people, ''); $prev = 0; $prevKey = '';
-    foreach ($rs as $r) {
-      $u = (int)$r['user_id']; $k = $r['day'] . ($r['svc'] === 'soir' ? '2' : '1');
-      if ($prevKey === '') { $prevKey = $k; $prev = $u; } // la plonge de la dernière fois
+    $cnt = array_fill_keys($people, 0); $last = array_fill_keys($people, ''); $prev = dish_last($svid, $site0);
+    foreach (dish_hist($svid, $site0) as $r) {
+      $u = (int)$r['uid']; $k = $r['day'] . ($r['svc'] === 'soir' ? '2' : '1');
       if (!isset($cnt[$u])) continue;
       $cnt[$u]++; if ($last[$u] === '' || $k > $last[$u]) $last[$u] = $k;
     }
@@ -285,7 +291,7 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
     if (!$people || !$ts) return;
     $pp = null;
     if ($dishRule && count($people) >= 2 && array_filter($ts, $isDish)) { // seulement s'il reste une tâche de plonge à répartir (sinon personne n'est mis de côté pour rien)
-      foreach ($ts as $t) if ($isDish($t) && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $people, true)) { $pp = $ex[(int)$t['id']]; break; }
+      foreach ($ts as $t) if ($isDish($t) && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $people, true)) { $pp = $ex[(int)$t['id']]; if (!isset($checks[(int)$t['id']]) && $pp === dish_last($svid, $site0)) $pp = null; break; } // la plonge reste à celui qui l'a déjà, SAUF si c'est lui qui l'avait au service d'avant et qu'elle n'est pas encore faite (par ex. arrivé seul le premier) : elle passe à quelqu'un d'autre
       if ($pp === null) $pp = dish_pick($people, $svid, $site0); // tour de rôle équitable (et plus jamais deux fois d'affilée)
     }
     $pool = $pp === null ? $people : array_values(array_diff($people, [$pp]));
