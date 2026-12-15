@@ -34,12 +34,6 @@ foreach ($h as $w) {
     $sv = service_row($code, $svc, false);
     if ($sv && $sv['closed_at']) continue;
     $miss = missing_temps($code, $svc);
-    $ka = "ta_{$code}_{$svc}_" . date('Y-m-d'); // alerte gérant : relevés toujours manquants 45 min après le début du service
-    if ($miss && $now >= $start + 45 * 60 && !setting($ka)) {
-      set_setting($ka, '1');
-      new_alert('temp', $code, 'Relevés de températures non faits (service du ' . $svc . ', plus de 45 min après le début) : ' . implode(', ', $miss) . '.');
-      $out[] = "alerte temperatures $code $svc";
-    }
     $key = "tr_{$code}_{$svc}_" . date('Y-m-d-H');
     $kst = "st_{$code}_{$svc}_" . date('Y-m-d');
     if (!setting($kst)) { // premier passage dans la plage : rappel de début de service
@@ -51,6 +45,23 @@ foreach ($h as $w) {
     set_setting($key, '1');
     push_flagged($s['name'] . ' · relevés de températures', 'Pense aux relevés avant la fin du service : ' . implode(', ', $miss) . '.', '/');
     $out[] = "rappel temperatures $code $svc";
+  }
+}
+// Alerte « relevés de températures non faits » : UNIQUEMENT en fin de service (fin de la plage d'ouverture, jusqu'à 90 min après) et seulement si, à ce moment-là, ils manquent toujours (recalculés à l'instant)
+foreach ($h as $w) {
+  $end = hm_ts($w[1]); $now = time();
+  if ($now < $end || $now > $end + 90 * 60) continue;
+  $svc = (int)date('G', (int)((hm_ts($w[0]) + $end) / 2)) < 16 ? 'midi' : 'soir';
+  foreach ($SITES as $code => $s) {
+    $sv = service_row($code, $svc, false);
+    if ($sv && $sv['closed_at']) continue; // service clôturé : les relevés étaient obligatoires, tout est fait
+    $ka = "ta_{$code}_{$svc}_" . date('Y-m-d');
+    if (setting($ka)) continue;
+    $miss = missing_temps($code, $svc);
+    if (!$miss) continue; // fait entre-temps : pas d'alerte
+    set_setting($ka, '1');
+    new_alert('temp', $code, 'Relevés de températures NON faits à la fin du service du ' . $svc . ' : ' . implode(', ', $miss) . '.');
+    $out[] = "alerte temperatures $code $svc";
   }
 }
 // Début de service selon le planning : notification perso « choisis ta pizzeria »
@@ -115,6 +126,9 @@ try {
     if (time() < $tmin || time() > $tmin + 3 * 3600) continue;
     $ki = 'ia_' . $sh['id'] . '_' . today();
     if (setting($ki)) continue;
+    $svI = $sh['t_from'] < '16:00' ? 'midi' : 'soir'; $svr = service_row((string)$sh['site'], $svI, false);
+    $dl = hm_ts(setting($svI === 'midi' ? 'deadline_midi' : 'deadline_soir', $svI === 'midi' ? '14:45' : '23:15'));
+    if ((!$svr || !$svr['closed_at']) && time() < $dl) continue; // on attend la fin du service (clôture ou heure limite) : certains valident leurs tâches à la toute fin
     $since = date('Y-m-d H:i:s', $t0 - 15 * 60); $uid = (int)$sh['user_id'];
     $act = row('SELECT 1 x FROM checks WHERE user_id=? AND done_at>=?', [$uid, $since]) || row('SELECT 1 x FROM temps WHERE user_id=? AND created_at>=?', [$uid, $since])
         || row('SELECT 1 x FROM service_done WHERE user_id=? AND done_at>=?', [$uid, $since]) || row('SELECT 1 x FROM receptions WHERE user_id=? AND created_at>=?', [$uid, $since])
