@@ -216,6 +216,12 @@ function ensure_assign(): void {
   db()->exec("CREATE TABLE IF NOT EXISTS svc_presence(id $ai, service_id INT, user_id INT, at VARCHAR(19), UNIQUE(service_id,user_id))$tail");
   db()->exec("CREATE TABLE IF NOT EXISTS help_log(id $ai, helper_id INT, owner_id INT, task_id INT, day VARCHAR(10), at VARCHAR(19))$tail");
   db()->exec("CREATE TABLE IF NOT EXISTS svc_assign(id $ai, service_id INT, task_id INT, user_id INT, UNIQUE(service_id,task_id))$tail");
+  if (!setting('assign_pin_col')) { try { db()->exec('ALTER TABLE svc_assign ADD COLUMN pinned TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('assign_pin_col', '1'); } // pinned = tâche passée / échangée à la main : la répartition automatique n'y touche plus
+}
+// une tâche peut-elle être passée à un collègue ? (pas la plonge, qui tourne toute seule ; pas une tâche réservée à quelqu'un)
+function pass_ok_task(array $t, string $site): bool {
+  if (!empty($t['only_users'])) return false;
+  return !preg_match($site === 'ldb' ? '~plonge~iu' : '~plonge|serpilli~iu', (string)$t['title']);
 }
 // Répartition au hasard des tâches entre les employés présents (ceux qui ont ouvert la pizzeria pour ce service).
 // Stable : une tâche garde son employé tant qu'il est présent ; un nouvel arrivant récupère sa part sur les plus chargés.
@@ -266,6 +272,7 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   ensure_assign();
   $present = svc_present_ids($svid);
   $ex = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$svid]) as $r) $ex[(int)$r['task_id']] = (int)$r['user_id'];
+  $pin = []; foreach (rows('SELECT task_id FROM svc_assign WHERE service_id=? AND pinned=1', [$svid]) as $r) $pin[(int)$r['task_id']] = 1;
   $elig = array_values(array_unique(array_merge($present, array_map('intval', $extra))));
   if (!$elig) return $ex;
   // tâche réservée à quelqu'un (ex. la plonge de Kilian) : si elle avait été donnée à un autre pendant que le réservé n'était pas encore là, on la retire à cet autre dès que le réservé est présent
@@ -287,7 +294,7 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
   // 400 : une seule personne fait plonge + serpillière. LDB : la plonge est seule, la serpillère est distribuée comme les autres tâches
   $isDish = fn($t) => (bool)preg_match($site0 === 'ldb' ? '~plonge~iu' : '~plonge|serpilli~iu', (string)$t['title']);
   // cœur de la répartition dans un groupe de personnes ; $dishRule : une seule personne fait plonge + serpillière et rien d'autre
-  $run = function (array $ts, array $people, bool $dishRule) use (&$ex, $checks, $put, $drop, $isDish, $svid, $site0) {
+  $run = function (array $ts, array $people, bool $dishRule) use (&$ex, $checks, $put, $drop, $isDish, $svid, $site0, $pin) {
     if (!$people || !$ts) return;
     $pp = null;
     if ($dishRule && count($people) >= 2 && array_filter($ts, $isDish)) { // seulement s'il reste une tâche de plonge à répartir (sinon personne n'est mis de côté pour rien)
@@ -301,7 +308,7 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
     $load = array_fill_keys($pool, 0); $pending = []; $un = [];
     foreach ($normal as $t) {
       $tid = (int)$t['id']; $done = isset($checks[$tid]);
-      if (isset($ex[$tid]) && in_array($ex[$tid], $pool, true)) { $load[$ex[$tid]]++; if (!$done) $pending[$ex[$tid]][] = $tid; }
+      if (isset($ex[$tid]) && in_array($ex[$tid], $pool, true)) { $load[$ex[$tid]]++; if (!$done && !isset($pin[$tid])) $pending[$ex[$tid]][] = $tid; } // tâche passée à la main : comptée, mais jamais déplacée
       elseif (!$done) $un[] = $tid;
       else $drop($tid);
     }

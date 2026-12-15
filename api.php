@@ -87,6 +87,7 @@ function norm_task(array $t, array $checks, ?array $me = null, array $asg = [], 
   return ['id' => (int)$t['id'], 'title' => $t['title'], 'info' => $t['info'], 'photo_req' => (bool)$t['photo_req'], 'photos_needed' => min(3, (int)$t['photo_req']),
           'only' => $ids ? implode(', ', $names) : '', 'locked' => (bool)$locked, 'none_ok' => (int)($t['none_ok'] ?? 0) === 1,
           'assignee' => isset($asg[(int)$t['id']]) ? ($nmap[$asg[(int)$t['id']]] ?? '') : '', 'mine_task' => $me && isset($asg[(int)$t['id']]) && $asg[(int)$t['id']] === (int)$me['id'],
+          'passable' => (bool)($me && ($me['role'] ?? '') === 'staff' && empty($me['_as']) && !$c && !$locked && isset($asg[(int)$t['id']]) && $asg[(int)$t['id']] === (int)$me['id'] && pass_ok_task($t, (string)($t['site'] ?? ''))),
           'done' => (bool)$c, 'by' => $c['user_name'] ?? null, 'has_photo' => !empty($c['photo']), 'rv' => $c['rv'] ?? null, 'postp' => (!$c && !empty($t['postp'])) ? $t['postp'] : null];
 }
 
@@ -823,6 +824,44 @@ switch ($a) {
   }
   case 'allergen_del': need_admin(); ensure_allergens(); q('UPDATE dishes SET active=0 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'chores_list': need_admin(); ensure_chores(); jout(['ok' => true, 'items' => rows('SELECT * FROM chores WHERE active=1 ORDER BY site,id'), 'sites' => $SITES, 'today' => today(), 'users' => rows("SELECT id,name FROM users WHERE active=1 AND role='staff' ORDER BY name")]);
+  case 'pass_options': { // à qui je peux passer une de mes tâches (collègues connectés dans cette pizzeria) et ce qu'ils pourraient me donner en échange
+    need_staff(); need_site($site); ensure_assign(); ensure_user_cols();
+    if ($u['role'] !== 'staff' || !empty($u['_as'])) jout(['ok' => true, 'people' => []]);
+    $svc = current_svc(); $sv = service_row($site, $svc, false); if (!$sv || $sv['closed_at']) jout(['ok' => true, 'people' => []]);
+    $byId = []; foreach (tasks_for($site, $svc) as $t) $byId[(int)$t['id']] = $t;
+    $done = array_map('intval', array_column(rows('SELECT task_id FROM checks WHERE service_id=?', [$sv['id']]), 'task_id'));
+    $asg = []; foreach (rows('SELECT task_id,user_id FROM svc_assign WHERE service_id=?', [$sv['id']]) as $r) $asg[(int)$r['task_id']] = (int)$r['user_id'];
+    $people = [];
+    foreach (svc_present_ids((int)$sv['id']) as $pid) {
+      if ($pid === (int)$u['id']) continue;
+      $pu = row("SELECT id,name,temp_access,fixed_only FROM users WHERE id=? AND active=1 AND role='staff'", [$pid]); if (!$pu || !empty($pu['fixed_only'])) continue;
+      $ts = []; foreach ($asg as $tid => $uid) if ($uid === $pid && !in_array($tid, $done, true) && isset($byId[$tid]) && pass_ok_task($byId[$tid], $site) && ((int)($byId[$tid]['group_only'] ?? 0) !== 1 || !empty($u['temp_access']))) $ts[] = ['id' => $tid, 'title' => $byId[$tid]['title']];
+      $people[] = ['id' => (int)$pu['id'], 'name' => explode(' ', $pu['name'])[0], 'group' => !empty($pu['temp_access']), 'tasks' => $ts];
+    }
+    jout(['ok' => true, 'people' => $people]);
+  }
+  case 'task_pass': { // je passe l'une de mes tâches à un collègue (éventuellement en échange d'une des siennes) ; la répartition automatique n'y touche plus ensuite
+    need_staff(); need_site($site); ensure_assign(); ensure_user_cols();
+    if ($u['role'] !== 'staff' || !empty($u['_as'])) fail('Réservé aux employés.', 403);
+    $svc = current_svc(); $sv = service_row($site, $svc, false); if (!$sv || $sv['closed_at']) fail('Service déjà clôturé.');
+    $tid = (int)($in['task_id'] ?? 0); $to = (int)($in['to'] ?? 0); $sw = (int)($in['swap_id'] ?? 0);
+    $byId = []; foreach (tasks_for($site, $svc) as $t) $byId[(int)$t['id']] = $t;
+    $owner = fn($t) => (int)(row('SELECT user_id FROM svc_assign WHERE service_id=? AND task_id=?', [$sv['id'], $t])['user_id'] ?? 0);
+    $isDone = fn($t) => (bool)row('SELECT id FROM checks WHERE service_id=? AND task_id=?', [$sv['id'], $t]);
+    if (!isset($byId[$tid]) || $owner($tid) !== (int)$u['id'] || $isDone($tid) || !pass_ok_task($byId[$tid], $site)) fail('Cette tâche ne peut pas être passée.');
+    if (!in_array($to, svc_present_ids((int)$sv['id']), true) || $to === (int)$u['id']) fail('Ton collègue n\'est plus connecté.');
+    $tu = row("SELECT id,name,temp_access,fixed_only FROM users WHERE id=? AND active=1 AND role='staff'", [$to]); if (!$tu || !empty($tu['fixed_only'])) fail('Cette personne ne peut pas recevoir de tâche.');
+    if ((int)($byId[$tid]['group_only'] ?? 0) === 1 && empty($tu['temp_access'])) fail('Cette tâche est réservée à un groupe dont ' . explode(' ', $tu['name'])[0] . ' ne fait pas partie.');
+    if ($sw) {
+      if (!isset($byId[$sw]) || $owner($sw) !== $to || $isDone($sw) || !pass_ok_task($byId[$sw], $site)) fail('La tâche demandée en échange n\'est plus disponible.');
+      if ((int)($byId[$sw]['group_only'] ?? 0) === 1 && empty($u['temp_access'])) fail('Tu ne peux pas prendre cette tâche en échange.');
+    }
+    $set = function (int $t, int $uid) use ($sv) { q('DELETE FROM svc_assign WHERE service_id=? AND task_id=?', [$sv['id'], $t]); q('INSERT INTO svc_assign(service_id,task_id,user_id,pinned) VALUES(?,?,?,1)', [$sv['id'], $t, $uid]); };
+    $set($tid, $to); if ($sw) $set($sw, (int)$u['id']);
+    $me = explode(' ', $u['name'])[0];
+    push_user($to, '🔄 Une tâche pour toi', $me . ' te passe « ' . $byId[$tid]['title'] . ' »' . ($sw ? ' et prend « ' . $byId[$sw]['title'] . ' » en échange.' : '.'), '/');
+    jout(['ok' => true, 'to' => explode(' ', $tu['name'])[0]]);
+  }
   case 'chore_postpone': { // un employé reporte une corvée périodique au prochain jour d'ouverture ; 4 jours maximum après le jour prévu au départ
     need_staff(); need_site($site); ensure_chores();
     $svc = current_svc(); $sv = service_row($site, $svc);

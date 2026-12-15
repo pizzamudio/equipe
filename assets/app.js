@@ -498,6 +498,7 @@ function renderService() {
           <span class="grow"><b>${esc(t.title)}</b><small class="${t.photo_req && !t.done ? 'photo' : ''}">${t.done ? 'Fait par ' + esc(t.by) + (t.queued ? ' · 📡 en attente d\'envoi' : '') + (t.none_ok && t.done && !t.has_photo && !D.closed && !RO() ? ' · touche pour ajouter une photo' : '') + (t.rv === 'pending' ? ' · ⏳ Demande à ton responsable si c\'est bon' : '') : t.locked ? (t.only ? '🔒 Réservé à ' + esc(t.only) : '🔒 Pas dans ta mission') : (t.assignee && !t.mine_task) ? '👤 ' + (D.assign ? 'Tâche de ' : '') + esc(t.assignee) : t.photos_needed > 1 ? t.photos_needed + ' photos obligatoires' : t.photo_req ? 'Photo obligatoire' : 'À faire'}</small></span>
         </button>
         ${t.photo_req && !t.done && !D.closed && !t.locked && (!RO() || OWN(t)) ? `<button class="icon on" data-p="${i}" aria-label="Prendre la photo">${IC.cam}</button>` : ''}
+        ${t.passable && !t.done && !D.closed && !RO() ? `<button class="icon bare" data-x="${i}" aria-label="Passer à un collègue" title="Passer à un collègue" style="font-size:20px">🔄</button>` : ''}
         ${t.postp && !t.done && !D.closed && !t.locked && !RO() ? `<button class="icon bare" data-r="${i}" aria-label="Reporter cette tâche" title="Reporter" style="font-size:20px">⏭️</button>` : ''}
         ${t.info ? `<button class="icon bare" data-n="${i}" aria-label="Infos">${IC.info}</button>` : ''}
       </div>`;
@@ -552,6 +553,7 @@ function renderService() {
   app.querySelectorAll('.main').forEach((b) => b.onclick = () => tap(+b.dataset.i));
   app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => tap(+b.dataset.p));
   app.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => postponeTask(+b.dataset.r));
+  app.querySelectorAll('[data-x]').forEach((b) => b.onclick = () => passTask(+b.dataset.x));
   app.querySelectorAll('[data-n]:not(.nav button)').forEach((b) => { if (b.closest('.task')) b.onclick = () => sheet(D.tasks[+b.dataset.n].title, esc(D.tasks[+b.dataset.n].info)); });
   const c = $('#fin'); if (c) c.onclick = finishMine;
   const od = $('#oth'); if (od) od.addEventListener('toggle', () => { st.othOpen = od.open; });
@@ -590,6 +592,30 @@ function sheet(title, bodyHtml) {
   el.innerHTML = `<div><div class="eyebrow">${IC.flame}<span>${esc(title)}</span></div><p style="margin:0;white-space:pre-wrap">${bodyHtml}</p><button class="btn ghost">Fermer</button></div>`;
   el.onclick = (e) => { if (e.target === el || e.target.tagName === 'BUTTON') el.remove(); };
   document.body.appendChild(el);
+}
+// passer l'une de mes tâches à un collègue connecté (avec, si on veut, l'une des siennes en échange)
+async function passTask(i) {
+  if (busy || D.closed) return; const t = D.tasks[i]; if (!t || !t.passable) return;
+  const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px';
+  const box = (h) => { o.innerHTML = `<div class="card stack" style="max-width:380px;width:100%;max-height:85vh;overflow:auto;padding:22px;text-align:center">${h}</div>`; };
+  document.body.appendChild(o); box('<p class="mut">Chargement…</p>');
+  const j = await api('pass_options', { q: { site: st.site } });
+  if (!j || !j.ok) { o.remove(); alert((j && j.error) || 'Impossible pour le moment.'); return; }
+  const close = () => o.remove();
+  if (!j.people.length) { box(`<div style="font-size:44px">🔄</div><h2 style="margin:0">Personne d'autre n'est là</h2><p class="mut" style="margin:0">Aucun collègue n'est connecté pour le moment : tu ne peux pas passer cette tâche.</p><button class="btn ghost" id="px0">Fermer</button>`); $('#px0').onclick = close; return; }
+  const pick = () => {
+    box(`<div style="font-size:44px">🔄</div><h2 style="margin:0">Passer à qui ?</h2><p class="mut" style="margin:0"><b>${esc(t.title)}</b></p>${j.people.map((p, k) => `<button class="btn" data-pp="${k}">${esc(p.name)}</button>`).join('')}<button class="btn ghost" id="px0">Annuler</button>`);
+    $('#px0').onclick = close; o.querySelectorAll('[data-pp]').forEach((b) => b.onclick = () => swap(j.people[+b.dataset.pp]));
+  };
+  const go = async (p, sw) => {
+    box('<p class="mut">Envoi…</p>'); busy = true; const r = await api('task_pass', { q: { site: st.site }, body: { task_id: t.id, to: p.id, swap_id: sw || 0 } }); busy = false; close();
+    if (r && guard(r)) return; if (!r || !r.ok) alert((r && r.error) || 'Impossible pour le moment.'); await viewService(true);
+  };
+  const swap = (p) => {
+    box(`<div style="font-size:44px">🔄</div><h2 style="margin:0">Avec ${esc(p.name)}</h2><p class="mut" style="margin:0">Tu lui passes <b>${esc(t.title)}</b>.<br>Veux-tu prendre une de ses tâches en échange ?</p><button class="btn ok" id="pxn">Non, je lui passe juste</button>${p.tasks.map((x, k) => `<button class="btn ghost" data-sw="${k}">↔ Prendre : ${esc(x.title)}</button>`).join('')}<button class="btn ghost" id="pxb">← Retour</button>`);
+    $('#pxn').onclick = () => go(p, 0); $('#pxb').onclick = pick; o.querySelectorAll('[data-sw]').forEach((b) => b.onclick = () => go(p, p.tasks[+b.dataset.sw].id));
+  };
+  pick();
 }
 // reporter une tâche qui revient de temps en temps (hebdo, 15 jours, mensuelle) : au prochain jour d'ouverture, 4 jours maximum
 async function postponeTask(i) {
@@ -1155,6 +1181,7 @@ async function demoApi(a, o = {}) {
       } else { t.done = false; t.by = null; t.has_photo = false; }
       return { ok: true, closed: demoClose() };
     }
+    case 'pass_options': return { ok: true, people: [] };
     case 'chore_postpone': { const k = DM.tasks.findIndex((x) => x.id === +g('task_id')); if (k < 0) return err('Tâche introuvable.'); DM.tasks.splice(k, 1); return { ok: true, to: 'demain' }; }
     case 'finish': {
       if (!DM.tasks.some((t) => t.by === st.user.name)) return err('Coche d\'abord tes tâches.', 'no_tasks');
