@@ -164,13 +164,33 @@ try {
       foreach (rows('SELECT * FROM services WHERE site=? AND day=? ORDER BY svc', [$code, today()]) as $sv) {
         $n = (int)row('SELECT COUNT(*) c FROM checks WHERE service_id=?', [$sv['id']])['c']; $rf = (int)row("SELECT COUNT(*) c FROM checks WHERE service_id=? AND rv='no'", [$sv['id']])['c'];
         $f[] = $si['name'] . ' · ' . $sv['svc'] . ' : ' . ($sv['closed_at'] ? 'clôturé à ' . substr($sv['closed_at'], 11, 5) . ' par ' . $sv['closed_by'] : 'NON clôturé') . ', ' . $n . ' tâches' . ($rf ? ', ' . $rf . ' photo(s) refusée(s) par un vérificateur' : '');
+        // faits recalculés à l'heure du bilan (et non les alertes de la journée, qui peuvent être déjà réglées) : relevés de températures et travail de chaque personne
+        $w0 = today() . ' 00:00:00'; $w1 = today() . ' 16:00:00'; $isMidi = $sv['svc'] === 'midi';
+        $cond = $isMidi ? 'created_at<?' : 'created_at>=?'; $lim = $isMidi ? $w1 : $w1;
+        $mt = []; $lastT = '';
+        foreach (rows('SELECT id,name FROM equips WHERE site=? AND active=1', [$code]) as $eq) {
+          $tr = row("SELECT MAX(created_at) m FROM temps WHERE equip_id=? AND day=? AND $cond", [$eq['id'], today(), $lim]);
+          if (empty($tr['m'])) $mt[] = $eq['name']; elseif ($tr['m'] > $lastT) $lastT = $tr['m'];
+        }
+        $f[] = '  Relevés de températures (' . $sv['svc'] . ') : ' . ($mt ? 'NON faits : ' . implode(', ', $mt) : 'tous faits' . ($lastT ? ' (dernier à ' . substr($lastT, 11, 5) . ')' : ''));
+        $cnt = []; foreach (rows('SELECT user_id,user_name,COUNT(*) c FROM checks WHERE service_id=? GROUP BY user_id,user_name', [$sv['id']]) as $r0) $cnt[(int)$r0['user_id']] = [explode(' ', (string)$r0['user_name'])[0], (int)$r0['c']];
+        $lines = []; $seen = [];
+        foreach (rows("SELECT s.user_id,s.t_from,s.t_to,u.name FROM shifts s JOIN users u ON u.id=s.user_id WHERE s.site=? AND s.day=? AND s.user_id IS NOT NULL AND COALESCE(s.note,'')<>'École' AND u.role='staff' AND u.active=1", [$code, (string)date('N')]) as $sh) {
+          if (($sv['svc'] === 'midi') !== ($sh['t_from'] < '16:00')) continue;
+          $uid = (int)$sh['user_id']; $seen[$uid] = 1; $nm = explode(' ', (string)$sh['name'])[0];
+          if (!empty($cnt[$uid])) { $lines[] = $nm . ' : ' . $cnt[$uid][1] . ' tâche(s) validée(s)'; continue; }
+          $oth = row('SELECT 1 x FROM temps WHERE user_id=? AND day=?', [$uid, today()]) || row('SELECT 1 x FROM receptions WHERE user_id=? AND created_at>=?', [$uid, $w0]) || row('SELECT 1 x FROM oil_log WHERE user_id=? AND created_at>=?', [$uid, $w0]);
+          $lines[] = $nm . ' : ' . ($oth ? 'aucune tâche cochée mais a fait des relevés / livraisons' : 'RIEN validé') . ' (prévu ' . $sh['t_from'] . '–' . $sh['t_to'] . ')';
+        }
+        foreach ($cnt as $uid => $c0) if (!isset($seen[$uid])) $lines[] = $c0[0] . ' : ' . $c0[1] . ' tâche(s) validée(s)';
+        if ($lines) $f[] = '  Équipe (' . $sv['svc'] . ') : ' . implode(' ; ', $lines);
       }
     }
     if ($f) {
       foreach (rows('SELECT site,equip_name,val,tmin,tmax FROM temps WHERE day=? AND ok=0', [today()]) as $t) $f[] = 'Température hors limites : ' . ($SITES[$t['site']]['name'] ?? $t['site']) . ' · ' . $t['equip_name'] . ' ' . $t['val'] . '°C (limites ' . $t['tmin'] . ' à ' . $t['tmax'] . ')';
-      $al = rows('SELECT msg FROM alerts WHERE created_at>=? ORDER BY id DESC LIMIT 6', [today() . ' 00:00:00']); foreach ($al as $a) $f[] = 'Alerte du jour : ' . mb_substr((string)$a['msg'], 0, 140);
+      $al = rows("SELECT msg FROM alerts WHERE created_at>=? AND kind NOT IN ('inactif','temp','service') ORDER BY id DESC LIMIT 6", [today() . ' 00:00:00']); // les alertes « inactif », « relevés manquants » et « service non clôturé » sont recalculées plus haut : elles pouvaient être déjà réglées foreach ($al as $a) $f[] = 'Alerte du jour : ' . mb_substr((string)$a['msg'], 0, 140);
       $facts = implode("\n", $f);
-      [$ai] = gemini_text("Tu écris pour le propriétaire de deux pizzerias (PIZZA MUDIO 400 au Tampon et LDB à la Ligne des Bambous) un bilan de fin de journée de 3 lignes maximum, en français simple, ton direct et chaleureux, sans markdown. Commence par l'essentiel (tout va bien, ou ce qui ne va pas), puis un point à surveiller s'il y en a. N'invente rien : uniquement ces faits.\n\n" . $facts);
+      [$ai] = gemini_text("Tu écris pour le propriétaire de deux pizzerias (PIZZA MUDIO 400 au Tampon et LDB à la Ligne des Bambous) un bilan de fin de journée de 3 lignes maximum, en français simple, ton direct et chaleureux, sans markdown. Commence par l'essentiel (tout va bien, ou ce qui ne va pas), puis un point à surveiller s'il y en a. N'invente rien : uniquement ces faits. Les lignes « Relevés de températures » et « Équipe » sont l'état réel à la fin de la soirée : ne parle d'oubli de relevés ou d'une personne qui n'a rien fait QUE si ces lignes le disent (« NON faits », « RIEN validé »). Un relevé fait en retard compte comme fait.\n\n" . $facts);
       $txt = $ai ?: mb_substr(str_replace("\n", ' · ', $facts), 0, 220);
       push_admins('📋 Bilan du soir', mb_substr($txt, 0, 380), '/admin.html'); $out[] = 'bilan';
     }
