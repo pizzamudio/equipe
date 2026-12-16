@@ -423,6 +423,15 @@ function ensure_task_cols(): void {
   if (!setting('tasks_open_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN open_absent TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('tasks_open_col', '1'); }
   if (!setting('tasks_days_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN days_off VARCHAR(20) NULL'); } catch (Throwable $e) {} set_setting('tasks_days_col', '1'); } // jours de la semaine (1=lundi … 7=dimanche) où la tâche n'apparaît PAS
   if (!setting('tasks_only_col')) { try { db()->exec('ALTER TABLE tasks ADD COLUMN only_users VARCHAR(100) NULL'); } catch (Throwable $e) {} set_setting('tasks_only_col', '1'); }
+  if (!setting('seed_400_stock_1') && setting('tasks_group_col') && setting('tasks_days_col')) { // 400, soir, pour le groupe : le stock en haut, tous les 2 jours (lundi, mercredi, vendredi)
+    try {
+      if (!row("SELECT id FROM tasks WHERE site='400' AND service='soir' AND title='Le stock en haut' AND active=1")) {
+        $pos = (int)(row("SELECT MAX(pos) m FROM tasks WHERE site='400' AND service='soir'")['m'] ?? 0) + 1;
+        q("INSERT INTO tasks(site,service,title,info,photo_req,pos,active,group_only,days_off) VALUES('400','soir',?,?,1,?,1,1,'2,4,6,7')", ['Le stock en haut', 'À faire tous les 2 jours : lundi, mercredi et vendredi.', $pos]);
+      }
+      set_setting('seed_400_stock_1', '1');
+    } catch (Throwable $e) {}
+  }
   if (!setting('seed_ldb_toilettes_1')) { // LDB, chaque soir : l'espace des toilettes, donné au hasard à n'importe qui présent ; photo obligatoire
     try {
       if (!row("SELECT id FROM tasks WHERE site='ldb' AND service='soir' AND title='Nettoyer l''espace des toilettes' AND active=1")) {
@@ -463,7 +472,7 @@ function tasks_for(string $site, string $svc): array {
 }
 const CHORE_BASE = 100000;
 function chore_task(array $c): array {
-  $t = ['id' => CHORE_BASE + (int)$c['id'], 'site' => $c['site'], 'service' => $c['service'], 'title' => '🔁 ' . $c['title'], 'info' => $c['info'], 'photo_req' => (int)$c['photo_req'], 'pos' => 999, 'active' => 1, 'chore_id' => (int)$c['id']];
+  $t = ['id' => CHORE_BASE + (int)$c['id'], 'site' => $c['site'], 'service' => $c['service'], 'title' => '🔁 ' . $c['title'], 'info' => $c['info'], 'photo_req' => (int)$c['photo_req'], 'pos' => 999, 'active' => 1, 'chore_id' => (int)$c['id'], 'group_only' => (int)($c['grp_only'] ?? 0)];
   try { $t['postp'] = chore_postpone_info($c); } catch (Throwable $e) { $t['postp'] = null; }
   if (!empty($c['user_id'])) { $t['only_users'] = (string)(int)$c['user_id']; $t['none_ok'] = 1; } // toujours la même personne, quel que soit le jour tiré ; ne bloque pas la clôture si elle est absente
   if (!empty($c['grp']) && $c['next_day'] && $c['next_day'] <= today()) { $crew = chore_grp_crew((string)$c['grp'], (string)$c['site']); if ($crew) $t['only_users'] = implode(',', $crew); } // grand nettoyage à plusieurs jours : toujours les mêmes personnes
@@ -548,7 +557,24 @@ function ensure_chores(): void {
     }
   }
   if (!setting('chores_weekday_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN weekday TINYINT NULL'); } catch (Throwable $e) {} set_setting('chores_weekday_col', '1'); }
+  if (!setting('chores_gonly_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN grp_only TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('chores_gonly_col', '1'); } // 1 = corvée pour le groupe (Sanah, Chloé, Fabiola…), comme les tâches « groupe »
+  if (!setting('seed_400_filles_1') && setting('chores_gonly_col')) { set_setting('seed_400_filles_1', '1'); try { chores_seed_filles(); } catch (Throwable $e) {} }
   if (!setting('chores_rebal_1')) { set_setting('chores_rebal_1', '1'); try { $mv = chores_rebalance(); if ($mv) { set_setting('chore_rebal_log', now() . ' : ' . implode(' ; ', $mv)); push_admins('🔁 Corvées mieux réparties', count($mv) . ' corvée(s) déplacée(s) pour ne pas tout avoir le même jour : ' . implode(' ; ', array_slice($mv, 0, 12)), '/admin.html'); } } catch (Throwable $e) {} } // une fois : étale les corvées hebdomadaires déjà empilées sur le même jour
+}
+// 400 : liste hebdomadaire « pour les filles » (le groupe) : chaque tâche une fois par semaine, mélangées sur les jours ; « Le stock en haut » tous les 2 jours (lun., mer., ven.)
+function chores_seed_filles(): void {
+  $items = [['Sur les frigos', ''], ['Les toilettes', ''], ['Les nacos des toilettes', ''], ['La façade devant', ''], ['Dessous de la caisse', ''], ['En dessous des frigos', ''], ['Frigo blanc', '']]; // à faire cette semaine
+  $done = [['La caisse', ''], ['Les étagères', '']]; // déjà cochées sur la feuille de la semaine du 14 au 19 : prochaine fois la semaine prochaine
+  $ex = fn($t) => (bool)row("SELECT id FROM chores WHERE site='400' AND title=? AND active=1", [$t]);
+  $days = []; $startOff = ((int)date('G') < 17) ? 0 : 1;
+  for ($i = $startOff; $i <= 6; $i++) { $ts = strtotime(today() . " 12:00:00 +$i day"); $n = (int)date('N', $ts); if ($n <= 6 && date('W', $ts) === date('W', strtotime(today() . ' 12:00:00'))) $days[] = date('Y-m-d', $ts); }
+  if (!$days) $days[] = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day'));
+  shuffle($items); $k = 0;
+  foreach ($items as [$t, $info]) { if ($ex($t)) continue; $d = $days[$k++ % count($days)];
+    q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,grp_only,active) VALUES('400',?,?,'soir',1,7,?,1,1)", [$t, $info, $d]); }
+  $nw = []; for ($i = 1; $i <= 14; $i++) { $ts = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $ts) <= 4 && date('W', $ts) !== date('W', strtotime(today() . ' 12:00:00'))) $nw[] = date('Y-m-d', $ts); }
+  foreach ($done as [$t, $info]) { if ($ex($t) || !$nw) continue; $d = chore_least($nw, '400', 0);
+    q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,grp_only,active) VALUES('400',?,?,'soir',1,7,?,1,1)", [$t, $info, $d]); }
 }
 // étale les corvées hebdomadaires empilées : par pizzeria, pas plus que la part équitable par jour (lundi à jeudi, dans les 7 jours qui viennent) ; rien n'est supprimé, seules des dates changent, et jamais celles d'aujourd'hui
 function chores_rebalance(): array {
