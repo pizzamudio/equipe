@@ -467,13 +467,20 @@ function tasks_for(string $site, string $svc): array {
   $dn = (string)date('N'); $r = array_values(array_filter($r, fn($t) => empty($t['days_off']) || !array_intersect([$dn, $dn . ':' . $svc], explode(',', (string)$t['days_off'])))); // « 5 » = le vendredi entier, « 5:soir » = le vendredi soir seulement
   ensure_chores();
   $r = tasks_open_fix($r, $site, $svc);
-  foreach (rows('SELECT * FROM chores WHERE site=? AND active=1 AND service=? AND (next_day=? OR last_done=? OR (grp IS NOT NULL AND next_day IS NOT NULL AND next_day<=?))', [$site, $svc, today(), today(), today()]) as $c) $r[] = chore_task($c);
+  foreach (rows("SELECT * FROM chores WHERE site=? AND active=1 AND (service=? OR service='both') AND (next_day=? OR last_done=? OR (grp IS NOT NULL AND next_day IS NOT NULL AND next_day<=?))", [$site, $svc, today(), today(), today()]) as $c) {
+    if ($c['service'] === 'both' && $c['next_day'] !== today()) { // corvée midi ou soir, déjà faite aujourd'hui : elle n'apparaît que dans le service où elle a été cochée
+      $sv0 = service_row($site, $svc, false);
+      if (!$sv0 || !row('SELECT id FROM checks WHERE service_id=? AND task_id=?', [$sv0['id'], CHORE_BASE + (int)$c['id']])) continue;
+    }
+    $r[] = chore_task($c);
+  }
   return $r;
 }
 const CHORE_BASE = 100000;
 function chore_task(array $c): array {
   $t = ['id' => CHORE_BASE + (int)$c['id'], 'site' => $c['site'], 'service' => $c['service'], 'title' => '🔁 ' . $c['title'], 'info' => $c['info'], 'photo_req' => (int)$c['photo_req'], 'pos' => 999, 'active' => 1, 'chore_id' => (int)$c['id'], 'group_only' => (int)($c['grp_only'] ?? 0)];
   try { $t['postp'] = chore_postpone_info($c); } catch (Throwable $e) { $t['postp'] = null; }
+  if (($c['service'] ?? '') === 'both') $t['none_ok'] = 1; // midi OU soir, au choix de l'équipe : ne bloque pas la clôture
   if (!empty($c['user_id'])) { $t['only_users'] = (string)(int)$c['user_id']; $t['none_ok'] = 1; } // toujours la même personne, quel que soit le jour tiré ; ne bloque pas la clôture si elle est absente
   if (!empty($c['grp']) && $c['next_day'] && $c['next_day'] <= today()) { $crew = chore_grp_crew((string)$c['grp'], (string)$c['site']); if ($crew) $t['only_users'] = implode(',', $crew); } // grand nettoyage à plusieurs jours : toujours les mêmes personnes
   return $t;
@@ -489,7 +496,7 @@ function chore_open_day(string $svc, string $from): ?string { // prochain jour o
 }
 function chore_postpone_info(array $c): ?array { // null = pas de bouton (déjà faite, grand nettoyage à plusieurs jours, ou limite de 4 jours atteinte)
   if (!empty($c['grp']) || empty($c['next_day']) || $c['next_day'] !== today() || ($c['last_done'] ?? null) === today()) return null;
-  $to = chore_open_day((string)$c['service'], $c['next_day']); if (!$to) return null;
+  $to = chore_open_day($c['service'] === 'midi' ? 'midi' : 'soir', $c['next_day']); if (!$to) return null;
   $base = !empty($c['orig_day']) ? (string)$c['orig_day'] : (string)$c['next_day'];
   $diff = (int)round((strtotime($to . ' 12:00:00') - strtotime($base . ' 12:00:00')) / 86400);
   if ($diff > 4) return null;
@@ -563,6 +570,14 @@ function ensure_chores(): void {
     $nw = []; for ($i = 1; $i <= 10; $i++) { $ts = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $ts) <= 4 && (int)date('W', $ts) === (int)date('W', strtotime(today() . ' 12:00:00 +7 day'))) $nw[] = date('Y-m-d', $ts); }
     $c = row("SELECT id,next_day FROM chores WHERE site='400' AND title='Les étagères' AND grp_only=1 AND active=1");
     if ($c && $nw && !in_array($c['next_day'], $nw, true) && $c['next_day'] > end($nw)) q('UPDATE chores SET next_day=? WHERE id=?', [chore_least($nw, '400', (int)$c['id']), $c['id']]);
+  } catch (Throwable $e) {} }
+  if (!setting('seed_400_filles_both_1') && setting('seed_400_filles_1')) { set_setting('seed_400_filles_both_1', '1'); try { // la liste des filles : midi ou soir, au choix ; + frigo couloir / frigo boisson
+    q("UPDATE chores SET service='both' WHERE site='400' AND grp_only=1 AND active=1");
+    if (setting('tasks_group_col')) q("UPDATE tasks SET service='both' WHERE site='400' AND title='Le stock en haut' AND group_only=1 AND active=1");
+    $dd = []; for ($i = 1; $i <= 3; $i++) { $ts = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $ts) <= 6 && date('W', $ts) === date('W', strtotime(today() . ' 12:00:00'))) $dd[] = date('Y-m-d', $ts); }
+    if (!$dd) $dd[] = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day'));
+    foreach (['Frigo couloir', 'Frigo boisson'] as $t0) { if (row("SELECT id FROM chores WHERE site='400' AND title=? AND active=1", [$t0])) continue;
+      q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,grp_only,active) VALUES('400',?,'','both',1,7,?,1,1)", [$t0, chore_least($dd, '400', 0)]); }
   } catch (Throwable $e) {} }
   if (!setting('chores_rebal_1')) { set_setting('chores_rebal_1', '1'); try { $mv = chores_rebalance(); if ($mv) { set_setting('chore_rebal_log', now() . ' : ' . implode(' ; ', $mv)); push_admins('🔁 Corvées mieux réparties', count($mv) . ' corvée(s) déplacée(s) pour ne pas tout avoir le même jour : ' . implode(' ; ', array_slice($mv, 0, 12)), '/admin.html'); } } catch (Throwable $e) {} } // une fois : étale les corvées hebdomadaires déjà empilées sur le même jour
 }

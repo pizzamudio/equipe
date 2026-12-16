@@ -329,7 +329,7 @@ switch ($a) {
     if ($sv['closed_at']) fail('Service déjà clôturé.');
     ensure_chores(); $tid = (int)($in['task_id'] ?? 0); $chore = null;
     if ($tid >= CHORE_BASE) {
-      $chore = row('SELECT * FROM chores WHERE id=? AND site=? AND active=1 AND service=?', [$tid - CHORE_BASE, $site, $svc]);
+      $chore = row("SELECT * FROM chores WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [$tid - CHORE_BASE, $site, $svc]);
       $t = $chore ? chore_task($chore) : null;
     } else { $t = row("SELECT * FROM tasks WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [$tid, $site, $svc]); if ($t) $t = tasks_open_fix([$t], $site, $svc)[0]; }
     if (!$t) fail('Tâche introuvable.', 404);
@@ -867,7 +867,7 @@ switch ($a) {
     $svc = current_svc(); $sv = service_row($site, $svc);
     if ($sv['closed_at']) fail('Service déjà clôturé.');
     $cid = (int)($in['task_id'] ?? 0) - CHORE_BASE;
-    $c = row('SELECT * FROM chores WHERE id=? AND site=? AND active=1 AND service=?', [$cid, $site, $svc]);
+    $c = row("SELECT * FROM chores WHERE id=? AND site=? AND active=1 AND (service=? OR service='both')", [$cid, $site, $svc]);
     if (!$c || $c['next_day'] !== today()) fail('Tâche introuvable.', 404);
     $t = chore_task($c); [$oids, $onames] = task_only_names($t);
     if ($oids && $u['role'] !== 'admin' && !in_array((int)$u['id'], $oids, true)) fail('Cette tâche est réservée à : ' . implode(', ', $onames) . '.', 403);

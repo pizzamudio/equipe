@@ -153,7 +153,7 @@ try {
   }
   foreach ($dueC as $k => $titles) { // UN seul message par pizzeria et par service (et pas dans le groupe Telegram)
     [$sk, $sv0] = explode('|', $k); $n = count($titles);
-    $msg = 'Demain, ' . ($sv0 === 'midi' ? 'à faire AVANT le service du midi' : 'au service du soir') . ' à ' . ($SITES[$sk]['name'] ?? $sk) . ' : ' . ($n > 1 ? $n . ' tâches en plus — ' : '') . implode(', ', $titles);
+    $msg = 'Demain, ' . ($sv0 === 'midi' ? 'à faire AVANT le service du midi' : ($sv0 === 'both' ? 'au service du midi ou du soir, au choix' : 'au service du soir')) . ' à ' . ($SITES[$sk]['name'] ?? $sk) . ' : ' . ($n > 1 ? $n . ' tâches en plus — ' : '') . implode(', ', $titles);
     $GLOBALS['tg_none'] = true;
     push_roles(['staff'], '🔁 À prévoir demain', $msg, '/', 'latest_push_staff'); push_roles(['manager'], '🔁 À prévoir demain', $msg, '/', 'latest_push_mgr');
     $GLOBALS['tg_none'] = false;
