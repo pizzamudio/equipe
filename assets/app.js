@@ -620,15 +620,15 @@ async function passTask(i) {
 // reporter une tâche qui revient de temps en temps (hebdo, 15 jours, mensuelle) : au prochain jour d'ouverture, 4 jours maximum
 async function postponeTask(i) {
   if (busy || D.closed) return; const t = D.tasks[i]; if (!t || !t.postp) return;
-  const ok = await new Promise((res) => {
+  const opts = t.postp.options || [{ day: '', svc: '', label: t.postp.label, left: t.postp.left }];
+  const ch = await new Promise((res) => {
     const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:24px';
-    const l = t.postp.left;
-    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px"><div style="font-size:44px">⏭️</div><h2 style="margin:0">Reporter cette tâche ?</h2><p class="mut" style="margin:0"><b>${esc(t.title)}</b><br>Elle te sera proposée <b>${esc(t.postp.label)}</b> à la place.<br>${l > 0 ? 'Encore possible de la reporter ' + l + ' jour' + (l > 1 ? 's' : '') + ' après ça.' : 'Ce sera le dernier report : après, il faudra la faire.'}</p><div class="row" style="justify-content:center"><button class="btn ok" id="ry">Oui, reporter</button><button class="btn ghost" id="rn">Non</button></div></div>`;
+    o.innerHTML = `<div class="card stack" style="max-width:360px;width:100%;text-align:center;padding:22px;max-height:90vh;overflow:auto"><div style="font-size:44px">⏭️</div><h2 style="margin:0">Reporter à quand ?</h2><p class="mut" style="margin:0"><b>${esc(t.title)}</b><br>Choisis le service où elle te sera proposée (4 jours maximum après le jour prévu).</p>${opts.map((x, k) => `<button class="btn ok" data-o="${k}">${esc(x.label)}</button>`).join('')}<button class="btn ghost" id="rn">Non, je la fais</button></div>`;
     document.body.appendChild(o);
-    $('#ry').onclick = () => { o.remove(); res(true); }; $('#rn').onclick = () => { o.remove(); res(false); };
+    o.querySelectorAll('[data-o]').forEach((b) => b.onclick = () => { o.remove(); res(opts[+b.dataset.o]); }); $('#rn').onclick = () => { o.remove(); res(null); };
   });
-  if (!ok) return;
-  busy = true; const j = await api('chore_postpone', { q: { site: st.site }, body: { task_id: t.id } }); busy = false;
+  if (!ch) return;
+  busy = true; const j = await api('chore_postpone', { q: { site: st.site }, body: { task_id: t.id, day: ch.day, svc: ch.svc } }); busy = false;
   if (j && guard(j)) return;
   if (!j || !j.ok) alert((j && j.error) || 'Impossible de reporter pour le moment.');
   await viewService(true);

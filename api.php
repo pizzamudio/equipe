@@ -875,9 +875,13 @@ switch ($a) {
     if (!empty($c['grp'])) fail('Ce grand nettoyage ne peut pas être reporté depuis ici.');
     $inf = chore_postpone_info($c);
     if (!$inf) fail('Report impossible : 4 jours maximum après le jour prévu. Il faut la faire aujourd\'hui.');
-    q('UPDATE chores SET next_day=?, orig_day=?, notified_day=NULL WHERE id=? AND next_day=?', [$inf['to'], !empty($c['orig_day']) ? $c['orig_day'] : $c['next_day'], $c['id'], $c['next_day']]);
-    try { push_admins('⏭️ Tâche reportée', $u['name'] . ' reporte « ' . $c['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ') à ' . $inf['label'] . ' (décalage de ' . (4 - $inf['left']) . ' jour(s) sur 4 maximum)', '/admin.html'); } catch (Throwable $e) {}
-    jout(['ok' => true, 'to' => $inf['label']]);
+    $pick = $inf['options'][0]; $wd = (string)($in['day'] ?? ''); $ws = (string)($in['svc'] ?? '');
+    if ($wd !== '') { $pick = null; foreach ($inf['options'] as $o) if ($o['day'] === $wd && $o['svc'] === $ws) $pick = $o; if (!$pick) fail('Ce service n\'est pas disponible pour le report (4 jours maximum).'); }
+    $oldSvc = $c['service']; $newSvc = $pick['svc'];
+    $keep = !empty($c['svc_orig']) ? $c['svc_orig'] : ($newSvc !== $oldSvc ? $oldSvc : null);
+    q('UPDATE chores SET next_day=?, orig_day=?, service=?, svc_orig=?, notified_day=NULL WHERE id=? AND next_day=?', [$pick['day'], !empty($c['orig_day']) ? $c['orig_day'] : $c['next_day'], $newSvc, $keep, $c['id'], $c['next_day']]);
+    try { push_admins('⏭️ Tâche reportée', $u['name'] . ' reporte « ' . $c['title'] . ' » (' . ($SITES[$site]['name'] ?? $site) . ') à : ' . lcfirst($pick['label']) . ' (décalage de ' . (4 - $pick['left']) . ' jour(s) sur 4 maximum)', '/admin.html'); } catch (Throwable $e) {}
+    jout(['ok' => true, 'to' => lcfirst($pick['label'])]);
   }
   case 'chore_save': {
     need_admin(); need_site($site); ensure_chores();

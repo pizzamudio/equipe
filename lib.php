@@ -494,14 +494,24 @@ function chore_open_day(string $svc, string $from): ?string { // prochain jour o
   }
   return null;
 }
-function chore_postpone_info(array $c): ?array { // null = pas de bouton (déjà faite, grand nettoyage à plusieurs jours, ou limite de 4 jours atteinte)
+function chore_postpone_info(array $c): ?array { // null = pas de bouton (déjà faite, grand nettoyage à plusieurs jours, ou plus aucun service possible dans la limite de 4 jours)
   if (!empty($c['grp']) || empty($c['next_day']) || $c['next_day'] !== today() || ($c['last_done'] ?? null) === today()) return null;
-  $to = chore_open_day($c['service'] === 'midi' ? 'midi' : 'soir', $c['next_day']); if (!$to) return null;
   $base = !empty($c['orig_day']) ? (string)$c['orig_day'] : (string)$c['next_day'];
-  $diff = (int)round((strtotime($to . ' 12:00:00') - strtotime($base . ' 12:00:00')) / 86400);
-  if ($diff > 4) return null;
-  $tom = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day'));
-  return ['to' => $to, 'label' => $to === $tom ? 'demain' : DAYS_FR[(int)date('w', strtotime($to . ' 12:00:00'))] . ' ' . date('d/m', strtotime($to . ' 12:00:00')), 'left' => 4 - $diff];
+  $h = hours(); $now = current_svc(); $tom = date('Y-m-d', strtotime(today() . ' 12:00:00 +1 day')); $opts = [];
+  for ($i = 0; $i <= 8 && count($opts) < 8; $i++) {
+    $ts = strtotime(today() . ' 12:00:00 +' . $i . ' day'); $day = date('Y-m-d', $ts); $w = (string)date('w', $ts);
+    $diff = (int)round(($ts - strtotime($base . ' 12:00:00')) / 86400); if ($diff > 4) break;
+    $has = ['midi' => false, 'soir' => false];
+    foreach ((array)($h[$w] ?? []) as $win) { if (!is_array($win) || !isset($win[0])) continue; $has[(int)$win[0] >= 16 ? 'soir' : 'midi'] = true; }
+    foreach (['midi', 'soir'] as $sv) {
+      if (!$has[$sv]) continue;
+      if ($i === 0 && !($now === 'midi' && $sv === 'soir')) continue; // aujourd'hui : seulement le service du soir, si on est au midi
+      $dn = $i === 0 ? 'ce soir' : ($day === $tom ? 'demain' : DAYS_FR[(int)date('w', $ts)] . ' ' . date('d/m', $ts));
+      $opts[] = ['day' => $day, 'svc' => $sv, 'label' => $i === 0 ? 'Ce soir' : ucfirst($dn) . ' ' . $sv, 'left' => 4 - $diff];
+    }
+  }
+  if (!$opts) return null;
+  return ['to' => $opts[0]['day'], 'label' => lcfirst($opts[0]['label']), 'left' => $opts[0]['left'], 'options' => $opts];
 }
 // ----- grand nettoyage sur plusieurs jours (ex. étage labo : 2 jours de suite, tous les 15 jours, 2 personnes) -----
 function chore_grp_state(string $g): array {
@@ -548,6 +558,8 @@ function ensure_chores(): void {
   db()->exec("CREATE TABLE IF NOT EXISTS chores(id $ai, site VARCHAR(10), title VARCHAR(200), info TEXT NULL, service VARCHAR(10) DEFAULT 'soir', photo_req TINYINT DEFAULT 0, every_days INT DEFAULT 14, next_day VARCHAR(10) NULL, last_done VARCHAR(10) NULL, notified_day VARCHAR(10) NULL, active TINYINT DEFAULT 1)$tail");
   if (!setting('chores_user_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN user_id INT NULL'); } catch (Throwable $e) {} set_setting('chores_user_col', '1'); }
   if (!setting('chores_orig_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN orig_day VARCHAR(10) NULL'); } catch (Throwable $e) {} set_setting('chores_orig_col', '1'); } // jour d'origine d'une corvée reportée (pour limiter le report à 4 jours)
+  if (!setting('chores_svc_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN svc_orig VARCHAR(10) NULL'); } catch (Throwable $e) {} set_setting('chores_svc_col', '1'); } // service d'origine d'une corvée reportée vers un autre service (midi/soir)
+  if (setting('chores_svc_col')) { try { db()->exec("UPDATE chores SET service=svc_orig, svc_orig=NULL WHERE svc_orig IS NOT NULL AND orig_day IS NULL AND (last_done IS NULL OR last_done<'" . today() . "')"); } catch (Throwable $e) {} } // une fois faite (ou remise à zéro), la corvée retrouve son service habituel
   if (!setting('chores_grp_col')) { foreach (['ALTER TABLE chores ADD COLUMN grp VARCHAR(30) NULL', 'ALTER TABLE chores ADD COLUMN day_off TINYINT DEFAULT 0'] as $q0) { try { db()->exec($q0); } catch (Throwable $e) {} } set_setting('chores_grp_col', '1'); }
   if (!setting('seed_ldb_aspi_1')) { // LDB : « Nettoyer l'aspirateur » une fois par semaine, un jour au hasard, à tour de rôle ; photo obligatoire
     set_setting('seed_ldb_aspi_1', '1');
