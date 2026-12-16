@@ -559,6 +559,11 @@ function ensure_chores(): void {
   if (!setting('chores_weekday_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN weekday TINYINT NULL'); } catch (Throwable $e) {} set_setting('chores_weekday_col', '1'); }
   if (!setting('chores_gonly_col')) { try { db()->exec('ALTER TABLE chores ADD COLUMN grp_only TINYINT DEFAULT 0'); } catch (Throwable $e) {} set_setting('chores_gonly_col', '1'); } // 1 = corvée pour le groupe (Sanah, Chloé, Fabiola…), comme les tâches « groupe »
   if (!setting('seed_400_filles_1') && setting('chores_gonly_col')) { set_setting('seed_400_filles_1', '1'); try { chores_seed_filles(); } catch (Throwable $e) {} }
+  if (!setting('seed_400_filles_fix1') && setting('seed_400_filles_1')) { set_setting('seed_400_filles_fix1', '1'); try { // « Les étagères » (déjà faite cette semaine) doit revenir la semaine prochaine, pas dans deux semaines
+    $nw = []; for ($i = 1; $i <= 10; $i++) { $ts = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $ts) <= 4 && (int)date('W', $ts) === (int)date('W', strtotime(today() . ' 12:00:00 +7 day'))) $nw[] = date('Y-m-d', $ts); }
+    $c = row("SELECT id,next_day FROM chores WHERE site='400' AND title='Les étagères' AND grp_only=1 AND active=1");
+    if ($c && $nw && !in_array($c['next_day'], $nw, true) && $c['next_day'] > end($nw)) q('UPDATE chores SET next_day=? WHERE id=?', [chore_least($nw, '400', (int)$c['id']), $c['id']]);
+  } catch (Throwable $e) {} }
   if (!setting('chores_rebal_1')) { set_setting('chores_rebal_1', '1'); try { $mv = chores_rebalance(); if ($mv) { set_setting('chore_rebal_log', now() . ' : ' . implode(' ; ', $mv)); push_admins('🔁 Corvées mieux réparties', count($mv) . ' corvée(s) déplacée(s) pour ne pas tout avoir le même jour : ' . implode(' ; ', array_slice($mv, 0, 12)), '/admin.html'); } } catch (Throwable $e) {} } // une fois : étale les corvées hebdomadaires déjà empilées sur le même jour
 }
 // 400 : liste hebdomadaire « pour les filles » (le groupe) : chaque tâche une fois par semaine, mélangées sur les jours ; « Le stock en haut » tous les 2 jours (lun., mer., ven.)
@@ -572,7 +577,7 @@ function chores_seed_filles(): void {
   shuffle($items); $k = 0;
   foreach ($items as [$t, $info]) { if ($ex($t)) continue; $d = $days[$k++ % count($days)];
     q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,grp_only,active) VALUES('400',?,?,'soir',1,7,?,1,1)", [$t, $info, $d]); }
-  $nw = []; for ($i = 1; $i <= 14; $i++) { $ts = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $ts) <= 4 && date('W', $ts) !== date('W', strtotime(today() . ' 12:00:00'))) $nw[] = date('Y-m-d', $ts); }
+  $nw = []; for ($i = 1; $i <= 14; $i++) { $ts = strtotime(today() . " 12:00:00 +$i day"); if ((int)date('N', $ts) <= 4 && (int)date('W', $ts) === (int)date('W', strtotime(today() . ' 12:00:00 +7 day'))) $nw[] = date('Y-m-d', $ts); }
   foreach ($done as [$t, $info]) { if ($ex($t) || !$nw) continue; $d = chore_least($nw, '400', 0);
     q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,grp_only,active) VALUES('400',?,?,'soir',1,7,?,1,1)", [$t, $info, $d]); }
 }
