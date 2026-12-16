@@ -591,6 +591,7 @@ function ensure_chores(): void {
     foreach (['Frigo couloir', 'Frigo boisson'] as $t0) { if (row("SELECT id FROM chores WHERE site='400' AND title=? AND active=1", [$t0])) continue;
       q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,grp_only,active) VALUES('400',?,'','both',1,7,?,1,1)", [$t0, chore_least($dd, '400', 0)]); }
   } catch (Throwable $e) {} }
+  if (!setting('seed_400_frigos_2photos_1') && setting('seed_400_filles_1')) { set_setting('seed_400_frigos_2photos_1', '1'); try { q("UPDATE chores SET photo_req=2 WHERE site='400' AND title='Sur les frigos' AND active=1"); } catch (Throwable $e) {} } // demande d'Emmanuel : 2 photos pour « Sur les frigos » (400)
   if (!setting('chores_rebal_1')) { set_setting('chores_rebal_1', '1'); try { $mv = chores_rebalance(); if ($mv) { set_setting('chore_rebal_log', now() . ' : ' . implode(' ; ', $mv)); push_admins('🔁 Corvées mieux réparties', count($mv) . ' corvée(s) déplacée(s) pour ne pas tout avoir le même jour : ' . implode(' ; ', array_slice($mv, 0, 12)), '/admin.html'); } } catch (Throwable $e) {} } // une fois : étale les corvées hebdomadaires déjà empilées sur le même jour
 }
 // 400 : liste hebdomadaire « pour les filles » (le groupe) : chaque tâche une fois par semaine, mélangées sur les jours ; « Le stock en haut » tous les 2 jours (lun., mer., ven.)
