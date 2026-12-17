@@ -67,7 +67,7 @@ try {
     foreach (rows("SELECT id,name,role FROM users WHERE active=1 AND role IN ('admin','manager')") as $us) if ($from !== '' && setting('tg_chat_' . $us['id'], '') === $from) $who = $us;
     $bot = strtolower(setting('tg_bot', '')); $txt = trim((string)$m['text']);
     $priv = ($m['chat']['type'] ?? '') === 'private';
-    $ment = $bot !== '' && stripos($txt, '@' . $bot) !== false;
+    $ment = ($bot !== '' && stripos($txt, '@' . $bot) !== false) || (bool)preg_match('~(?<![\p{L}\p{N}])(robot|lemudio|le mudio|mudiobot|mudio bot)(?![\p{L}\p{N}])~iu', $txt); // @robot, ou simplement « robot », « Lemudio »… dans la phrase
     $repl = !empty($m['reply_to_message']['from']['is_bot']) && strtolower((string)($m['reply_to_message']['from']['username'] ?? '')) === $bot;
     if ($who && ($priv || $ment || $repl)) {
       $to = $m['chat']['id']; $q = trim(preg_replace('~@' . preg_quote($bot, '~') . '~i', '', $txt)); $q = mb_substr($q, 0, 800);
