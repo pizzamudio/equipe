@@ -441,6 +441,15 @@ function ensure_task_cols(): void {
       }
     } catch (Throwable $e) {}
   }
+  if (!setting('seed_400_bainmarie_1')) { // 400, chaque soir : nettoyer le bain-marie, 2 photos (face / côté)
+    set_setting('seed_400_bainmarie_1', '1');
+    try {
+      if (!row("SELECT id FROM tasks WHERE site='400' AND service='soir' AND title='Nettoyer le bain-marie' AND active=1")) {
+        $pos = (int)(row("SELECT MAX(pos) m FROM tasks WHERE site='400' AND service='soir'")['m'] ?? 0) + 1;
+        q("INSERT INTO tasks(site,service,title,info,photo_req,pos,active) VALUES('400','soir',?,?,2,?,1)", ['Nettoyer le bain-marie', "2 photos à prendre :\n1) Photo 1 : le bain-marie de face.\n2) Photo 2 : le bain-marie de côté.", $pos]);
+      }
+    } catch (Throwable $e) {}
+  }
   if (!setting('seed_ldb_toilettes_1')) { // LDB, chaque soir : l'espace des toilettes, donné au hasard à n'importe qui présent ; photo obligatoire
     try {
       if (!row("SELECT id FROM tasks WHERE site='ldb' AND service='soir' AND title='Nettoyer l''espace des toilettes' AND active=1")) {
