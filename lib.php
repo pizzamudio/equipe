@@ -449,9 +449,9 @@ function ensure_task_cols(): void {
         $add = "2 photos à prendre :\n1) Photo 1 : le bain-marie de face.\n2) Photo 2 : le bain-marie de côté.";
         $inf = trim((string)($ex['info'] ?? '')); if (stripos($inf, 'Photo 1') === false) $inf = ($inf === '' ? '' : $inf . "\n\n") . $add;
         q('UPDATE tasks SET photo_req=2, info=? WHERE id=?', [$inf, $ex['id']]);
-        q("UPDATE tasks SET active=0 WHERE site='400' AND title='Nettoyer le bain-marie' AND id<>?", [$ex['id']]);
-        set_setting('seed_400_bainmarie_1', '1');
       }
+      set_setting('seed_400_bainmarie_1', '1'); // plus jamais recréée
+      q("UPDATE tasks SET active=0 WHERE site='400' AND title='Nettoyer le bain-marie'" . ($ex ? ' AND id<>' . (int)$ex['id'] : '')); // masquée, rien n'est effacé
     } catch (Throwable $e) {}
   }
   if (!setting('seed_400_bainmarie_1')) { // 400, chaque soir : nettoyer le bain-marie, 2 photos (face / côté)
