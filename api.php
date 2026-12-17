@@ -1170,6 +1170,8 @@ switch ($a) {
     if ($g === '' || $t === '') fail('Groupe ou texte manquant.');
     $r = tg_call('sendMessage', ['chat_id' => $g, 'text' => $t]); if (empty($r['ok'])) fail('Telegram a refusé : ' . ($r['description'] ?? 'pas de réponse') . '.');
     jout(['ok' => true]); }
+  case 'tg_diag': { need_admin(); $w = tg_call('getWebhookInfo'); $me = tg_call('getMe'); $lk = []; foreach (rows("SELECT id,name,role FROM users WHERE active=1 AND role IN ('admin','manager')") as $r) $lk[] = [$r['name'], $r['role'], setting('tg_chat_' . $r['id'], '') !== '', setting('push_off_' . $r['id'], '') === '1'];
+    jout(['ok' => true, 'token' => setting('tg_token', '') !== '', 'bot' => setting('tg_bot', ''), 'getMe' => !empty($me['ok']), 'hook' => $w['result'] ?? $w, 'secret' => setting('tg_secret', '') !== '', 'group' => setting('tg_group', ''), 'linked' => $lk, 'gemini_key' => setting('gemini_key', '') !== '', 'gemini_err' => setting('gemini_err', '')]); }
   case 'tg_webhook': { need_admin(); jout(['ok' => tg_hook()]); }
   case 'tg_test': { need_admin(); $n = 0;
     foreach (rows("SELECT id FROM users WHERE role='manager' AND active=1") as $r) if (setting('tg_chat_' . $r['id'], '') !== '') { tg_send_user((int)$r['id'], '🧪 Test Pizza Mudio', 'Si tu lis ceci, Telegram fonctionne ✓'); $n++; }
