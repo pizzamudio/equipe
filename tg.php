@@ -7,6 +7,7 @@ if ($sec === '' || !hash_equals($sec, $_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_T
 $up = json_decode((string)file_get_contents('php://input'), true);
 if (!is_array($up)) exit('{}');
 try {
+  set_setting('tg_last_in', date('Y-m-d H:i:s') . ' ' . ($up['message']['chat']['type'] ?? (isset($up['callback_query']) ? 'bouton' : 'autre')) . ' ' . mb_substr((string)($up['message']['text'] ?? ''), 0, 30) . ' de:' . ($up['message']['from']['id'] ?? ($up['callback_query']['from']['id'] ?? '?'))); // dernier message reçu de Telegram (diagnostic)
   // quelqu'un appuie sur Démarrer : on retient son nom pour pouvoir le relier depuis Réglages
   $m = $up['message'] ?? null;
   if ($m && ($m['chat']['type'] ?? '') === 'private') {
