@@ -69,7 +69,13 @@ try {
     $priv = ($m['chat']['type'] ?? '') === 'private';
     $ment = ($bot !== '' && stripos($txt, '@' . $bot) !== false) || (bool)preg_match('~(?<![\p{L}\p{N}])(robot|lemudio|le mudio|mudiobot|mudio bot)(?![\p{L}\p{N}])~iu', $txt); // @robot, ou simplement « robot », « Lemudio »… dans la phrase
     $repl = !empty($m['reply_to_message']['from']['is_bot']) && strtolower((string)($m['reply_to_message']['from']['username'] ?? '')) === $bot;
-    if ($who && ($priv || $ment || $repl)) {
+    if ($who) { // il répond à TOUS les messages du gérant et du responsable, sauf si on lui a dit de se taire (il revient quand on l'appelle)
+      $cid = (string)$m['chat']['id']; $mk = 'tg_mute_' . $cid; $muted = setting($mk, '') === '1';
+      $stop = mb_strlen($txt) <= 60 && preg_match('~(?<![\p{L}])(tais[- ]?toi|ferme[- ]la|la ferme|chut+|silence|tg|arr[êe]te de (parler|répondre|repondre))(?![\p{L}])~iu', $txt);
+      if (!$priv && $stop && !$muted) { set_setting($mk, '1'); tg_call('sendMessage', ['chat_id' => $m['chat']['id'], 'text' => "ok ok je me tais 🤐 appelle-moi (« robot ») quand tu veux que je revienne", 'reply_to_message_id' => $m['message_id'] ?? null]); exit('{}'); }
+      if ($muted) { if ($ment || $repl || $priv) { set_setting($mk, ''); } else exit('{}'); } // muet : seul un appel (« robot », réponse au robot) le réveille
+    }
+    if ($who && ($priv || $m['chat']['type'] !== 'private' || $ment || $repl)) {
       $to = $m['chat']['id']; $q = trim(preg_replace('~@' . preg_quote($bot, '~') . '~i', '', $txt)); $q = mb_substr($q, 0, 800);
       $kk = 'tgai_' . date('YmdHi'); $n = (int)setting($kk, '0');
       if ($q === '') exit('{}');
