@@ -632,6 +632,10 @@ function ensure_chores(): void {
       q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,grp_only,active) VALUES('400',?,'','both',1,7,?,1,1)", [$t0, chore_least($dd, '400', 0)]); }
   } catch (Throwable $e) {} }
   if (!setting('seed_400_frigos_2photos_1') && setting('seed_400_filles_1')) { set_setting('seed_400_frigos_2photos_1', '1'); try { q("UPDATE chores SET photo_req=2 WHERE site='400' AND title='Sur les frigos' AND active=1"); } catch (Throwable $e) {} } // demande d'Emmanuel : 2 photos pour « Sur les frigos » (400)
+  if (!setting('fix_ldb_meubles_20261218') && today() === '2026-12-18') { set_setting('fix_ldb_meubles_20261218', '1'); try { // demande d'Emmanuel : la corvée « Déplacer les meubles de cuisine… » (LDB), reportée par erreur de choix, revient aujourd'hui
+    $c = row("SELECT * FROM chores WHERE site='ldb' AND active=1 AND title LIKE 'Déplacer les meubles de cuisine%' ORDER BY id LIMIT 1");
+    if ($c) q('UPDATE chores SET next_day=?, service=?, svc_orig=NULL, notified_day=NULL WHERE id=?', [today(), !empty($c['svc_orig']) ? $c['svc_orig'] : $c['service'], $c['id']]);
+  } catch (Throwable $e) {} }
   if (!setting('chores_rebal_1')) { set_setting('chores_rebal_1', '1'); try { $mv = chores_rebalance(); if ($mv) { set_setting('chore_rebal_log', now() . ' : ' . implode(' ; ', $mv)); push_admins('🔁 Corvées mieux réparties', count($mv) . ' corvée(s) déplacée(s) pour ne pas tout avoir le même jour : ' . implode(' ; ', array_slice($mv, 0, 12)), '/admin.html'); } } catch (Throwable $e) {} } // une fois : étale les corvées hebdomadaires déjà empilées sur le même jour
 }
 // 400 : liste hebdomadaire « pour les filles » (le groupe) : chaque tâche une fois par semaine, mélangées sur les jours ; « Le stock en haut » tous les 2 jours (lun., mer., ven.)
