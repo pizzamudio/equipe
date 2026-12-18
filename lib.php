@@ -263,6 +263,15 @@ function dish_pick(array $people, int $svid, string $site0): int {
       $cnt[$u]++; if ($last[$u] === '' || $k > $last[$u]) $last[$u] = $k;
     }
     $cand = count($people) >= 2 ? array_values(array_diff($people, [$prev])) : $people; if (!$cand) $cand = $people;
+    try { // jamais la plonge deux fois de suite POUR LUI : si au dernier service où il était là il avait déjà la plonge, il passe son tour (même si d'autres équipes sont passées entre-temps, ex. midi puis soir)
+      $dh = dish_hist($svid, $site0); $dishBy = []; foreach ($dh as $r) if (stripos((string)$r['title'], 'plonge') !== false) $dishBy[(int)$r['vid']] = (int)$r['uid'];
+      $skip = [];
+      foreach ($cand as $u) {
+        $lv = row("SELECT v.id FROM svc_assign a JOIN services v ON v.id=a.service_id WHERE a.user_id=? AND v.site=? AND v.id<>? AND v.day>=? ORDER BY v.day DESC, (CASE v.svc WHEN 'soir' THEN 2 ELSE 1 END) DESC, v.id DESC LIMIT 1", [$u, $site0, $svid, date('Y-m-d', strtotime(today() . ' 12:00:00 -21 days'))]);
+        if ($lv && ($dishBy[(int)$lv['id']] ?? 0) === (int)$u) $skip[] = $u;
+      }
+      $rest = array_values(array_diff($cand, $skip)); if ($rest) $cand = $rest;
+    } catch (Throwable $e) {}
     $rnd = []; foreach ($cand as $c) $rnd[$c] = mt_rand();
     usort($cand, fn($x, $y) => [$last[$x], $cnt[$x], $rnd[$x]] <=> [$last[$y], $cnt[$y], $rnd[$y]]); // le plus ancien d'abord (jamais fait = en premier), puis le moins chargé, puis au hasard
     try { $lg = (array)json_decode(setting('dish_log', '[]'), true); $lg[] = [date('Y-m-d H:i:s'), $site0, $svid, $people, $prev, (int)$cand[0], $last, $cnt]; set_setting('dish_log', json_encode(array_slice($lg, -25))); } catch (Throwable $e) {} // trace des choix (diagnostic, route admin dish_log)
