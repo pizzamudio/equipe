@@ -254,7 +254,7 @@ function dish_last(int $svid, string $site0): int { // qui a fait la plonge au s
   try { foreach (dish_hist($svid, $site0) as $r) if (stripos((string)$r['title'], 'plonge') !== false) return (int)$r['uid']; } catch (Throwable $e) {}
   return 0;
 }
-function dish_pick(array $people, int $svid, string $site0): int {
+function dish_pick(array $people, int $svid, string $site0, int $hold = 0): int {
   try {
     $cnt = array_fill_keys($people, 0); $last = array_fill_keys($people, ''); $prev = dish_last($svid, $site0);
     foreach (dish_hist($svid, $site0) as $r) {
@@ -272,9 +272,9 @@ function dish_pick(array $people, int $svid, string $site0): int {
       }
       $rest = array_values(array_diff($cand, $skip)); if ($rest) $cand = $rest;
     } catch (Throwable $e) {}
-    $rnd = []; foreach ($cand as $c) $rnd[$c] = mt_rand();
+    $rnd = []; foreach ($cand as $c) $rnd[$c] = $c === $hold ? 0 : mt_rand(1, mt_getrandmax()); // à égalité parfaite, celui qui l'a déjà la garde (pas de ping-pong)
     usort($cand, fn($x, $y) => [$last[$x], $cnt[$x], $rnd[$x]] <=> [$last[$y], $cnt[$y], $rnd[$y]]); // le plus ancien d'abord (jamais fait = en premier), puis le moins chargé, puis au hasard
-    try { $lg = (array)json_decode(setting('dish_log', '[]'), true); $lg[] = [date('Y-m-d H:i:s'), $site0, $svid, $people, $prev, (int)$cand[0], $last, $cnt]; set_setting('dish_log', json_encode(array_slice($lg, -25))); } catch (Throwable $e) {} // trace des choix (diagnostic, route admin dish_log)
+    if (!$hold || (int)$cand[0] !== $hold) try { $lg = (array)json_decode(setting('dish_log', '[]'), true); $lg[] = [date('Y-m-d H:i:s'), $site0, $svid, $people, $prev, (int)$cand[0], $last, $cnt]; set_setting('dish_log', json_encode(array_slice($lg, -25))); } catch (Throwable $e) {} // trace des choix (diagnostic, route admin dish_log)
     return (int)$cand[0];
   } catch (Throwable $e) { return (int)$people[array_rand($people)]; }
 }
@@ -308,8 +308,11 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
     if (!$people || !$ts) return;
     $pp = null;
     if ($dishRule && count($people) >= 2 && array_filter($ts, $isDish)) { // seulement s'il reste une tâche de plonge à répartir (sinon personne n'est mis de côté pour rien)
-      foreach ($ts as $t) if ($isDish($t) && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $people, true)) { $pp = $ex[(int)$t['id']]; if (!isset($checks[(int)$t['id']]) && $pp === dish_last($svid, $site0)) $pp = null; break; } // la plonge reste à celui qui l'a déjà, SAUF si c'est lui qui l'avait au service d'avant et qu'elle n'est pas encore faite (par ex. arrivé seul le premier) : elle passe à quelqu'un d'autre
-      if ($pp === null) $pp = dish_pick($people, $svid, $site0); // tour de rôle équitable (et plus jamais deux fois d'affilée)
+      $hold = 0; $started = false;
+      foreach ($ts as $t) if ($isDish($t)) { if (isset($checks[(int)$t['id']])) $started = true; if (!$hold && isset($ex[(int)$t['id']]) && in_array($ex[(int)$t['id']], $people, true)) $hold = (int)$ex[(int)$t['id']]; }
+      if ($hold && $started) $pp = $hold; // déjà commencée (une des tâches est cochée) : elle reste à celui qui l'a
+      // sinon, la plonge va TOUJOURS à celui qui ne l'a pas faite depuis le plus longtemps : si quelqu'un de plus ancien arrive, elle change de mains (à égalité, elle reste à celui qui l'a)
+      if ($pp === null) $pp = dish_pick($people, $svid, $site0, $hold); // tour de rôle équitable (et plus jamais deux fois d'affilée)
     }
     $pool = $pp === null ? $people : array_values(array_diff($people, [$pp]));
     $normal = []; $dish = [];
