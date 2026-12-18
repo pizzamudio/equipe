@@ -886,7 +886,7 @@ switch ($a) {
   case 'chore_save': {
     need_admin(); need_site($site); ensure_chores();
     $title = trim((string)($in['title'] ?? '')); if ($title === '') fail('Donne un nom à la tâche.');
-    $info = trim((string)($in['info'] ?? '')); $svc = ($in['service'] ?? '') === 'midi' ? 'midi' : 'soir';
+    $info = trim((string)($in['info'] ?? '')); $svc = in_array(($in['service'] ?? ''), ['midi', 'both'], true) ? $in['service'] : 'soir';
     $pr = max(0, min(3, (int)($in['photo_req'] ?? 0))); $ev = max(7, min(90, (int)($in['every_days'] ?? 14))); $wd = max(0, min(6, (int)($in['weekday'] ?? 0))) ?: null; if ($wd) $ev = 7;
     $grp = preg_match('~^[a-z0-9_]{1,30}$~', (string)($in['grp'] ?? '')) ? (string)$in['grp'] : null; $doff = max(0, min(3, (int)($in['day_off'] ?? 0))); $gnd = null;
     if ($grp && empty($in['id'])) { $gs = chore_grp_state($grp); if (empty($gs['next']) && empty($gs['start'])) { $gs = ['next' => chore_grp_pick(1, 7), 'crew' => null]; chore_grp_save($grp, $gs); } if (!empty($gs['next'])) $gnd = date('Y-m-d', strtotime($gs['next'] . ' 12:00:00 +' . $doff . ' day')); }

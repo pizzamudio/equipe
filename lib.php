@@ -636,6 +636,9 @@ function ensure_chores(): void {
     $c = row("SELECT * FROM chores WHERE site='ldb' AND active=1 AND title LIKE 'Déplacer les meubles de cuisine%' ORDER BY id LIMIT 1");
     if ($c) q('UPDATE chores SET next_day=?, service=?, svc_orig=NULL, notified_day=NULL WHERE id=?', [today(), !empty($c['svc_orig']) ? $c['svc_orig'] : $c['service'], $c['id']]);
   } catch (Throwable $e) {} }
+  if (!setting('chores_both_all_1')) { set_setting('chores_both_all_1', '1'); try { // demande d'Emmanuel : toutes les corvées (hebdo, 15 jours, mensuelles) se font au midi OU au soir, au choix de l'équipe ; les grands nettoyages à plusieurs jours restent comme avant
+    q("UPDATE chores SET service='both', svc_orig=NULL WHERE active=1 AND grp IS NULL AND service<>'both'");
+  } catch (Throwable $e) {} }
   if (!setting('chores_rebal_1')) { set_setting('chores_rebal_1', '1'); try { $mv = chores_rebalance(); if ($mv) { set_setting('chore_rebal_log', now() . ' : ' . implode(' ; ', $mv)); push_admins('🔁 Corvées mieux réparties', count($mv) . ' corvée(s) déplacée(s) pour ne pas tout avoir le même jour : ' . implode(' ; ', array_slice($mv, 0, 12)), '/admin.html'); } } catch (Throwable $e) {} } // une fois : étale les corvées hebdomadaires déjà empilées sur le même jour
 }
 // 400 : liste hebdomadaire « pour les filles » (le groupe) : chaque tâche une fois par semaine, mélangées sur les jours ; « Le stock en haut » tous les 2 jours (lun., mer., ven.)
