@@ -265,6 +265,7 @@ function dish_pick(array $people, int $svid, string $site0): int {
     $cand = count($people) >= 2 ? array_values(array_diff($people, [$prev])) : $people; if (!$cand) $cand = $people;
     $rnd = []; foreach ($cand as $c) $rnd[$c] = mt_rand();
     usort($cand, fn($x, $y) => [$last[$x], $cnt[$x], $rnd[$x]] <=> [$last[$y], $cnt[$y], $rnd[$y]]); // le plus ancien d'abord (jamais fait = en premier), puis le moins chargé, puis au hasard
+    try { $lg = (array)json_decode(setting('dish_log', '[]'), true); $lg[] = [date('Y-m-d H:i:s'), $site0, $svid, $people, $prev, (int)$cand[0], $last, $cnt]; set_setting('dish_log', json_encode(array_slice($lg, -25))); } catch (Throwable $e) {} // trace des choix (diagnostic, route admin dish_log)
     return (int)$cand[0];
   } catch (Throwable $e) { return (int)$people[array_rand($people)]; }
 }
