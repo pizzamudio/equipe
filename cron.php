@@ -92,6 +92,8 @@ try {
     if (time() < $t2 || time() > $t2 + 45 * 60) continue;
     $svc = $sh['t_from'] < '16:00' ? 'midi' : 'soir';
     if (row('SELECT p.id FROM svc_presence p JOIN services v ON v.id=p.service_id WHERE v.day=? AND v.svc=? AND p.user_id=?', [today(), $svc, $sh['user_id']])) continue; // connecté dans l'une ou l'autre pizzeria
+    if (row('SELECT c.id FROM checks c JOIN services v ON v.id=c.service_id WHERE v.day=? AND v.svc=? AND c.user_id=?', [today(), $svc, $sh['user_id']])) continue; // elle a déjà fait des tâches (même si elle s'est déconnectée depuis) : elle était bien là
+    if (row('SELECT t.id FROM svc_assign t JOIN services v ON v.id=t.service_id WHERE v.day=? AND v.svc=? AND t.user_id=?', [today(), $svc, $sh['user_id']])) continue; // elle a des tâches attribuées dans une pizzeria : elle s'est connectée
     $k = 'ab_' . $sh['id'] . '_' . today(); if (setting($k)) continue;
     set_setting($k, '1');
     $miss[] = explode(' ', $sh['name'])[0] . ' (' . ($SITES[$sh['site']]['name'] ?? $sh['site']) . ', prévu ' . $sh['t_from'] . ')';
