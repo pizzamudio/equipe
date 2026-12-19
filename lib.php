@@ -425,7 +425,7 @@ function try_close(string $site, string $svc, array $sv): bool {
   try { if (row("SELECT id FROM checks WHERE service_id=? AND rv='pending' LIMIT 1", [$sv['id']])) return false; } catch (Throwable $e) {} // photo signalée par l'IA : le responsable doit d'abord la valider
   $names = array_values(array_unique(array_column($done, 'user_name')));
   q('UPDATE services SET closed_at=?, closed_by=? WHERE id=? AND closed_at IS NULL', [now(), implode(', ', $names), $sv['id']]);
-  push_closure($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé', count($tasks) . ' tâches · ' . implode(', ', $names), '/admin.html#rapport-' . $sv['id']);
+  push_closure('✅ ' . $SITES[$site]['name'] . ' · ' . $svc . ' clôturé', count($tasks) . ' tâches faites · ' . date('H:i'), '/admin.html#rapport-' . $sv['id']);
   try { svc_record_check($site, $svc, $sv); } catch (Throwable $e) {}
   return true;
 }

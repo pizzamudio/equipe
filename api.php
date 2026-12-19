@@ -443,8 +443,8 @@ switch ($a) {
     q('UPDATE services SET closed_at=?, closed_by=? WHERE id=? AND closed_at IS NULL', [now(), implode(', ', $names), $sv['id']]);
     global $SITES;
     try { svc_record_check($site, $svc, $sv); } catch (Throwable $e) {}
-    push_closure($SITES[$site]['name'] . ' · service du ' . $svc . ' clôturé',
-                count($tasks) . ' tâches · ' . implode(', ', $names), '/admin.html#rapport-' . $sv['id']);
+    push_closure('✅ ' . $SITES[$site]['name'] . ' · ' . $svc . ' clôturé',
+                count($tasks) . ' tâches faites · ' . date('H:i'), '/admin.html#rapport-' . $sv['id']);
     jout(['ok' => true]);
   }
   case 'temps': {
