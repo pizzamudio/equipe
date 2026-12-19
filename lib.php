@@ -644,6 +644,15 @@ function ensure_chores(): void {
     foreach (['Frigo couloir', 'Frigo boisson'] as $t0) { if (row("SELECT id FROM chores WHERE site='400' AND title=? AND active=1", [$t0])) continue;
       q("INSERT INTO chores(site,title,info,service,photo_req,every_days,next_day,grp_only,active) VALUES('400',?,'','both',1,7,?,1,1)", [$t0, chore_least($dd, '400', 0)]); }
   } catch (Throwable $e) {} }
+  if (!setting('fusion_frigo_boisson_1') && setting('seed_400_filles_both_1')) { set_setting('fusion_frigo_boisson_1', '1'); try { // demande d'Emmanuel : « Nettoyer le frigo à boisson » et « Frigo boisson » (400) fusionnés en un seul ; Sanah l'a faite le 19/12 soir, donc plus pour Samuel
+    $dup = row("SELECT id FROM chores WHERE site='400' AND title='Frigo boisson' AND active=1 ORDER BY id LIMIT 1");
+    $main = row("SELECT id FROM chores WHERE site='400' AND active=1 AND title LIKE '%frigo%boisson%' AND title<>'Frigo boisson' ORDER BY id LIMIT 1");
+    $isTask = false; if (!$main) { $main = row("SELECT id FROM tasks WHERE site='400' AND active=1 AND title LIKE '%frigo%boisson%' ORDER BY id LIMIT 1"); $isTask = (bool)$main; }
+    if ($main && $dup) q('UPDATE chores SET active=0 WHERE id=?', [$dup['id']]); // masquée, jamais supprimée
+    if ($main && !$dup) { /* rien à masquer */ }
+    if ($main && !$isTask) { $c = row('SELECT * FROM chores WHERE id=?', [$main['id']]); if ($c && $c['last_done'] !== '2026-12-19') q('UPDATE chores SET last_done=?, next_day=?, notified_day=NULL, orig_day=NULL WHERE id=?', ['2026-12-19', chore_next_after_done(array_merge($c, ['last_done' => '2026-12-19'])), $c['id']]); }
+    if (!$main && $dup) set_setting('fusion_frigo_boisson_1', ''); // rien trouvé à fusionner : on réessaie plus tard sans rien masquer
+  } catch (Throwable $e) {} }
   if (!setting('seed_400_frigos_2photos_1') && setting('seed_400_filles_1')) { set_setting('seed_400_frigos_2photos_1', '1'); try { q("UPDATE chores SET photo_req=2 WHERE site='400' AND title='Sur les frigos' AND active=1"); } catch (Throwable $e) {} } // demande d'Emmanuel : 2 photos pour « Sur les frigos » (400)
   if (!setting('fix_ldb_meubles_20261218') && today() === '2026-12-18') { set_setting('fix_ldb_meubles_20261218', '1'); try { // demande d'Emmanuel : la corvée « Déplacer les meubles de cuisine… » (LDB), reportée par erreur de choix, revient aujourd'hui
     $c = row("SELECT * FROM chores WHERE site='ldb' AND active=1 AND title LIKE 'Déplacer les meubles de cuisine%' ORDER BY id LIMIT 1");
