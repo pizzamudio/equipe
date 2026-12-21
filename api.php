@@ -546,6 +546,9 @@ switch ($a) {
     if (empty($in['quiet'])) { notify_planning((int)$uid); if ($oldUid && $oldUid !== (int)$uid) notify_planning($oldUid); }
     jout(['ok' => true]);
   }
+  case 'absent_set': need_mgr(); // « X est en congé aujourd'hui » : plus d'alerte « pas connecté » pour lui ce jour-là
+    $uid = (int)($in['user_id'] ?? 0); $d = (string)($in['day'] ?? today()); if (!$uid || !preg_match('~^\d{4}-\d{2}-\d{2}$~', $d)) fail('Personne ou jour invalide.');
+    $l = array_filter(array_map('intval', explode(',', (string)setting('absent_' . $d, '')))); if (!in_array($uid, $l, true)) $l[] = $uid; set_setting('absent_' . $d, implode(',', $l)); jout(['ok' => true]);
   case 'shift_del': {
     need_mgr(); ensure_planning();
     $id = (int)($in['id'] ?? 0); $o = row('SELECT user_id FROM shifts WHERE id=?', [$id]);
@@ -1449,6 +1452,7 @@ switch ($a) {
         $in = false; foreach ($pres as $pp) if ($pp['name'] === explode(' ', $sh['name'])[0]) $in = true;
         if (!$in && $sv) { $elsewhere = row('SELECT p.id FROM svc_presence p JOIN services v ON v.id=p.service_id WHERE v.day=? AND v.svc=? AND p.user_id=?', [today(), $svc, $sh['user_id']]); if ($elsewhere) continue; }
         if (!$in && (row('SELECT c.id FROM checks c JOIN services v ON v.id=c.service_id WHERE v.day=? AND v.svc=? AND c.user_id=?', [today(), $svc, $sh['user_id']]) || row('SELECT a.id FROM svc_assign a JOIN services v ON v.id=a.service_id WHERE v.day=? AND v.svc=? AND a.user_id=?', [today(), $svc, $sh['user_id']]))) continue; // il a déjà fait des tâches (même déconnecté depuis, dans l'une ou l'autre pizzeria) : il était bien là
+        if (!$in && in_array((int)$sh['user_id'], array_map('intval', explode(',', (string)setting('absent_' . today(), ''))), true)) continue; // en congé / absent ce jour-là
         if (!$in) $planned[] = explode(' ', $sh['name'])[0] . ' (prévu ' . $sh['t_from'] . ')';
       }
       $al = rows('SELECT msg,created_at,kind FROM alerts WHERE site=? AND acked_at IS NULL AND created_at>=? ORDER BY id DESC LIMIT 3', [$code, date('Y-m-d H:i:s', $now - 86400)]);
