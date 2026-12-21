@@ -9,7 +9,7 @@ function ensure_prices(): void {
   $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
   db()->exec("CREATE TABLE IF NOT EXISTS inv_docs(id $ai, src VARCHAR(10), recep_id INT NULL, supplier VARCHAR(100) NULL, doc_date VARCHAR(10) NULL, photo TEXT NULL, status VARCHAR(10), tries INT DEFAULT 0, note VARCHAR(200) NULL, created_at VARCHAR(19))$tail");
   db()->exec("CREATE TABLE IF NOT EXISTS inv_items(id $ai, doc_id INT, supplier VARCHAR(100), name VARCHAR(160), nkey VARCHAR(160), qty REAL NULL, unit VARCHAR(20) NULL, ttc REAL, vat REAL NULL, est TINYINT DEFAULT 0, day VARCHAR(10), created_at VARCHAR(19))$tail");
-  foreach (['ht REAL NULL', 'pack_ht REAL NULL', 'pack_qty REAL NULL', 'pack_ttc REAL NULL', 'site VARCHAR(10) NULL', 'cat VARCHAR(10) NULL'] as $c) { try { db()->exec('ALTER TABLE inv_items ADD COLUMN ' . $c); } catch (Throwable $e) {} }
+  foreach (['bad TINYINT DEFAULT 0', 'ht REAL NULL', 'pack_ht REAL NULL', 'pack_qty REAL NULL', 'pack_ttc REAL NULL', 'site VARCHAR(10) NULL', 'cat VARCHAR(10) NULL'] as $c) { try { db()->exec('ALTER TABLE inv_items ADD COLUMN ' . $c); } catch (Throwable $e) {} }
   try { db()->exec('ALTER TABLE inv_docs ADD COLUMN site VARCHAR(10) NULL'); } catch (Throwable $e) {}
   db()->exec("CREATE TABLE IF NOT EXISTS inv_stock(id $ai, site VARCHAR(10), period VARCHAR(7), supplier VARCHAR(100), nkey VARCHAR(160), name VARCHAR(160), qty REAL NULL, updated_at VARCHAR(19))$tail");
   try { db()->exec('ALTER TABLE inv_stock ADD COLUMN opened TINYINT DEFAULT 0'); } catch (Throwable $e) {}
@@ -168,7 +168,7 @@ function price_store(int $docId, array $t, ?string $supplierHint = null, bool $q
     $cat = in_array((string)($l['category'] ?? ''), ['boissons', 'frais', 'surgele', 'sec'], true) ? (string)$l['category'] : price_cat_guess($name);
     foreach ($known as $k0) if (price_same((string)$k0['nkey'], $nk)) { $nk = (string)$k0['nkey']; $name = (string)$k0['name']; if (!empty($k0['cat'])) $cat = (string)$k0['cat']; break; } // même article déjà connu : on le met à jour, jamais de doublon
     if (isset($seen[$nk])) continue; $seen[$nk] = 1; if (!array_filter($known, fn($k0) => $k0['nkey'] === $nk)) $known[] = ['nkey' => $nk, 'name' => $name];
-    $prev = row("SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? AND COALESCE(site,'')=? ORDER BY day DESC, id DESC LIMIT 1", [$sup, $nk, $site]);
+    $prev = row("SELECT ht,ttc FROM inv_items WHERE supplier=? AND nkey=? AND COALESCE(site,'')=? AND COALESCE(bad,0)=0 ORDER BY day DESC, id DESC LIMIT 1", [$sup, $nk, $site]);
     // garde-fous contre les erreurs de lecture classiques (relevées sur les bons Frais import) :
     // 1) le « Prix H.T. » de la ligne (= quantité × prix unitaire) pris pour le prix d'UNE unité : 7,50 lu 30,00 pour 4 pièces
     // 2) un prix déjà unitaire divisé à tort par le nombre d'articles du nom (1,369 lu 0,11 à cause de « X12 »)
@@ -236,7 +236,7 @@ function prices_process_pending(int $max = 2): array {
 function price_list(string $site): array { // tableau des prix d'UNE pizzeria ('none' = lignes pas encore classées)
   ensure_prices();
   $w = $site === 'none' ? "(site IS NULL OR site='')" : 'site=?';
-  $all = rows('SELECT id,supplier,name,nkey,ht,vat,ttc,pack_ht,pack_qty,pack_ttc,unit,day,cat FROM inv_items WHERE ' . $w . ' ORDER BY day, id', $site === 'none' ? [] : [$site]); $g = [];
+  $all = rows('SELECT id,supplier,name,nkey,ht,vat,ttc,pack_ht,pack_qty,pack_ttc,unit,day,cat FROM inv_items WHERE COALESCE(bad,0)=0 AND ' . $w . ' ORDER BY day, id', $site === 'none' ? [] : [$site]); $g = [];
   foreach ($all as $r) { $k = $r['supplier'] . '|' . $r['nkey']; $g[$k]['h'][] = [$r['day'], $r['ht'] !== null ? (float)$r['ht'] : null, $r['ttc'] !== null ? (float)$r['ttc'] : null]; $g[$k]['last'] = $r; }
   $out = [];
   foreach ($g as $x) { $l = $x['last']; $h = $x['h']; $n = count($h); $useHt = $l['ht'] !== null; $cur = $useHt ? $h[$n - 1][1] : $h[$n - 1][2]; $prev = $n > 1 ? $h[$n - 2][$useHt ? 1 : 2] : null;

@@ -313,6 +313,12 @@ function assign_sync(int $svid, array $tasks, array $checks, array $extra = []):
       if ($hold && $started) $pp = $hold; // déjà commencée (une des tâches est cochée) : elle reste à celui qui l'a
       // sinon, la plonge va TOUJOURS à celui qui ne l'a pas faite depuis le plus longtemps : si quelqu'un de plus ancien arrive, elle change de mains (à égalité, elle reste à celui qui l'a)
       if ($pp === null) $pp = dish_pick($people, $svid, $site0, $hold); // tour de rôle équitable (et plus jamais deux fois d'affilée)
+      if ($hold && !$started && $pp !== $hold) { // la plonge change de mains : on prévient les deux, en rigolant (une seule fois par service et par personne)
+        foreach ([[(int)$hold, 'Plonge : tu es libéré 🎉', 'Ton collègue ne l\'a pas faite depuis plus longtemps que toi : c\'est son tour, pas le tien 😄'], [(int)$pp, 'Plonge + serpillière pour toi 🧽', 'Ton collègue l\'a faite plus récemment que toi : toi, ça fait plus longtemps ! C\'est ton tour 😄']] as [$u, $ti, $bo]) {
+          $k = 'dishnote_' . $svid . '_' . $u; if (setting($k)) continue; set_setting($k, '1');
+          try { push_user($u, $ti, $bo, '/'); } catch (Throwable $e) {}
+        }
+      }
     }
     $pool = $pp === null ? $people : array_values(array_diff($people, [$pp]));
     $normal = []; $dish = [];
@@ -652,6 +658,15 @@ function ensure_chores(): void {
     if ($main && !$dup) { /* rien à masquer */ }
     if ($main && !$isTask) { $c = row('SELECT * FROM chores WHERE id=?', [$main['id']]); if ($c && $c['last_done'] !== '2026-12-19') q('UPDATE chores SET last_done=?, next_day=?, notified_day=NULL, orig_day=NULL WHERE id=?', ['2026-12-19', chore_next_after_done(array_merge($c, ['last_done' => '2026-12-19'])), $c['id']]); }
     if (!$main && $dup) set_setting('fusion_frigo_boisson_1', ''); // rien trouvé à fusionner : on réessaie plus tard sans rien masquer
+  } catch (Throwable $e) {} }
+  if (!setting('seed_400_couloir_bainmarie_1') && setting('seed_400_filles_both_1')) { set_setting('seed_400_couloir_bainmarie_1', '1'); try { // demande d'Emmanuel (21/12) : « Frigo couloir » = 2 photos (intérieur / extérieur) ; le bain-marie du soir va dans la mise en place du lendemain (le nettoyage du bain-marie reste au midi seulement)
+    q("UPDATE chores SET photo_req=2, info=? WHERE site='400' AND title='Frigo couloir' AND active=1", ["Photo 1 : l'intérieur / Photo 2 : l'extérieur"]);
+    $m = row("SELECT id,title,info,photo_req FROM tasks WHERE site='400' AND active=1 AND title LIKE 'Mise en place lendemain%' ORDER BY id LIMIT 1");
+    if ($m && stripos((string)$m['title'], 'bain') === false) {
+      $nt = preg_match('~\)\s*$~u', (string)$m['title']) ? preg_replace('~\)\s*$~u', ', bain-marie)', (string)$m['title']) : $m['title'] . ' + bain-marie';
+      $inf = trim((string)$m['info']); $inf .= ($inf !== '' ? "\n" : '') . 'Bain-marie : le remettre en place pour le lendemain (photo en plus).';
+      q('UPDATE tasks SET title=?, info=?, photo_req=? WHERE id=?', [$nt, $inf, max(4, (int)$m['photo_req'] + 1), $m['id']]);
+    }
   } catch (Throwable $e) {} }
   if (!setting('seed_400_frigos_2photos_1') && setting('seed_400_filles_1')) { set_setting('seed_400_frigos_2photos_1', '1'); try { q("UPDATE chores SET photo_req=2 WHERE site='400' AND title='Sur les frigos' AND active=1"); } catch (Throwable $e) {} } // demande d'Emmanuel : 2 photos pour « Sur les frigos » (400)
   if (!setting('fix_ldb_meubles_20261218') && today() === '2026-12-18') { set_setting('fix_ldb_meubles_20261218', '1'); try { // demande d'Emmanuel : la corvée « Déplacer les meubles de cuisine… » (LDB), reportée par erreur de choix, revient aujourd'hui

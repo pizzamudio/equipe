@@ -1415,6 +1415,7 @@ switch ($a) {
     $c = (string)($in['cat'] ?? ''); if (!in_array($c, ['boissons', 'frais', 'surgele', 'sec', 'autre'], true)) fail('Rayon invalide.');
     $it = row('SELECT supplier,nkey,site FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); if (!$it) fail('Article introuvable.');
     q("UPDATE inv_items SET cat=? WHERE supplier=? AND nkey=? AND COALESCE(site,'')=?", [$c, $it['supplier'], $it['nkey'], (string)$it['site']]); jout(['ok' => true]); }
+  case 'price_mask': need_admin(); ensure_prices(); foreach ((array)($in['ids'] ?? []) as $i0) q('UPDATE inv_items SET bad=1 WHERE id=?', [(int)$i0]); jout(['ok' => true]); // masque des lectures fausses (jamais supprimées)
   case 'price_del': need_admin(); ensure_prices(); q('DELETE FROM inv_items WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]);
   case 'update_undo': need_admin(); jout(rollback_last());
   case 'control': { // tour de contrôle : l'état des deux pizzerias d'un coup d'œil (gérant + responsables)
