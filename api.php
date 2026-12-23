@@ -549,6 +549,22 @@ switch ($a) {
   case 'absent_set': need_mgr(); // « X est en congé aujourd'hui » : plus d'alerte « pas connecté » pour lui ce jour-là
     $uid = (int)($in['user_id'] ?? 0); $d = (string)($in['day'] ?? today()); if (!$uid || !preg_match('~^\d{4}-\d{2}-\d{2}$~', $d)) fail('Personne ou jour invalide.');
     $l = array_filter(array_map('intval', explode(',', (string)setting('absent_' . $d, '')))); if (!in_array($uid, $l, true)) $l[] = $uid; set_setting('absent_' . $d, implode(',', $l)); jout(['ok' => true]);
+  case 'notes_list': need_admin(); ensure_notes(); // dossier d'un employé (gérant seul)
+    $uid = (int)($in['user_id'] ?? $_GET['user_id'] ?? 0);
+    $it = rows('SELECT id,kind,title,body,photos,remind_on,created_at FROM staff_notes WHERE user_id=? AND hidden=0 ORDER BY id DESC', [$uid]);
+    foreach ($it as &$x) $x['photos'] = $x['photos'] ? array_values(array_filter(explode(',', (string)$x['photos']))) : []; unset($x);
+    jout(['ok' => true, 'items' => $it]);
+  case 'note_add': need_admin(); ensure_notes();
+    $uid = (int)($_POST['user_id'] ?? 0); if (!row('SELECT id FROM users WHERE id=?', [$uid])) fail('Employé inconnu.');
+    $kind = in_array($_POST['kind'] ?? '', ['avertissement', 'note', 'rappel'], true) ? $_POST['kind'] : 'note';
+    $title = trim((string)($_POST['title'] ?? '')); $body = trim((string)($_POST['body'] ?? '')); if ($title === '' && $body === '' && empty($_FILES['files'])) fail('Écris un titre, une note ou ajoute un scan.');
+    if ($title === '') $title = ucfirst($kind); if (mb_strlen($title) > 200) $title = mb_substr($title, 0, 200);
+    $ro = (string)($_POST['remind_on'] ?? ''); if (!preg_match('~^\d{4}-\d{2}-\d{2}$~', $ro)) $ro = null;
+    $names = []; $fl = $_FILES['files'] ?? null;
+    if ($fl && is_array($fl['name'])) foreach ($fl['name'] as $i => $nm) { $f1 = ['name' => $nm, 'type' => $fl['type'][$i], 'tmp_name' => $fl['tmp_name'][$i], 'error' => $fl['error'][$i], 'size' => $fl['size'][$i]]; if ($f1['error'] === UPLOAD_ERR_NO_FILE) continue; $n = save_photo($f1, 'n', true); if (!$n) { foreach ($names as $x) del_photo($x); fail('Scan illisible, réessaie.'); } $names[] = $n; }
+    q('INSERT INTO staff_notes(user_id,kind,title,body,photos,remind_on,created_at) VALUES(?,?,?,?,?,?,?)', [$uid, $kind, $title, $body === '' ? null : $body, $names ? implode(',', $names) : null, $ro, now()]);
+    jout(['ok' => true]);
+  case 'note_hide': need_admin(); ensure_notes(); q('UPDATE staff_notes SET hidden=1 WHERE id=?', [(int)($in['id'] ?? 0)]); jout(['ok' => true]); // masquée, jamais supprimée
   case 'shift_del': {
     need_mgr(); ensure_planning();
     $id = (int)($in['id'] ?? 0); $o = row('SELECT user_id FROM shifts WHERE id=?', [$id]);
@@ -1000,6 +1016,7 @@ switch ($a) {
     need_mgr();
     $f = $_GET['f'] ?? '';
     if (!preg_match('~^[0-9]{4}-[0-9]{2}/[A-Za-z0-9_]+\.jpg$~', $f) || !is_file(DATA_DIR . '/photos/' . $f)) { http_response_code(404); exit; }
+    if ($u['role'] !== 'admin' && str_contains($f, '/n_')) { http_response_code(403); exit; } // scans du dossier des employés : le gérant seul
     if ($u['role'] !== 'admin' && filemtime(DATA_DIR . '/photos/' . $f) < time() - 86400) { http_response_code(403); exit; } // l'historique des photos est réservé au gérant ; les responsables ne voient que les dernières 24 h (vérification du service)
     header('Content-Type: image/jpeg'); header('Cache-Control: private, max-age=86400');
     readfile(DATA_DIR . '/photos/' . $f); exit;

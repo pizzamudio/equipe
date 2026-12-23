@@ -1219,6 +1219,12 @@ function ensure_recep(): void {
   if (!$sqlite && !setting('recep_photo_text')) { try { db()->exec('ALTER TABLE receptions MODIFY photo TEXT NULL'); set_setting('recep_photo_text', '1'); } catch (Throwable $e) {} }
 }
 
+function ensure_notes(): void { // dossier personnel de chaque employé : avertissements, notes, rappels (visibles du seul gérant)
+  static $done = false; if ($done) return; $done = true;
+  $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+  $ai = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY'; $tail = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  try { db()->exec("CREATE TABLE IF NOT EXISTS staff_notes(id $ai, user_id INT, kind VARCHAR(20), title VARCHAR(200), body TEXT NULL, photos TEXT NULL, remind_on VARCHAR(10) NULL, reminded TINYINT DEFAULT 0, hidden TINYINT DEFAULT 0, created_at VARCHAR(19))$tail"); } catch (Throwable $e) {}
+}
 function ensure_planning(): void {
   static $done = false; if ($done) return; $done = true;
   $sqlite = db()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';

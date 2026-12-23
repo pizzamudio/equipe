@@ -82,6 +82,8 @@ try {
     $out[] = 'début planning ' . $sh['name'];
   }
 } catch (Throwable $e) {}
+// rappels du dossier des employés (notes avec une date de rappel) : une notification au gérant le jour même
+try { ensure_notes(); foreach (rows("SELECT n.id,n.title,n.kind,u.name FROM staff_notes n LEFT JOIN users u ON u.id=n.user_id WHERE n.hidden=0 AND n.reminded=0 AND n.remind_on IS NOT NULL AND n.remind_on<=?", [today()]) as $nr) { q('UPDATE staff_notes SET reminded=1 WHERE id=?', [$nr['id']]); push_admins('🔔 Rappel · ' . $nr['name'], $nr['title'], '/admin.html'); } } catch (Throwable $e) {}
 // 2 h après le début du service : qui n'est pas connecté à sa pizzeria ? (gérant + responsables)
 try {
   ensure_planning(); ensure_assign();
