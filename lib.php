@@ -668,6 +668,11 @@ function ensure_chores(): void {
       q('UPDATE tasks SET title=?, info=?, photo_req=? WHERE id=?', [$nt, $inf, max(4, (int)$m['photo_req'] + 1), $m['id']]);
     }
   } catch (Throwable $e) {} }
+  if (!setting('seed_400_frigo_saladette_1')) { set_setting('seed_400_frigo_saladette_1', '1'); try { // demande d'Emmanuel (28/12) : « Frigo sous saladette » au 400, midi ET soir, 2 photos obligatoires (extérieur + intérieur)
+    foreach (['midi', 'soir'] as $sv0) { if (row("SELECT id FROM tasks WHERE site='400' AND service=? AND title='Frigo sous saladette' AND active=1", [$sv0])) continue;
+      $pos = (int)(row("SELECT MAX(pos) m FROM tasks WHERE site='400' AND service=?", [$sv0])['m'] ?? 0) + 1;
+      q("INSERT INTO tasks(site,service,title,info,photo_req,pos,active) VALUES('400',?,?,?,2,?,1)", [$sv0, 'Frigo sous saladette', "2 photos obligatoires :\nPhoto 1 : l'extérieur du frigo.\nPhoto 2 : l'intérieur du frigo.", $pos]); }
+  } catch (Throwable $e) {} }
   if (!setting('seed_400_frigos_2photos_1') && setting('seed_400_filles_1')) { set_setting('seed_400_frigos_2photos_1', '1'); try { q("UPDATE chores SET photo_req=2 WHERE site='400' AND title='Sur les frigos' AND active=1"); } catch (Throwable $e) {} } // demande d'Emmanuel : 2 photos pour « Sur les frigos » (400)
   if (!setting('fix_ldb_meubles_20261218') && today() === '2026-12-18') { set_setting('fix_ldb_meubles_20261218', '1'); try { // demande d'Emmanuel : la corvée « Déplacer les meubles de cuisine… » (LDB), reportée par erreur de choix, revient aujourd'hui
     $c = row("SELECT * FROM chores WHERE site='ldb' AND active=1 AND title LIKE 'Déplacer les meubles de cuisine%' ORDER BY id LIMIT 1");
