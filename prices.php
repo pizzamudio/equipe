@@ -94,6 +94,10 @@ function ensure_prices(): void {
     if (!row("SELECT id FROM inv_items WHERE site='ldb' AND COALESCE(bad,0)=0 AND LOWER(name) LIKE '%desperados%bte%33%'")) { $sup = (string)(row("SELECT supplier FROM inv_items WHERE site='ldb' AND LOWER(name) LIKE '%desperados%' ORDER BY id DESC LIMIT 1")['supplier'] ?? 'Divers');
       q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,ht,vat,est,day,created_at,site,cat) VALUES(NULL,?,?,?,NULL,NULL,NULL,NULL,NULL,0,?,?,?,?)', [$sup, 'DESPERADOS RED 5.9 BTE 33Cl', price_key('DESPERADOS RED 5.9 BTE 33Cl'), date('Y-m-d'), now(), 'ldb', 'boissons']); }
   } catch (Throwable $e) {} }
+  if (!setting('desperados_bte33_400_1')) { set_setting('desperados_bte33_400_1', '1'); try { // demande d'Emmanuel (30/12) : « DESPERADOS RED 5.9 BTE 33Cl » ajouté au 400 (sans prix)
+    if (!row("SELECT id FROM inv_items WHERE site='400' AND COALESCE(bad,0)=0 AND LOWER(name) LIKE '%desperados%bte%33%'")) { $sup = (string)(row("SELECT supplier FROM inv_items WHERE site='400' AND LOWER(name) LIKE '%desperados%' ORDER BY id DESC LIMIT 1")['supplier'] ?? 'Divers');
+      q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,ht,vat,est,day,created_at,site,cat) VALUES(NULL,?,?,?,NULL,NULL,NULL,NULL,NULL,0,?,?,?,?)', [$sup, 'DESPERADOS RED 5.9 BTE 33Cl', price_key('DESPERADOS RED 5.9 BTE 33Cl'), date('Y-m-d'), now(), '400', 'boissons']); }
+  } catch (Throwable $e) {} }
   if (!setting('mask_non_food_1')) { set_setting('mask_non_food_1', '1'); try { // demande d'Emmanuel (30/12) : articles qui ne sont pas de la marchandise (pneu 80/100 au 400, kit de rabaissement) masqués du tableau des prix et de l'inventaire, jamais supprimés
     q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE '%pneu%80/100%'"); q("UPDATE inv_items SET bad=1 WHERE LOWER(name) LIKE '%rabaissement%'");
   } catch (Throwable $e) {} }
