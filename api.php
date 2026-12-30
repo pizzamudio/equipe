@@ -1375,6 +1375,11 @@ switch ($a) {
     q('DELETE FROM inv_stock WHERE site=? AND period=? AND supplier=? AND nkey=?', [$st, $pe, $sup, $nk]); // une seule ligne par article : la dernière quantité saisie remplace la précédente
     if ($qv !== null || $opn) q('INSERT INTO inv_stock(site,period,supplier,nkey,name,qty,updated_at,opened) VALUES(?,?,?,?,?,?,?,?)', [$st, $pe, $sup, $nk, mb_substr((string)($in['name'] ?? ''), 0, 160), $qv, now(), $opn]);
     jout(['ok' => true]); }
+  case 'inv_hidden': { need_admin(); ensure_prices(); // comptages enregistrés sur des articles aujourd'hui masqués (ou absents de la liste)
+    $st = (string)($_GET['site'] ?? '400'); $pe = (string)($_GET['period'] ?? date('Y-m')); $vis = [];
+    foreach (price_list($st) as $i0) $vis[$i0['supplier'] . '|' . $i0['nkey']] = 1; $o = [];
+    foreach (rows('SELECT supplier,nkey,name,qty,updated_at FROM inv_stock WHERE site=? AND period=? AND qty IS NOT NULL', [$st, $pe]) as $r0) if (empty($vis[$r0['supplier'] . '|' . $r0['nkey']])) $o[] = $r0;
+    jout(['ok' => true, 'items' => $o]); }
   case 'inv_save': { need_admin(); ensure_prices(); global $SITES; // enregistre une quantité comptée (vide = effacer)
     $st = (string)($in['site'] ?? ''); $pe = (string)($in['period'] ?? ''); if (!isset($SITES[$st]) || !preg_match('/^\d{4}-\d{2}$/', $pe)) fail('Pizzeria ou mois invalide.');
     $sup = mb_substr((string)($in['supplier'] ?? ''), 0, 100); $nk = mb_substr((string)($in['nkey'] ?? ''), 0, 160); $q0 = trim((string)($in['qty'] ?? ''));
