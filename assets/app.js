@@ -457,12 +457,12 @@ function viewSites() {
 
 // ---------- service ----------
 function nav(on) {
-  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button>${st.user && st.user.tacc ? `<button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button>` : ''}<button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button>${st.user && ['admin', 'manager'].includes(st.user.role) && !st.as ? `<button data-n="gestion">${st.user.role === 'admin' ? 'Gestion' : 'Vérifier'}</button>` : ''}<button data-n="out">Quitter</button></div>`;
+  return `<div class="nav"><button data-n="service" class="${on === 'service' ? 'on' : ''}">Service</button>${st.user && st.user.tacc ? `<button data-n="temps" class="${on === 'temps' ? 'on' : ''}">Temp.</button>` : ''}<button data-n="recep" class="${on === 'recep' ? 'on' : ''}">Livraison</button><button data-n="plan" class="${on === 'plan' ? 'on' : ''}">Planning</button><button data-n="suivi" class="${on === 'suivi' ? 'on' : ''}">Mon suivi</button><button data-n="inv" class="${on === 'inv' ? 'on' : ''}">Inventaire</button><button data-n="detente" class="${on === 'detente' ? 'on' : ''}">Détente 🎮</button>${st.user && ['admin', 'manager'].includes(st.user.role) && !st.as ? `<button data-n="gestion">${st.user.role === 'admin' ? 'Gestion' : 'Vérifier'}</button>` : ''}<button data-n="out">Quitter</button></div>`;
 }
 function bindNav() {
   app.querySelectorAll('.nav button').forEach((b) => b.onclick = () => {
     const n = b.dataset.n;
-    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'suivi') viewSuivi(); else if (n === 'detente') viewDetente(); else if (n === 'sites') viewSites(); else if (n === 'gestion') location.href = 'admin.html'; else logout();
+    if (n === 'service') viewService(); else if (n === 'temps') viewTemps(); else if (n === 'recep') viewRecep(); else if (n === 'plan') viewPlanning(); else if (n === 'suivi') viewSuivi(); else if (n === 'inv') viewInventaire(); else if (n === 'detente') viewDetente(); else if (n === 'sites') viewSites(); else if (n === 'gestion') location.href = 'admin.html'; else logout();
   });
 }
 async function viewService(silent) {
@@ -1108,6 +1108,30 @@ async function viewSuivi(month) {
   if (st.access) bindNav(); else $('#bk').onclick = init;
   $('#fp').onclick = () => viewSuivi(sh(-1)); $('#fn').onclick = () => viewSuivi(sh(1));
 }
+// ---------- inventaire (toute l'équipe, sans les prix) ----------
+async function viewInventaire() {
+  stopPoll(); st.view = 'inv';
+  const nv = st.access ? nav('inv') : '<button class="btn ghost" id="bk" style="margin-top:14px">Retour</button>';
+  if (st.demo) { app.innerHTML = `<div class="enter">${head()}<p class="mut">Pas disponible en mode essai.</p>${nv}</div>`; if (st.access) bindNav(); else $('#bk').onclick = init; return; }
+  app.innerHTML = `<div class="enter">${head()}<p class="mut">Chargement…</p></div>`;
+  const j = await api('inv_emp_sheet', { q: { site: st.site } });
+  if (j && j.code === 'login') { st.user = null; return viewLogin(); }
+  if (!j.ok) { app.innerHTML = `<p class="err">${esc(j.error)}</p>${nv}`; if (st.access) bindNav(); else $('#bk').onclick = init; return; }
+  const CN = { boissons: '🥤 Boissons', frais: '🧀 Frais', surgele: '❄️ Surgelé', sec: '🥫 Sec', autre: '📦 Autres' };
+  const cats = ['boissons', 'frais', 'surgele', 'sec', 'autre'].filter((c) => j.items.some((i) => i.cat === c));
+  const fq = (x) => x == null ? '' : String(x).replace('.', ',');
+  app.innerHTML = `<div>${head()}<div class="eyebrow"><span>Inventaire</span></div><h1>${esc(j.site_name)}</h1>
+    <div class="banner">Écris combien il en reste. Tu peux mettre des virgules : <b>1,5</b> = un entier + un à moitié entamé. Laisse vide si tu n'as pas compté. Chaque chiffre est enregistré tout de suite.</div>
+    <input id="iq" placeholder="🔍 Chercher un article" style="margin:12px 0">
+    <div id="il">${cats.map((c) => `<h2 style="margin-top:16px">${CN[c]}</h2><div class="stack">${j.items.filter((i) => i.cat === c).map((i, n) => `<div class="card row" data-nm="${esc(i.name.toLowerCase())}" style="padding:10px 12px;gap:10px"><div class="grow" style="font-size:14px">${esc(i.name.split('\n')[0])}</div><input data-s="${esc(i.supplier)}" data-k="${esc(i.nkey)}" data-n="${esc(i.name.split('\n')[0])}" inputmode="decimal" value="${fq(i.qty)}" placeholder="—" style="width:84px;text-align:center;font-size:18px"></div>`).join('')}</div>`).join('') || '<p class="mut">Aucun article pour cette pizzeria pour le moment.</p>'}</div>
+    <div style="height:20px"></div>${nv}</div>`;
+  $('#iq').oninput = (e) => { const v = e.target.value.toLowerCase().trim(); app.querySelectorAll('[data-nm]').forEach((d) => d.style.display = !v || d.dataset.nm.includes(v) ? '' : 'none'); };
+  app.querySelectorAll('input[data-k]').forEach((inp) => inp.onchange = async () => {
+    const r = await api('inv_emp_save', { body: { site: st.site, supplier: inp.dataset.s, nkey: inp.dataset.k, name: inp.dataset.n, qty: inp.value } });
+    inp.style.outline = r && r.ok ? '2px solid #3c3' : '2px solid #e33'; if (!r || !r.ok) alert((r && r.error) || 'Pas enregistré, réessaie.');
+  });
+  if (st.access) bindNav(); else $('#bk').onclick = init;
+}
 // ---------- tutoriel de première ouverture ----------
 function tourSlides(role) {
   const sl = [
@@ -1267,7 +1291,7 @@ setInterval(async () => {
     const r = await api('view_of'); if (!r.ok) return;
     const w = $('#asw'); if (w) w.textContent = r.ago == null ? 'écran inconnu' : r.ago > 90 ? 'hors ligne (vu il y a ' + (r.ago > 3600 ? Math.round(r.ago / 3600) + ' h' : Math.round(r.ago / 60) + ' min') + ')' : '🟢 en direct · écran : ' + (r.v || '?');
     if (r.v && r.ago != null && r.ago <= 90 && r.v !== lastRemote) {
-      const go = { service: () => viewService(), temps: () => viewTemps(), recep: () => viewRecep(), plan: () => viewPlanning(), suivi: () => viewSuivi(), detente: () => viewDetente(), sites: () => viewSites() }[r.v];
+      const go = { service: () => viewService(), temps: () => viewTemps(), recep: () => viewRecep(), plan: () => viewPlanning(), suivi: () => viewSuivi(), detente: () => viewDetente(), inv: () => viewInventaire(), sites: () => viewSites() }[r.v];
       lastRemote = r.v; if (go && r.v !== st.view && !busy) go();
     } else if (r.v) lastRemote = r.v;
     return;
