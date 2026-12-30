@@ -44,6 +44,9 @@ function ensure_prices(): void {
       q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,ht,vat,est,day,created_at,site,cat) VALUES(NULL,?,?,?,NULL,NULL,NULL,NULL,NULL,0,?,?,?,?)', [$sup, $nm, price_key($nm), date('Y-m-d'), now(), $s0, 'sec']);
     }
   } catch (Throwable $e) {} }
+  if (!setting('seau_mayo_ldb_1')) { set_setting('seau_mayo_ldb_1', '1'); try { // demande d'Emmanuel (30/12) : « Seau de mayonnaise » manquait à l'inventaire de LDB
+    if (!row("SELECT id FROM inv_items WHERE site='ldb' AND COALESCE(bad,0)=0 AND LOWER(name) LIKE '%seau%mayo%'")) q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,ht,vat,est,day,created_at,site,cat) VALUES(NULL,?,?,?,NULL,NULL,NULL,NULL,NULL,0,?,?,?,?)', ['Divers', 'Seau de mayonnaise', price_key('Seau de mayonnaise'), date('Y-m-d'), now(), 'ldb', 'sec']);
+  } catch (Throwable $e) {} }
   if (!setting('mask_non_food_1')) { set_setting('mask_non_food_1', '1'); try { // demande d'Emmanuel (30/12) : articles qui ne sont pas de la marchandise (pneu 80/100 au 400, kit de rabaissement) masqués du tableau des prix et de l'inventaire, jamais supprimés
     q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE '%pneu%80/100%'"); q("UPDATE inv_items SET bad=1 WHERE LOWER(name) LIKE '%rabaissement%'");
   } catch (Throwable $e) {} }
