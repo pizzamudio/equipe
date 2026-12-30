@@ -1415,7 +1415,7 @@ switch ($a) {
       <h1>Inventaire des stocks · ' . $h($SITES[$st]['name']) . '</h1><p>Situation au <b>' . $h($fin) . '</b> · ' . ($qo ? 'quantités comptées sur place' : 'valorisé au dernier prix d\'achat connu · quantités comptées sur place') . '</p>';
     if (!$its) echo '<p>Aucune quantité enregistrée pour cette période.</p>';
     $lc = null; $ls = null; $open = false; $T = ['ht' => 0.0, 'ttc' => 0.0]; $C = ['ht' => 0.0, 'ttc' => 0.0]; $nl = 0;
-    $closeCat = function () use (&$open, &$C, $e, &$lc) { if ($open) echo '</tbody></table>'; if ($lc !== null) echo ($qo ? '' : '<table><tr class="tot"><td>Total ' . '</td><td class="n">' . $e($C['ht']) . ' HT</td><td class="n">' . $e($C['ttc']) . ' TTC</td></tr></table>'); $open = false; };
+    $closeCat = function () use (&$open, &$C, $e, &$lc, $qo) { if ($open) echo '</tbody></table>'; if ($lc !== null) echo ($qo ? '' : '<table><tr class="tot"><td>Total ' . '</td><td class="n">' . $e($C['ht']) . ' HT</td><td class="n">' . $e($C['ttc']) . ' TTC</td></tr></table>'); $open = false; };
     foreach ($its as $i) {
       $k = $i['supplier'] . '|' . $i['nkey']; $qv = $sv[$k]; $c = $i['cat'] ?? 'autre';
       if ($c !== $lc) { $closeCat(); $C = ['ht' => 0.0, 'ttc' => 0.0]; echo '<h2>' . $h($cn[$c] ?? 'Non classé') . '</h2>'; $lc = $c; $ls = null; }
