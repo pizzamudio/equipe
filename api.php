@@ -1404,7 +1404,7 @@ switch ($a) {
     $co = ['boissons' => 0, 'frais' => 1, 'surgele' => 2, 'sec' => 3, 'autre' => 4]; $cn = ['boissons' => 'Boissons', 'frais' => 'Frais', 'surgele' => 'Surgelé', 'sec' => 'Sec', 'autre' => 'Non classé'];
     usort($its, fn($a, $b) => ($co[$a['cat']] ?? 4) <=> ($co[$b['cat']] ?? 4) ?: strcmp($a['supplier'], $b['supplier']) ?: strcmp(price_key($a['name']), price_key($b['name'])));
     $h = fn($x) => htmlspecialchars((string)$x, ENT_QUOTES, 'UTF-8'); $e = fn($x) => $x === null ? '—' : number_format((float)$x, 2, ',', ' ') . ' €'; $qf = fn($x) => rtrim(rtrim(number_format($x, 2, ',', ''), '0'), ',');
-    $fin = date('d/m/Y', strtotime($pe . '-01 +1 month -1 day'));
+    $fin = date('d/m/Y', strtotime($pe . '-01 +1 month -1 day')); $qo = empty($_GET['val']); // par défaut : quantités seules, sans prix (?val=1 = version valorisée)
     header('Content-Type: text/html; charset=utf-8');
     echo '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inventaire ' . $h($SITES[$st]['name']) . ' au ' . $h($fin) . '</title><style>
       @page{size:A4;margin:10mm}body{font:13px/1.35 -apple-system,Helvetica,Arial,sans-serif;color:#111;margin:auto;padding:16px;max-width:820px}h1{font-size:20px;margin:0 0 2px}p{margin:0 0 10px;color:#444}
@@ -1412,19 +1412,19 @@ switch ($a) {
       table{border-collapse:collapse;width:100%;margin:0 0 6px}td,th{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#f1ece8;font-size:11px;text-transform:uppercase}td.n,th.n{text-align:right;white-space:nowrap}
       h2{font-size:16px;margin:16px 0 4px;border-bottom:2px solid #c4491b;padding-bottom:2px}h3{font-size:13px;margin:10px 0 3px;color:#555}tr{page-break-inside:avoid}.tot td{font-weight:700;background:#f7f3ef}.big{font-size:15px}@media print{.bar{display:none}}</style></head><body>
       <div class="bar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button></div>
-      <h1>Inventaire des stocks · ' . $h($SITES[$st]['name']) . '</h1><p>Situation au <b>' . $h($fin) . '</b> · valorisé au dernier prix d\'achat connu · quantités comptées sur place</p>';
+      <h1>Inventaire des stocks · ' . $h($SITES[$st]['name']) . '</h1><p>Situation au <b>' . $h($fin) . '</b> · ' . ($qo ? 'quantités comptées sur place' : 'valorisé au dernier prix d\'achat connu · quantités comptées sur place') . '</p>';
     if (!$its) echo '<p>Aucune quantité enregistrée pour cette période.</p>';
     $lc = null; $ls = null; $open = false; $T = ['ht' => 0.0, 'ttc' => 0.0]; $C = ['ht' => 0.0, 'ttc' => 0.0]; $nl = 0;
-    $closeCat = function () use (&$open, &$C, $e, &$lc) { if ($open) echo '</tbody></table>'; if ($lc !== null) echo '<table><tr class="tot"><td>Total ' . '</td><td class="n">' . $e($C['ht']) . ' HT</td><td class="n">' . $e($C['ttc']) . ' TTC</td></tr></table>'; $open = false; };
+    $closeCat = function () use (&$open, &$C, $e, &$lc) { if ($open) echo '</tbody></table>'; if ($lc !== null) echo ($qo ? '' : '<table><tr class="tot"><td>Total ' . '</td><td class="n">' . $e($C['ht']) . ' HT</td><td class="n">' . $e($C['ttc']) . ' TTC</td></tr></table>'); $open = false; };
     foreach ($its as $i) {
       $k = $i['supplier'] . '|' . $i['nkey']; $qv = $sv[$k]; $c = $i['cat'] ?? 'autre';
       if ($c !== $lc) { $closeCat(); $C = ['ht' => 0.0, 'ttc' => 0.0]; echo '<h2>' . $h($cn[$c] ?? 'Non classé') . '</h2>'; $lc = $c; $ls = null; }
-      if ($i['supplier'] !== $ls) { if ($open) echo '</tbody></table>'; echo '<h3>' . $h($i['supplier']) . '</h3><table><thead><tr><th>Article</th><th class="n">Qté</th><th class="n">Unit. HT</th><th class="n">Valeur HT</th><th class="n">Valeur TTC</th></tr></thead><tbody>'; $ls = $i['supplier']; $open = true; }
+      if ($i['supplier'] !== $ls) { if ($open) echo '</tbody></table>'; echo '<h3>' . $h($i['supplier']) . '</h3><table><thead><tr><th>Article</th><th class="n">Qté</th>' . ($qo ? '' : '<th class="n">Unit. HT</th><th class="n">Valeur HT</th><th class="n">Valeur TTC</th>') . '</tr></thead><tbody>'; $ls = $i['supplier']; $open = true; }
       $vh = $i['ht'] !== null ? $qv * $i['ht'] : null; $vt = $i['ttc'] !== null ? $qv * $i['ttc'] : null; $C['ht'] += (float)$vh; $C['ttc'] += (float)$vt; $T['ht'] += (float)$vh; $T['ttc'] += (float)$vt; $nl++;
-      echo '<tr><td>' . $h($i['name']) . '</td><td class="n">' . $h($qf($qv)) . '</td><td class="n">' . $e($i['ht']) . '</td><td class="n">' . $e($vh) . '</td><td class="n">' . $e($vt) . '</td></tr>';
+      echo '<tr><td>' . $h($i['name']) . '</td><td class="n">' . $h($qf($qv)) . '</td>' . ($qo ? '' : '<td class="n">' . $e($i['ht']) . '</td><td class="n">' . $e($vh) . '</td><td class="n">' . $e($vt) . '</td>') . '</tr>';
     }
     $closeCat();
-    if ($its) echo '<h2>Total général</h2><table><tr class="tot big"><td>' . $nl . ' article(s) en stock</td><td class="n">' . $e($T['ht']) . ' HT</td><td class="n">' . $e($T['ttc']) . ' TTC</td></tr></table><p style="margin-top:14px">Document établi le ' . date('d/m/Y') . ' depuis l\'application de gestion ' . $h($SITES[$st]['name']) . '.</p>';
+    if ($its) echo '<h2>Total général</h2><table><tr class="tot big"><td>' . $nl . ' article(s) en stock</td>' . ($qo ? '' : '<td class="n">' . $e($T['ht']) . ' HT</td><td class="n">' . $e($T['ttc']) . ' TTC</td>') . '</tr></table><p style="margin-top:14px">Document établi le ' . date('d/m/Y') . ' depuis l\'application de gestion ' . $h($SITES[$st]['name']) . '.</p>';
     echo '</body></html>'; exit; }
   case 'inv_print': { need_admin(); ensure_prices(); global $SITES; // feuille d'inventaire prête à imprimer (sans valeurs ni totaux)
     $st = (string)($_GET['site'] ?? '400'); if (!isset($SITES[$st])) $st = '400'; $pe = (string)($_GET['period'] ?? date('Y-m')); if (!preg_match('/^\d{4}-\d{2}$/', $pe)) $pe = date('Y-m');
