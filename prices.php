@@ -66,6 +66,18 @@ function ensure_prices(): void {
     $sup = $ren('ldb', 'desperados red 5.9%bte 50clx12%', 'DESPERADOS 5.9 RED 50Cl'); if ($sup) $add('ldb', 'DESPERADOS 5.9 BTE 50Cl', $sup); else $okAll = false;
     set_setting('name_override', json_encode($ov, JSON_UNESCAPED_UNICODE)); if ($okAll) set_setting('desperados_all_1', '1');
   } catch (Throwable $e) {} }
+  if (!setting('boites_400_final_1')) { try { // demande d'Emmanuel (30/12) : au 400, seulement 3 lignes « boîte à pizza » (26 / 33 / 40 cm, paquets de 100) ; les autres sont masquées, jamais supprimées
+    $k26 = row("SELECT id FROM inv_items WHERE site='400' AND COALESCE(bad,0)=0 AND name='BOITE PIZZA 26CM x100' ORDER BY id DESC LIMIT 1");
+    $k33 = row("SELECT supplier,nkey FROM inv_items WHERE site='400' AND COALESCE(bad,0)=0 AND LOWER(name) LIKE 'boite pizza z33cm%' ORDER BY id DESC LIMIT 1");
+    $k40 = row("SELECT supplier,nkey FROM inv_items WHERE site='400' AND COALESCE(bad,0)=0 AND LOWER(name) LIKE 'boite a pizza 40cm%' ORDER BY id DESC LIMIT 1");
+    if ($k26 && $k33 && $k40) { set_setting('boites_400_final_1', '1');
+      $ov = json_decode((string)setting('name_override', ''), true) ?: [];
+      $ov['400|' . $k33['supplier'] . '|' . $k33['nkey']] = 'BOITE PIZZA Z33CM x 100'; $ov['400|' . $k40['supplier'] . '|' . $k40['nkey']] = 'BOITE A PIZZA 40CM / 100'; set_setting('name_override', json_encode($ov, JSON_UNESCAPED_UNICODE));
+      foreach (rows("SELECT id,supplier,nkey,name FROM inv_items WHERE site='400' AND COALESCE(bad,0)=0 AND (LOWER(name) LIKE '%boite%pizza%' OR LOWER(name) LIKE '%boites a pizza%')") as $r0) {
+        $keep = ($r0['supplier'] . '|' . $r0['nkey'] === $k33['supplier'] . '|' . $k33['nkey']) || ($r0['supplier'] . '|' . $r0['nkey'] === $k40['supplier'] . '|' . $k40['nkey']) || $r0['name'] === 'BOITE PIZZA 26CM x100';
+        if (!$keep) q('UPDATE inv_items SET bad=1 WHERE id=?', [$r0['id']]); }
+    }
+  } catch (Throwable $e) {} }
   if (!setting('mask_non_food_1')) { set_setting('mask_non_food_1', '1'); try { // demande d'Emmanuel (30/12) : articles qui ne sont pas de la marchandise (pneu 80/100 au 400, kit de rabaissement) masqués du tableau des prix et de l'inventaire, jamais supprimés
     q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE '%pneu%80/100%'"); q("UPDATE inv_items SET bad=1 WHERE LOWER(name) LIKE '%rabaissement%'");
   } catch (Throwable $e) {} }
