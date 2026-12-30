@@ -111,6 +111,16 @@ function ensure_prices(): void {
       $n++; }
     if ($n) { set_setting('name_override', json_encode($ov, JSON_UNESCAPED_UNICODE)); if ($n >= 2) set_setting('desperados_bte33_deux_1', '1'); }
   } catch (Throwable $e) {} }
+  if (!setting('desperados_fusion_33_1')) { try { // demande d'Emmanuel (30/12) : fusion « DESPERADOS RED 5.9° BTE 33Cl » + « DESPERADOS RED 5.9 VP 33Cl » : on garde la ligne VP (factures, prix, comptage) sous le nom BTE ; la ligne ajoutée à la main est masquée, jamais supprimée
+    $ov = json_decode((string)setting('name_override', ''), true) ?: []; $n = 0;
+    foreach (['400', 'ldb'] as $st) {
+      $a = row("SELECT supplier,nkey FROM inv_items WHERE site=? AND COALESCE(bad,0)=0 AND name='DESPERADOS RED 5.9 BTE 33Cl' ORDER BY id LIMIT 1", [$st]);
+      $v = row("SELECT supplier,nkey FROM inv_items WHERE site=? AND COALESCE(bad,0)=0 AND LOWER(name) LIKE '%desperados%' AND (LOWER(name) LIKE '%vp%33%' OR LOWER(name) LIKE '%24x33%') ORDER BY id DESC LIMIT 1", [$st]);
+      if (!$a || !$v) continue;
+      $ov[$st . '|' . $v['supplier'] . '|' . $v['nkey']] = 'DESPERADOS RED 5.9° BTE 33Cl'; unset($ov[$st . '|' . $a['supplier'] . '|' . $a['nkey']]);
+      q("UPDATE inv_items SET bad=1 WHERE site=? AND supplier=? AND nkey=? AND doc_id IS NULL", [$st, $a['supplier'], $a['nkey']]); $n++; }
+    if ($n) { set_setting('name_override', json_encode($ov, JSON_UNESCAPED_UNICODE)); if ($n >= 2) set_setting('desperados_fusion_33_1', '1'); }
+  } catch (Throwable $e) {} }
   if (!setting('mask_non_food_1')) { set_setting('mask_non_food_1', '1'); try { // demande d'Emmanuel (30/12) : articles qui ne sont pas de la marchandise (pneu 80/100 au 400, kit de rabaissement) masqués du tableau des prix et de l'inventaire, jamais supprimés
     q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE '%pneu%80/100%'"); q("UPDATE inv_items SET bad=1 WHERE LOWER(name) LIKE '%rabaissement%'");
   } catch (Throwable $e) {} }
