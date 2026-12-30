@@ -37,6 +37,9 @@ function ensure_prices(): void {
     set_setting('prix_cat_fix5', '1');
     try { foreach (rows("SELECT DISTINCT supplier,nkey,name FROM inv_items WHERE cat='autre' OR cat IS NULL") as $r0) { $g0 = price_cat_guess((string)$r0['name']); if ($g0 !== 'autre') q("UPDATE inv_items SET cat=? WHERE supplier=? AND nkey=? AND (cat='autre' OR cat IS NULL)", [$g0, $r0['supplier'], $r0['nkey']]); } } catch (Throwable $e) {}
   }
+  if (!setting('mask_non_food_1')) { set_setting('mask_non_food_1', '1'); try { // demande d'Emmanuel (30/12) : articles qui ne sont pas de la marchandise (pneu 80/100 au 400, kit de rabaissement) masqués du tableau des prix et de l'inventaire, jamais supprimés
+    q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE '%pneu%80/100%'"); q("UPDATE inv_items SET bad=1 WHERE LOWER(name) LIKE '%rabaissement%'");
+  } catch (Throwable $e) {} }
   if (!setting('prix_site_fill')) { // les prix déjà lus sont rangés dans la pizzeria où la livraison a été photographiée
     set_setting('prix_site_fill', '1');
     try { db()->exec("UPDATE inv_docs SET site=(SELECT r.site FROM receptions r WHERE r.id=inv_docs.recep_id) WHERE site IS NULL AND recep_id IS NOT NULL"); db()->exec("UPDATE inv_items SET site=(SELECT d.site FROM inv_docs d WHERE d.id=inv_items.doc_id) WHERE site IS NULL"); } catch (Throwable $e) {}
