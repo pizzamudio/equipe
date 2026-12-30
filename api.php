@@ -1456,6 +1456,7 @@ switch ($a) {
     q("UPDATE inv_items SET cat=? WHERE supplier=? AND nkey=? AND COALESCE(site,'')=?", [$c, $it['supplier'], $it['nkey'], (string)$it['site']]); jout(['ok' => true]); }
   case 'price_mask': need_admin(); ensure_prices(); $nm = 0;
     foreach ((array)($in['ids'] ?? []) as $i0) { q('UPDATE inv_items SET bad=1 WHERE id=?', [(int)$i0]); $nm++; }
+    foreach ((array)($in['unmask'] ?? []) as $i0) { q('UPDATE inv_items SET bad=0 WHERE id=?', [(int)$i0]); $nm++; } // remet une ligne masquée par erreur
     foreach ((array)($in['rows'] ?? []) as $r0) { // {item: id d'un article, day, ht} : masque la lecture de ce jour-là pour cet article
       $it0 = row('SELECT supplier,nkey,site FROM inv_items WHERE id=?', [(int)($r0['item'] ?? 0)]); if (!$it0) continue;
       foreach (rows("SELECT id,ht FROM inv_items WHERE supplier=? AND nkey=? AND COALESCE(site,'')=? AND day=?", [$it0['supplier'], $it0['nkey'], (string)$it0['site'], (string)($r0['day'] ?? '')]) as $x) if (abs((float)$x['ht'] - (float)($r0['ht'] ?? -1)) < 0.006) { q('UPDATE inv_items SET bad=1 WHERE id=?', [$x['id']]); $nm++; } }
