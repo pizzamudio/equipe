@@ -58,6 +58,14 @@ function ensure_prices(): void {
         q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,ht,vat,est,day,created_at,site,cat) VALUES(NULL,?,?,?,NULL,NULL,NULL,NULL,NULL,0,?,?,?,?)', [$o['supplier'], $nm, price_key($nm), date('Y-m-d'), now(), '400', 'boissons']);
     }
   } catch (Throwable $e) {} }
+  if (!setting('desperados_all_1')) { try { // demande d'Emmanuel (30/12) : plus de « X24 » / « X12 » dans les noms Desperados ; mêmes noms aux deux pizzerias
+    $ov = json_decode((string)setting('name_override', ''), true) ?: []; $okAll = true;
+    $ren = function (string $s0, string $like, string $new) use (&$ov) { $o = row("SELECT supplier,nkey FROM inv_items WHERE site=? AND COALESCE(bad,0)=0 AND LOWER(name) LIKE ? ORDER BY id DESC LIMIT 1", [$s0, $like]); if (!$o) return false; $ov[$s0 . '|' . $o['supplier'] . '|' . $o['nkey']] = $new; return $o['supplier']; };
+    $add = function (string $s0, string $nm, string $sup) { if (!row("SELECT id FROM inv_items WHERE site=? AND COALESCE(bad,0)=0 AND LOWER(name)=?", [$s0, mb_strtolower($nm)])) q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,ht,vat,est,day,created_at,site,cat) VALUES(NULL,?,?,?,NULL,NULL,NULL,NULL,NULL,0,?,?,?,?)', [$sup, $nm, price_key($nm), date('Y-m-d'), now(), $s0, 'boissons']); };
+    foreach (['400', 'ldb'] as $s0) { $ren($s0, 'desperados red 5.9%vp 24x33cl%', 'DESPERADOS RED 5.9 VP 33Cl'); }
+    $sup = $ren('ldb', 'desperados red 5.9%bte 50clx12%', 'DESPERADOS 5.9 RED 50Cl'); if ($sup) $add('ldb', 'DESPERADOS 5.9 BTE 50Cl', $sup); else $okAll = false;
+    set_setting('name_override', json_encode($ov, JSON_UNESCAPED_UNICODE)); if ($okAll) set_setting('desperados_all_1', '1');
+  } catch (Throwable $e) {} }
   if (!setting('mask_non_food_1')) { set_setting('mask_non_food_1', '1'); try { // demande d'Emmanuel (30/12) : articles qui ne sont pas de la marchandise (pneu 80/100 au 400, kit de rabaissement) masqués du tableau des prix et de l'inventaire, jamais supprimés
     q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE '%pneu%80/100%'"); q("UPDATE inv_items SET bad=1 WHERE LOWER(name) LIKE '%rabaissement%'");
   } catch (Throwable $e) {} }
