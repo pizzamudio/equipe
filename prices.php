@@ -121,6 +121,9 @@ function ensure_prices(): void {
       q("UPDATE inv_items SET bad=1 WHERE site=? AND supplier=? AND nkey=? AND doc_id IS NULL", [$st, $a['supplier'], $a['nkey']]); $n++; }
     if ($n) { set_setting('name_override', json_encode($ov, JSON_UNESCAPED_UNICODE)); if ($n >= 2) set_setting('desperados_fusion_33_1', '1'); }
   } catch (Throwable $e) {} }
+  if (!setting('mask_achat_divers_1')) { set_setting('mask_achat_divers_1', '1'); try { // clôture inventaire 400 (30/12) : la ligne « Achat divers légumes… » est une ligne de facture, pas un produit : masquée, jamais supprimée
+    q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE 'achat divers l%gumes%'");
+  } catch (Throwable $e) {} }
   if (!setting('mask_non_food_1')) { set_setting('mask_non_food_1', '1'); try { // demande d'Emmanuel (30/12) : articles qui ne sont pas de la marchandise (pneu 80/100 au 400, kit de rabaissement) masqués du tableau des prix et de l'inventaire, jamais supprimés
     q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE '%pneu%80/100%'"); q("UPDATE inv_items SET bad=1 WHERE LOWER(name) LIKE '%rabaissement%'");
   } catch (Throwable $e) {} }

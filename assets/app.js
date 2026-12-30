@@ -1123,6 +1123,7 @@ async function viewInventaire() {
   const row = (i) => `<div class="card row" data-nm="${esc(i.name.toLowerCase())}" data-c="${esc(i.cat)}" style="padding:10px 12px;gap:10px"><div class="grow" style="font-size:14px">${esc(i.name.split('\n')[0])}</div><input data-s="${esc(i.supplier)}" data-k="${esc(i.nkey)}" data-n="${esc(i.name.split('\n')[0])}" inputmode="decimal" value="${fq(i.qty)}" placeholder="—" style="width:84px;text-align:center;font-size:18px"></div>`;
   const todo = (c) => j.items.filter((i) => i.cat === c && i.qty == null), done = j.items.filter((i) => i.qty != null);
   app.innerHTML = `<div>${head()}<div class="eyebrow"><span>Inventaire</span></div><h1>${esc(j.site_name)}</h1>
+    ${j.locked ? '<div class="banner">🔒 <b>Inventaire clôturé</b> : merci à tous, plus rien à modifier.</div>' : ''}
     <div class="banner">Écris combien il en reste. Tu peux mettre des virgules : <b>1,5</b> = un entier + un à moitié entamé. Laisse vide si tu n'as pas compté. Chaque chiffre est enregistré tout de suite, et l'article descend en bas dans « Déjà comptés » : il te reste toujours en haut ce qu'il faut encore compter.</div>
     <input id="iq" placeholder="🔍 Chercher un article" style="margin:12px 0">
     <div id="il">${cats.map((c) => `<div data-sec="${c}"><h2 style="margin-top:16px">${CN[c]}</h2><div class="stack" data-box="${c}">${todo(c).map(row).join('')}</div></div>`).join('') || '<p class="mut">Aucun article pour cette pizzeria pour le moment.</p>'}
@@ -1131,6 +1132,7 @@ async function viewInventaire() {
   const sync = () => { app.querySelectorAll('[data-sec]').forEach((s) => s.style.display = s.querySelector('[data-box]').children.length ? '' : 'none'); const n = $('#idn'); if (n) n.textContent = $('#idone').children.length; };
   sync();
   $('#iq').oninput = (e) => { const v = e.target.value.toLowerCase().trim(); app.querySelectorAll('[data-nm]').forEach((d) => d.style.display = !v || d.dataset.nm.includes(v) ? '' : 'none'); };
+  if (j.locked) app.querySelectorAll('input[data-k]').forEach((x) => x.disabled = true);
   app.querySelectorAll('input[data-k]').forEach((inp) => inp.onchange = async () => {
     const r = await api('inv_emp_save', { body: { site: st.site, supplier: inp.dataset.s, nkey: inp.dataset.k, name: inp.dataset.n, qty: inp.value } });
     inp.style.outline = r && r.ok ? '2px solid #3c3' : '2px solid #e33'; if (!r || !r.ok) { alert((r && r.error) || 'Pas enregistré, réessaie.'); return; }

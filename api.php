@@ -1360,21 +1360,25 @@ switch ($a) {
     $items = array_map(fn($i) => ['supplier' => $i['supplier'], 'nkey' => $i['nkey'], 'name' => $i['name'], 'unit' => $i['unit'], 'ht' => $i['ht'], 'vat' => $i['vat'], 'ttc' => $i['ttc'], 'cat' => $i['cat'], 'qty' => $sv[$i['supplier'] . '|' . $i['nkey']] ?? null, 'opened' => $op[$i['supplier'] . '|' . $i['nkey']] ?? 0], price_list($st));
     $co = ['boissons' => 0, 'frais' => 1, 'surgele' => 2, 'sec' => 3, 'autre' => 4];
     usort($items, fn($a, $b) => ($co[$a['cat']] ?? 4) <=> ($co[$b['cat']] ?? 4) ?: strcmp($a['supplier'], $b['supplier']) ?: strcmp(price_key($a['name']), price_key($b['name'])));
-    jout(['ok' => true, 'site' => $st, 'site_name' => $SITES[$st]['name'], 'period' => $pe, 'items' => $items]); }
+    jout(['ok' => true, 'site' => $st, 'site_name' => $SITES[$st]['name'], 'period' => $pe, 'locked' => (string)setting('inv_lock_' . $st . '_' . $pe, ''), 'items' => $items]); }
   case 'inv_emp_sheet': { need_user(); ensure_prices(); global $SITES; // feuille d'inventaire pour toute l'équipe : mêmes articles que le tableau des prix, SANS aucun prix
     $st = (string)($_GET['site'] ?? $in['site'] ?? ''); if (!isset($SITES[$st])) fail('Pizzeria inconnue.'); $pe = date('Y-m');
     $sv = []; foreach (rows('SELECT supplier,nkey,qty FROM inv_stock WHERE site=? AND period=?', [$st, $pe]) as $r0) $sv[$r0['supplier'] . '|' . $r0['nkey']] = $r0['qty'] === null ? null : (float)$r0['qty'];
     $co = ['boissons' => 0, 'frais' => 1, 'surgele' => 2, 'sec' => 3, 'autre' => 4]; $its = price_list($st);
     usort($its, fn($a, $b) => ($co[$a['cat']] ?? 4) <=> ($co[$b['cat']] ?? 4) ?: strcmp(price_key($a['name']), price_key($b['name'])));
-    jout(['ok' => true, 'site' => $st, 'site_name' => $SITES[$st]['name'], 'period' => $pe, 'items' => array_map(fn($i) => ['supplier' => $i['supplier'], 'nkey' => $i['nkey'], 'name' => $i['name'], 'cat' => $i['cat'] ?: 'autre', 'qty' => $sv[$i['supplier'] . '|' . $i['nkey']] ?? null], $its)]); }
+    jout(['ok' => true, 'site' => $st, 'site_name' => $SITES[$st]['name'], 'period' => $pe, 'locked' => (string)setting('inv_lock_' . $st . '_' . $pe, ''), 'items' => array_map(fn($i) => ['supplier' => $i['supplier'], 'nkey' => $i['nkey'], 'name' => $i['name'], 'cat' => $i['cat'] ?: 'autre', 'qty' => $sv[$i['supplier'] . '|' . $i['nkey']] ?? null], $its)]); }
   case 'inv_emp_save': { need_user(); ensure_prices(); global $SITES;
     $st = (string)($in['site'] ?? ''); if (!isset($SITES[$st])) fail('Pizzeria inconnue.'); $pe = date('Y-m');
+    if (setting('inv_lock_' . $st . '_' . $pe, '')) fail('Inventaire clôturé : plus de modification possible.');
     $sup = mb_substr((string)($in['supplier'] ?? ''), 0, 100); $nk = mb_substr((string)($in['nkey'] ?? ''), 0, 160); $q0 = trim((string)($in['qty'] ?? ''));
     $qv = null; if ($q0 !== '') { $qv = (float)str_replace(',', '.', $q0); if ($qv < 0 || $qv > 100000) fail('Quantité invalide.'); }
     $old = row('SELECT opened FROM inv_stock WHERE site=? AND period=? AND supplier=? AND nkey=?', [$st, $pe, $sup, $nk]); $opn = (int)($old['opened'] ?? 0);
     q('DELETE FROM inv_stock WHERE site=? AND period=? AND supplier=? AND nkey=?', [$st, $pe, $sup, $nk]); // une seule ligne par article : la dernière quantité saisie remplace la précédente
     if ($qv !== null || $opn) q('INSERT INTO inv_stock(site,period,supplier,nkey,name,qty,updated_at,opened) VALUES(?,?,?,?,?,?,?,?)', [$st, $pe, $sup, $nk, mb_substr((string)($in['name'] ?? ''), 0, 160), $qv, now(), $opn]);
     jout(['ok' => true]); }
+  case 'inv_lock': { need_admin(); ensure_prices(); global $SITES; // clôture / réouverture d'un inventaire (une pizzeria, un mois) : rien n'est supprimé, les chiffres sont figés et le rapport reste disponible
+    $st = (string)($in['site'] ?? ''); $pe = (string)($in['period'] ?? ''); if (!isset($SITES[$st]) || !preg_match('/^\d{4}-\d{2}$/', $pe)) fail('Pizzeria ou mois invalide.');
+    set_setting('inv_lock_' . $st . '_' . $pe, !empty($in['lock']) ? date('d/m/Y H:i') : ''); jout(['ok' => true, 'locked' => (string)setting('inv_lock_' . $st . '_' . $pe, '')]); }
   case 'inv_hidden': { need_admin(); ensure_prices(); // comptages enregistrés sur des articles aujourd'hui masqués (ou absents de la liste)
     $st = (string)($_GET['site'] ?? '400'); $pe = (string)($_GET['period'] ?? date('Y-m')); $vis = [];
     foreach (price_list($st) as $i0) $vis[$i0['supplier'] . '|' . $i0['nkey']] = 1; $o = [];
@@ -1382,6 +1386,7 @@ switch ($a) {
     jout(['ok' => true, 'items' => $o]); }
   case 'inv_save': { need_admin(); ensure_prices(); global $SITES; // enregistre une quantité comptée (vide = effacer)
     $st = (string)($in['site'] ?? ''); $pe = (string)($in['period'] ?? ''); if (!isset($SITES[$st]) || !preg_match('/^\d{4}-\d{2}$/', $pe)) fail('Pizzeria ou mois invalide.');
+    if (setting('inv_lock_' . $st . '_' . $pe, '')) fail('Inventaire clôturé : rouvre-le pour modifier.');
     $sup = mb_substr((string)($in['supplier'] ?? ''), 0, 100); $nk = mb_substr((string)($in['nkey'] ?? ''), 0, 160); $q0 = trim((string)($in['qty'] ?? ''));
     q('DELETE FROM inv_stock WHERE site=? AND period=? AND supplier=? AND nkey=?', [$st, $pe, $sup, $nk]);
     $opn = !empty($in['opened']) && $in['opened'] !== '0' ? 1 : 0; $qv = null; if ($q0 !== '') { $qv = (float)str_replace(',', '.', $q0); if ($qv < 0 || $qv > 100000) fail('Quantité invalide.'); }
