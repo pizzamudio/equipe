@@ -50,6 +50,14 @@ function ensure_prices(): void {
   if (!setting('seau_miel_ldb_1')) { set_setting('seau_miel_ldb_1', '1'); try { // demande d'Emmanuel (30/12) : « Seau de miel » manquait à l'inventaire de LDB
     if (!row("SELECT id FROM inv_items WHERE site='ldb' AND COALESCE(bad,0)=0 AND LOWER(name) LIKE '%seau%miel%'")) q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,ht,vat,est,day,created_at,site,cat) VALUES(NULL,?,?,?,NULL,NULL,NULL,NULL,NULL,0,?,?,?,?)', ['Divers', 'Seau de miel', price_key('Seau de miel'), date('Y-m-d'), now(), 'ldb', 'sec']);
   } catch (Throwable $e) {} }
+  if (!setting('desperados_400_1')) { try { // demande d'Emmanuel (30/12) : « DESPERADOS 5.9 BTE 50CLX24 » devient « DESPERADOS 5.9 BTE 50Cl » (400) + ajout de « DESPERADOS 5.9 RED 50Cl »
+    $o = row("SELECT supplier,nkey FROM inv_items WHERE site='400' AND COALESCE(bad,0)=0 AND LOWER(name) LIKE 'desperados 5.9 bte 50clx24%' ORDER BY id DESC LIMIT 1");
+    if ($o) { set_setting('desperados_400_1', '1');
+      $ov = json_decode((string)setting('name_override', ''), true) ?: []; $ov['400|' . $o['supplier'] . '|' . $o['nkey']] = 'DESPERADOS 5.9 BTE 50Cl'; set_setting('name_override', json_encode($ov, JSON_UNESCAPED_UNICODE));
+      $nm = 'DESPERADOS 5.9 RED 50Cl'; if (!row("SELECT id FROM inv_items WHERE site='400' AND COALESCE(bad,0)=0 AND LOWER(name) LIKE 'desperados 5.9 red%'"))
+        q('INSERT INTO inv_items(doc_id,supplier,name,nkey,qty,unit,ttc,ht,vat,est,day,created_at,site,cat) VALUES(NULL,?,?,?,NULL,NULL,NULL,NULL,NULL,0,?,?,?,?)', [$o['supplier'], $nm, price_key($nm), date('Y-m-d'), now(), '400', 'boissons']);
+    }
+  } catch (Throwable $e) {} }
   if (!setting('mask_non_food_1')) { set_setting('mask_non_food_1', '1'); try { // demande d'Emmanuel (30/12) : articles qui ne sont pas de la marchandise (pneu 80/100 au 400, kit de rabaissement) masqués du tableau des prix et de l'inventaire, jamais supprimés
     q("UPDATE inv_items SET bad=1 WHERE site='400' AND LOWER(name) LIKE '%pneu%80/100%'"); q("UPDATE inv_items SET bad=1 WHERE LOWER(name) LIKE '%rabaissement%'");
   } catch (Throwable $e) {} }
@@ -259,6 +267,8 @@ function price_list(string $site): array { // tableau des prix d'UNE pizzeria ('
     $f = fn($v) => $v === null ? null : (float)$v;
     $out[] = ['id' => (int)$l['id'], 'supplier' => $l['supplier'], 'name' => $l['name'], 'nkey' => $l['nkey'], 'ht' => $f($l['ht']), 'vat' => $f($l['vat']), 'ttc' => $f($l['ttc']), 'pack_ht' => $f($l['pack_ht']), 'pack_qty' => $f($l['pack_qty']), 'pack_ttc' => $f($l['pack_ttc']), 'unit' => $l['unit'], 'day' => $l['day'], 'cat' => $l['cat'] ?: 'autre',
       'pct' => ($prev && $cur) ? round(($cur / $prev - 1) * 100, 1) : null, 'hist' => array_map(fn($z) => [$z[0], $z[1] ?? $z[2]], array_slice($h, -8))]; }
+  $ov = json_decode((string)setting('name_override', ''), true) ?: []; // noms d'affichage choisis par Emmanuel (la clé de rapprochement ne change pas, donc les futures factures continuent de tomber sur le même article)
+  if ($ov) foreach ($out as &$o0) { $kk = $site . '|' . $o0['supplier'] . '|' . $o0['nkey']; if (isset($ov[$kk])) $o0['name'] = $ov[$kk]; } unset($o0);
   usort($out, fn($a, $b) => strcmp(price_key($a['name']), price_key($b['name'])));
   return $out;
 }
