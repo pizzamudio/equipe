@@ -1,7 +1,7 @@
 // Ambiance de Noël : neige, guirlande lumineuse et bonnet sur le logo. S'active tout seul du 1er décembre au 6 janvier.
 (function () {
   var d = new Date(), m = d.getMonth() + 1, j = d.getDate();
-  var on = m === 12 || (m === 1 && j <= 6);
+  var on = false; // coupé à la demande d'Emmanuel (30/12/2026) ; avant : m === 12 || (m === 1 && j <= 6). Pour le test : ajouter ?noel=1 à l'adresse.
   if (/[?&]noel=1/.test(location.search)) on = true; if (/[?&]noel=0/.test(location.search)) on = false;
   try { if (localStorage.getItem('simple') === '1') return; } catch (e) {} // affichage simple : aucune déco
   var off = false; try { off = localStorage.getItem('nl_off') === '1'; } catch (e) {}
